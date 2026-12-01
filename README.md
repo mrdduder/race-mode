@@ -1,2 +1,52 @@
-# race-mode
-One-button VR and monitor setup for Windows sim racers. Closes your racing apps, switches display settings, and reopens what each mode needs. Includes a first-launch setup walkthrough. Beta.
+# Race Mode
+
+One click switches your Windows PC between **VR** and **monitor** sim racing.
+It closes your racing apps, sets your screen, and opens everything again.
+
+## Download
+
+Get **RaceMode.zip** from the [latest release](../../releases/latest).
+Windows 10 or 11. Nothing to install.
+
+1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
+2. Right-click the zip, choose **Extract All**.
+3. Double-click **Race Mode.bat** and follow Setup.
+
+## Features
+
+- **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
+- **Close All Apps** for the end of a session
+- Finds your apps on **any drive**
+- **Can't find one?** shows where each app usually installs and browses straight there
+- Add any other app
+- Per mode: resolution, refresh rate, Windows scaling and CrewChief game
+- Pressing the mode you are in only opens what is missing
+- Does nothing while a supported game is running
+- Desktop shortcuts for one-click switching
+- Settings are kept when you download a new version
+
+## Apps it knows
+
+| Group | Apps |
+| --- | --- |
+| Core | Steam, SteamVR, SimHub, CrewChief |
+| Wheel gear | MOZA, Fanatec, Simagic, Simucube, Asetek, Conspit, PXN, Cammus, VRS, Heusinkveld, Cube Controls, Ascher Racing, VNM, Logitech G HUB |
+| Motion | SimXperience SimCommander, Sim Racing Studio |
+| Race tools | RaceLab, iOverlay, Kapps, Joel Real Timing, TinyPedal, GOFast, Garage 61, Trading Paints, VoiceAttack |
+| Sound and controls | SteelSeries GG, Razer Synapse, Corsair iCUE, Audeze HQ, Voicemeeter, Wave Link, Stream Deck, NVIDIA Broadcast, TeamSpeak |
+| Monitoring | MSI Afterburner, RivaTuner, HWiNFO, CapFrameX, Fan Control, AIDA64, HWMonitor, Libre Hardware Monitor, NZXT CAM |
+| VR | Virtual Desktop, Meta Quest Link, Pimax Play, PICO Connect, Varjo Base, OpenKneeboard |
+| Everyday | Discord, Chrome, iRacing UI, Content Manager, OBS, Spotify |
+
+Anything else can be added with **Add app**. Spotted one that is not found?
+Open an issue with the app's name and where it is installed.
+
+## Before you use it
+
+Apps set to close are **force closed**, so save your work first.
+Web browsers are closed normally. See `README.txt` for the full list of limits.
+
+## Testing
+
+Double-click `tests\Run self test.bat` on Windows. It changes no screen settings and
+closes none of your apps. The same test runs on GitHub after every upload (see **Actions**).
