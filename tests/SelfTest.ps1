@@ -66,6 +66,8 @@ try {
 
 if ($stLoaded) {
     # Everything from here uses a temporary settings folder, never your real one.
+    $stDefaultDir = $SettingsDir
+    $OtherSettingsDirs = @((Join-Path $stTemp 'old-documents'), (Join-Path $stTemp 'old-appdata'))
     $SettingsDir = Join-Path $stTemp 'settings'
     $SettingsFile = Join-Path $SettingsDir 'settings.json'
     $StateFile = Join-Path $SettingsDir 'lastmode.txt'
@@ -85,7 +87,7 @@ if ($stLoaded) {
     }
 
     function Reset-Screens {
-        foreach ($mode in $ModeNames) { $Screens[$mode] = @{ Screen = ''; Scale = ''; Chief = '' } }
+        foreach ($mode in $ModeNames) { $Screens[$mode] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{} } }
     }
 
     function Select-NoScreenChange {
@@ -146,6 +148,30 @@ if ($stLoaded) {
             Assert-That ($found -like '*app-2.0*') "Got: $found"
             $found = Find-ExeIn $folder @('Tool.exe')
             Assert-That ($found -like '*app-2.0*') "Search got: $found"
+        }
+
+        Invoke-Case 'Spotify from the Microsoft Store is found and can be added' {
+            try {
+                Reset-Search
+                Write-Report "      $(@(Get-StartAppIds).Count) Start menu apps listed"
+                $id = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify'
+                $script:StartAppIds = @('Some.Other_abc!App', $id)
+                $path = Find-StoreApp 'Spotify'
+                Assert-That ($path -eq "shell:AppsFolder\$id") "Found: $path"
+                Assert-That ($null -eq (Find-StoreApp 'Discord')) 'Another app was matched'
+                $entry = New-AppEntry 'Spotify' $path
+                Assert-That ((@($entry.Processes) -join ',') -eq 'Spotify') "Processes: $(@($entry.Processes) -join ',')"
+                Assert-That ((Resolve-AppPath $path) -eq $path) 'The Store app was reported missing'
+                $script:Ui.AppList.Children.Clear()
+                Add-AppRow 'Spotify' $entry
+                $tip = $script:Ui.AppList.Children[0].FindName('AppName').ToolTip
+                Assert-That ($tip -eq 'Microsoft Store app') "The row says: $tip"
+                $script:Ui.AppList.Children.Clear()
+                $script:StartAppIds = @('Some.Other_abc!App')
+                Assert-That ($null -eq (Resolve-AppPath $path)) 'A removed Store app was reported present'
+                Assert-That (Get-PickProblem 'C:\Program Files\WindowsApps\Some.App\Spotify.exe') 'A Store file was allowed'
+                Assert-That (-not (Get-PickProblem 'C:\Users\a\AppData\Local\Microsoft\WindowsApps\Tool.exe')) 'A Windows app shortcut was refused'
+            } finally { Reset-Search }
         }
 
         Invoke-Case 'The app list is safe' {
@@ -229,7 +255,9 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'Dummy program builds' {
-            Add-Type -TypeDefinition 'public static class RaceModeDummy { public static void Main() { System.Threading.Thread.Sleep(180000); } }' -OutputAssembly $stDummy -OutputType WindowsApplication
+            # It writes down what it was started with, then waits.
+            $code = 'public static class RaceModeDummy { public static void Main(string[] args) { try { System.IO.File.WriteAllLines(System.Reflection.Assembly.GetExecutingAssembly().Location + ".args", args); } catch { } System.Threading.Thread.Sleep(180000); } }'
+            Add-Type -TypeDefinition $code -OutputAssembly $stDummy -OutputType WindowsApplication
             Assert-That (Test-Path -LiteralPath $stDummy) 'No program was created'
         }
 
@@ -290,11 +318,12 @@ if ($stLoaded) {
             Add-AppRow 'my_dummy' (New-CustomEntry 'Dummy' $stDummy)
             Add-AppRow 'SteamVR' (New-AppEntry 'SteamVR' '')
             Select-NoScreenChange
-            $script:Ui.VrChief.SelectedIndex = 1
+            $script:Ui.VrSim.SelectedIndex = 1
             $script:Ui.AppList.Children[0].FindName('Monitor').IsChecked = $false
             Invoke-Click $script:Ui.SaveButton
             Assert-That (($script:AppOrder -join ',') -eq 'my_dummy,SteamVR') "Apps: $($script:AppOrder -join ',')"
-            Assert-That ($Screens['VR'].Chief -eq 'IRACING') "CrewChief choice: $($Screens['VR'].Chief)"
+            Assert-That ($Screens['VR'].Sim -eq 'iRacing') "Sim choice: $($Screens['VR'].Sim)"
+            Assert-That ($Screens['Monitor'].Sim -eq '') 'Monitor got a sim it was not given'
             Assert-That ($Screens['VR'].Screen -eq '') 'Screen choice changed'
             Assert-That ($Apps['my_dummy'].Path -eq $stDummy) 'The path changed'
             Assert-That ($Apps['my_dummy'].Label -eq 'Dummy') 'The name changed'
@@ -309,6 +338,258 @@ if ($stLoaded) {
             Assert-That ($script:AppOrder.Count -eq 2) 'Cancel still changed the list'
         }
 
+        Invoke-Case 'Each sim tells CrewChief and SimHub the right thing' {
+            $official = 'ACC','AMS','AMS2','ASSETTO_64BIT','ASSETTO_EVO','DIRT_2','F1_2023','IRACING','LMU','PCARS2','PMR','RACE_ROOM','RBR','RF1','RF2'
+            foreach ($id in $Sims.Keys) {
+                $sim = $Sims[$id]
+                Assert-That ($sim.Name -and @($sim.Hub).Count) "$id is incomplete"
+                Assert-That (-not $sim.Chief -or $official -ccontains $sim.Chief) "$id has an unknown CrewChief value: $($sim.Chief)"
+            }
+            Reset-Screens
+            $Screens['VR'].Sim = 'iRacing'
+            $Screens['Monitor'].Sim = 'LMU'
+            Assert-That ((Get-StartChoices 'Chief' 'VR' $stDummy).Start -join ' ') 'CrewChief got nothing'
+            Assert-That (((Get-StartChoices 'Chief' 'VR' $stDummy).Start -join ' ') -ceq '-game IRACING') 'Wrong CrewChief value for VR'
+            Assert-That (((Get-StartChoices 'Chief' 'Monitor' $stDummy).Start -join ' ') -ceq '-game LMU') 'Wrong CrewChief value for Monitor'
+            $hub = Get-StartChoices 'SimHub' 'VR' $stDummy
+            Assert-That (($hub.Start -join ' ') -ceq '-switchgame IRacing') "SimHub got: $($hub.Start -join ' ')"
+            Assert-That (($hub.Live -join ' ') -ceq '-switchgame IRacing') 'SimHub cannot be switched while running'
+            Assert-That ((Get-StartChoices 'Discord' 'VR' $stDummy).Start.Count -eq 0) 'Another app was given a sim'
+            $Screens['VR'].Sim = 'ACRally'
+            $chief = Get-StartChoices 'Chief' 'VR' $stDummy
+            Assert-That ($chief.Start.Count -eq 0 -and $chief.Notes.Count -eq 1) 'CrewChief was given an unconfirmed value'
+            $folder = Join-Path $stTemp 'hub'
+            [void](New-Item -ItemType Directory -Path $folder -Force)
+            $fake = Join-Path $folder 'SimHubWPF.exe'
+            $hub = Get-StartChoices 'SimHub' 'VR' $fake
+            Assert-That ($hub.Start.Count -eq 0 -and $hub.Notes.Count -eq 1) 'An unchecked SimHub code was sent'
+            [void](New-Item -ItemType Directory -Path (Join-Path $folder 'PluginsData\AssettoCorsaRally') -Force)
+            $hub = Get-StartChoices 'SimHub' 'VR' $fake
+            Assert-That (($hub.Start -join ' ') -ceq '-switchgame AssettoCorsaRally') 'A confirmed SimHub code was not sent'
+            Reset-Screens
+            Assert-That ((Get-StartChoices 'SimHub' 'VR' $stDummy).Start.Count -eq 0) '"Leave as it is" still sent something'
+        }
+
+        Invoke-Case 'Profile entries are cleaned and put on the command line safely' {
+            Assert-That ((Format-ProfileValue 'ObsProfile' ' My "Stream"\ ') -ceq 'My Stream') 'Quotes or slashes were kept'
+            Assert-That ((Format-ProfileValue 'ObsProfile' '   ') -ceq '') 'Blank was kept'
+            Assert-That ((Format-ProfileValue 'FanConfig' 'VR') -ceq 'VR.json') 'The file ending was not added'
+            Assert-That ((Format-ProfileValue 'FanConfig' 'VR.JSON') -ceq 'VR.JSON') 'The file ending was doubled'
+            Assert-That ((Format-ProfileValue 'GpuProfile' '9') -ceq '') 'An impossible profile slot was kept'
+            Reset-Screens
+            $Screens['VR'].Profiles = @{ ObsProfile = 'VR Stream'; ObsScenes = 'Cockpit'; GpuProfile = '2'; VoiceProfile = 'iRacing VR'; ChiefProfile = 'night' }
+            $Screens['VR'].Sim = 'iRacing'
+            $got = (Get-StartChoices 'OBS' 'VR' $stDummy).Start -join ' '
+            Assert-That ($got -ceq '--profile "VR Stream" --collection "Cockpit"') "OBS got: $got"
+            $got = (Get-StartChoices 'Afterburner' 'VR' $stDummy).Start -join ' '
+            Assert-That ($got -ceq '-Profile2') "Afterburner got: $got"
+            $got = (Get-StartChoices 'VoiceAttack' 'VR' $stDummy).Start -join ' '
+            Assert-That ($got -ceq '-profile "iRacing VR"') "VoiceAttack got: $got"
+            $got = (Get-StartChoices 'Chief' 'VR' $stDummy).Start -join ' '
+            Assert-That ($got -ceq '-game IRACING -profile "night"') "CrewChief got: $got"
+            Assert-That ((Get-StartChoices 'OBS' 'Monitor' $stDummy).Start.Count -eq 0) 'Monitor used the VR profile'
+            Reset-Screens
+        }
+
+        Invoke-Case 'The App profiles screen saves and reloads' {
+            Invoke-Click $script:Ui.SetupButton
+            $script:Ui.AppList.Children.Clear()
+            Update-SetupHints
+            Assert-That ($script:Ui.ProfilesButton.Visibility -eq 'Collapsed') 'The button shows with nothing to set'
+            foreach ($key in 'VoiceAttack', 'OBS', 'Afterburner') { Add-AppRow $key (New-AppEntry $key $stDummy) }
+            Assert-That ($script:Ui.ProfilesButton.Visibility -eq 'Visible') 'The button is missing'
+            Select-NoScreenChange
+            $script:Ui.VrSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.VrSim.Tag), 'ACRally')
+            Update-Ui
+            Assert-That ($script:Ui.VrSimHint.Text -like 'Needs SimHub*') "Hint: $($script:Ui.VrSimHint.Text)"
+            Add-AppRow 'SimHub' (New-AppEntry 'SimHub' $stDummy)
+            Assert-That ($script:Ui.VrSimHint.Text -like 'Sets SimHub*') "Hint: $($script:Ui.VrSimHint.Text)"
+            Invoke-Click $script:Ui.ProfilesButton
+            Assert-That ($script:Ui.ProfilePage.Visibility -eq 'Visible') 'The screen did not open'
+            $rows = @($script:Ui.ProfileList.Children)
+            Assert-That ($rows.Count -eq 4) "Expected 4 lines, got $($rows.Count)"
+            $voice = $rows | Where-Object { $_.Tag -eq 'VoiceProfile' }
+            $voice.FindName('VrText').Text = 'iRacing VR'
+            $voice.FindName('MonitorText').Text = 'LMU'
+            $gpu = $rows | Where-Object { $_.Tag -eq 'GpuProfile' }
+            $gpu.FindName('MonitorPick').SelectedIndex = 3
+            Save-Picture (Join-Path $stResults 'profiles.png')
+            Invoke-Click $script:Ui.ProfileDoneButton
+            Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible') 'Done did not return to Setup'
+            Invoke-Click $script:Ui.SaveButton
+            Import-Settings
+            Assert-That ($Screens['VR'].Sim -eq 'ACRally') "Sim: $($Screens['VR'].Sim)"
+            Assert-That ($Screens['VR'].Profiles['VoiceProfile'] -ceq 'iRacing VR') 'The VR profile was lost'
+            Assert-That ($Screens['Monitor'].Profiles['VoiceProfile'] -ceq 'LMU') 'The Monitor profile was lost'
+            Assert-That ($Screens['Monitor'].Profiles['GpuProfile'] -ceq '3') "Slot: $($Screens['Monitor'].Profiles['GpuProfile'])"
+            Invoke-Click $script:Ui.SetupButton
+            Invoke-Click $script:Ui.ProfilesButton
+            $voice = @($script:Ui.ProfileList.Children) | Where-Object { $_.Tag -eq 'VoiceProfile' }
+            Assert-That ($voice.FindName('VrText').Text -ceq 'iRacing VR') 'The entry was not shown again'
+            $voice.FindName('VrText').Text = 'changed'
+            Invoke-Click $script:Ui.ProfileDoneButton
+            Invoke-Click $script:Ui.CancelButton
+            Assert-That ($Screens['VR'].Profiles['VoiceProfile'] -ceq 'iRacing VR') 'Cancel still changed a profile'
+        }
+
+        Invoke-Case 'Settings from the first 2.0 release are carried over' {
+            $old = '{ "version": 2, "modes": { "VR": { "screen": "", "scale": "", "chief": "IRACING" }, "Monitor": { "screen": "", "scale": "", "chief": "LMU" } }, "apps": [] }'
+            Set-Content -LiteralPath $SettingsFile -Value $old -Encoding UTF8
+            Import-Settings
+            Assert-That $script:Configured 'Old settings were refused'
+            Assert-That ($Screens['VR'].Sim -eq 'iRacing') "VR sim: $($Screens['VR'].Sim)"
+            Assert-That ($Screens['Monitor'].Sim -eq 'LMU') "Monitor sim: $($Screens['Monitor'].Sim)"
+            Assert-That ($Screens['VR'].Profiles.Count -eq 0) 'Profiles appeared from nowhere'
+        }
+
+        Invoke-Case 'Settings live next to the app and older ones are moved there' {
+            $expected = Join-Path (Split-Path -Parent $stApp) 'Settings'
+            Assert-That ($stDefaultDir -eq $expected) "Default folder: $stDefaultDir"
+            $keep = $SettingsDir
+            $documents = $OtherSettingsDirs[0]
+            $appData = $OtherSettingsDirs[1]
+            function Set-OldFile($Folder, $Name, $Text, $DaysAgo) {
+                [void][System.IO.Directory]::CreateDirectory($Folder)
+                $file = Join-Path $Folder $Name
+                Set-Content -LiteralPath $file -Value $Text
+                (Get-Item -LiteralPath $file).LastWriteTime = (Get-Date).AddDays(-$DaysAgo)
+            }
+            try {
+                $new = Join-Path $stTemp 'app [1]\Settings'
+                Set-SettingsFolder $new
+                Set-OldFile $appData 'settings.json' 'oldest' 3
+                Set-OldFile $documents 'settings.json' 'earlier' 2
+                Set-OldFile $documents 'lastmode.txt' 'VR' 2
+                Initialize-SettingsFolder
+                Assert-That ($SettingsDir -eq $new) "Folder in use: $SettingsDir"
+                Assert-That ((Get-Content -LiteralPath $SettingsFile -TotalCount 1) -eq 'earlier') 'The newest settings were not moved'
+                Assert-That ((Get-LastMode) -eq 'VR') 'The last mode was not moved'
+                Assert-That (-not (Test-Path -LiteralPath $documents)) 'The old Documents folder was left behind'
+                Assert-That (-not (Test-Path -LiteralPath $appData)) 'The old AppData folder was left behind'
+                Initialize-SettingsFolder
+                Assert-That ((Get-Content -LiteralPath $SettingsFile -TotalCount 1) -eq 'earlier') 'A second start changed them'
+                Assert-That (-not (Test-Path -LiteralPath $documents)) 'A fallback folder was made for no reason'
+
+                # A folder that cannot be made: a file is in the way.
+                $blocker = Join-Path $stTemp 'blocker'
+                Set-Content -LiteralPath $blocker -Value 'x'
+                Set-SettingsFolder (Join-Path $blocker 'Settings')
+                Initialize-SettingsFolder
+                Assert-That ($SettingsDir -eq $documents) "Wrong fallback: $SettingsDir"
+                Assert-That (-not (Test-Path -LiteralPath $appData)) 'AppData was used when it was not needed'
+                Set-LastMode 'Monitor'
+                Assert-That ((Get-LastMode) -eq 'Monitor') 'The fallback folder cannot be used'
+            } finally {
+                Set-SettingsFolder $keep
+                foreach ($folder in $documents, $appData) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        }
+
+        Invoke-Case 'The Windows "run as administrator" setting is cleaned correctly' {
+            foreach ($pair in @(@('~ RUNASADMIN', ''), @('RUNASADMIN', ''), @('$ RUNASADMIN', ''),
+                                @('~ RUNASADMIN HIGHDPIAWARE', '~ HIGHDPIAWARE'), @('~ WIN8RTM RUNASHIGHEST', '~ WIN8RTM'))) {
+                $got = Get-FlagsWithoutAdmin $pair[0]
+                Assert-That ($got -ceq $pair[1]) "'$($pair[0])' became '$got'"
+            }
+        }
+
+        Invoke-Case 'Fix it for me turns that setting off' {
+            # Only ever touches an entry for the test's own dummy program, and removes it afterwards.
+            $store = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($CompatLayers)
+            try {
+                $store.SetValue($stDummy, '~ RUNASADMIN HIGHDPIAWARE')
+                $flags = @(Get-AdminFlags $stDummy)
+                Assert-That ($flags.Count -eq 1) "Found $($flags.Count) settings"
+                Remove-AdminFlag $flags[0]
+                Assert-That ($store.GetValue($stDummy) -ceq '~ HIGHDPIAWARE') "Left: $($store.GetValue($stDummy))"
+                $store.SetValue($stDummy, '~ RUNASADMIN')
+                $Apps.Clear()
+                $Apps['my_admin'] = New-CustomEntry 'Dummy' $stDummy
+                $script:AdminBlocked = @('my_admin')
+                Open-AdminPage
+                Assert-That ($script:Ui.AdminFixButton.Visibility -eq 'Visible') 'The fix button is missing'
+                Invoke-Click $script:Ui.AdminFixButton
+                Assert-That ($null -eq $store.GetValue($stDummy)) 'The setting is still there'
+                Assert-That ($script:Ui.AdminFixNote.Text -like 'Done*') "Note: $($script:Ui.AdminFixNote.Text)"
+                Invoke-Click $script:Ui.AdminCloseButton
+                Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible') 'Back did not go back'
+            } finally {
+                $store.DeleteValue($stDummy, $false)
+                $store.Close()
+                $script:AdminBlocked = @()
+            }
+        }
+
+        Invoke-Case 'An app running as administrator opens the help box, and can be left as it is' {
+            $Apps.Clear()
+            $Apps['my_admin'] = New-CustomEntry 'Dummy' $stDummy
+            $script:AppOrder = @('my_admin')
+            Reset-Screens
+            $script:Configured = $true
+            Clear-LeftAdmin
+            # Stand-ins that behave like a program Windows will not let us close.
+            function Get-RigProcesses { New-Object PSObject -Property @{ ProcessName = 'RaceModeDummy'; Id = 999999 } }
+            function Get-ProcessFile($Process) { return $null }
+            function Stop-Process { }
+            function Test-Ready { return $true }
+            try {
+                Invoke-Locked { Invoke-CloseAll } 'Closing apps...'
+                Assert-That ($script:Problems -eq 1) "Problems: $($script:Problems)"
+                Assert-That ($script:Ui.AdminPage.Visibility -eq 'Visible') 'The box did not open'
+                Assert-That ($script:Ui.AdminTitle.Text -eq 'Dummy is running as administrator') "Title: $($script:Ui.AdminTitle.Text)"
+                Assert-That ($script:Ui.AdminFixButton.Visibility -eq 'Collapsed') 'A fix was offered with nothing to fix'
+                Save-Picture (Join-Path $stResults 'admin.png')
+                Invoke-Click $script:Ui.AdminLeaveButton
+                Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible') 'The box did not close'
+                Assert-That (@(Get-LeftAdmin) -contains 'my_admin') 'The choice was not remembered'
+                Invoke-Locked { Invoke-CloseAll } 'Closing apps...'
+                Assert-That ($script:Problems -eq 0) 'It still counted as a problem'
+                Assert-That ($script:Ui.AdminPage.Visibility -eq 'Collapsed') 'The box opened again'
+                Assert-That ($script:Ui.LogBox.Text -match 'close it yourself') 'No reminder in the log'
+            } finally {
+                Clear-LeftAdmin
+                $script:AdminBlocked = @()
+                Close-AdminPage
+            }
+        }
+
+        Invoke-Case 'An app with its own close command is asked to close, even as administrator' {
+            Assert-That ((New-AppEntry 'SimHub' '').Quit -ceq '-exit') 'SimHub lost its close command'
+            $Apps.Clear()
+            $Apps['my_quit'] = New-CustomEntry 'Dummy' $stDummy
+            $Apps['my_quit'].Quit = '-exit'
+            $script:AppOrder = @('my_quit')
+            Clear-LeftAdmin
+            $script:AdminBlocked = @()
+            $script:stOpen = $true
+            $script:stSent = @()
+            $script:stForced = 0
+            # Stand-ins: an open program with a hidden file, as an administrator one looks to Race Mode.
+            function Get-Process { if ($script:stOpen) { New-Object PSObject -Property @{ ProcessName = 'RaceModeDummy'; Id = 999999 } } }
+            function Start-Process($FilePath, $WorkingDirectory, $ArgumentList) { $script:stSent += "$FilePath|$ArgumentList"; $script:stOpen = $false }
+            function Stop-Process { $script:stForced++ }
+            try {
+                Stop-Apps 'CloseAll'
+                Assert-That (($script:stSent -join ';') -ceq "$stDummy|-exit") "Sent: $($script:stSent -join ';')"
+                Assert-That ($script:stForced -eq 0) 'It was force closed anyway'
+                Assert-That ($script:AdminBlocked.Count -eq 0) 'The administrator box was asked for'
+
+                $script:stSent = @()
+                Stop-Apps 'CloseAll'
+                Assert-That ($script:stSent.Count -eq 0) 'A closed program was started just to close it'
+
+                # With Windows' administrator box ticked nothing is sent, so there is no prompt.
+                function Get-AdminFlags($Path) { 'ticked' }
+                $script:stOpen = $true
+                Stop-Apps 'CloseAll'
+                Assert-That ($script:stSent.Count -eq 0) 'The command was sent although it would prompt'
+                Assert-That ($script:AdminBlocked -contains 'my_quit') 'The administrator box was not asked for'
+            } finally {
+                $script:AdminBlocked = @()
+                $script:Problems = 0
+            }
+        }
+
         Invoke-Case 'A damaged settings file is handled' {
             foreach ($content in '{ not json', '{}', '') {
                 Set-Content -LiteralPath $SettingsFile -Value $content
@@ -316,6 +597,29 @@ if ($stLoaded) {
                 Assert-That (-not $script:Configured) "Accepted a damaged file: '$content'"
             }
             Remove-Item -LiteralPath $SettingsFile -Force
+        }
+
+        Invoke-Case 'Choices reach a real program, spaces included' {
+            $Apps.Clear()
+            $Apps['my_args'] = New-CustomEntry 'Dummy' $stDummy
+            $file = "$stDummy.args"
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            function Wait-File { for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath $file); $i++) { Wait-Seconds 1 }; Wait-Seconds 1 }
+            try {
+                Start-RigApp 'my_args' $stDummy @{ Start = @('-profile "My VR Profile"', '-Profile2'); Live = @(); Names = @('x'); Notes = @() }
+                Wait-File
+                $got = @(Get-Content -LiteralPath $file) -join '|'
+                Assert-That ($got -ceq '-profile|My VR Profile|-Profile2') "The program received: $got"
+                Remove-Item -LiteralPath $file -Force
+                Start-RigApp 'my_args' $stDummy @{ Start = @('-switchgame LMU'); Live = @('-switchgame LMU'); Names = @('Le Mans Ultimate'); Notes = @() }
+                Wait-File
+                $got = @(Get-Content -LiteralPath $file) -join '|'
+                Assert-That ($got -ceq '-switchgame|LMU') "A running program received: $got"
+                Assert-That ($script:Ui.LogBox.Text -match 'already running, switched to Le Mans Ultimate') 'The switch was not reported'
+            } finally {
+                Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Wait-Seconds 1
+            }
         }
 
         if (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue) {
@@ -365,7 +669,7 @@ if ($stLoaded) {
         foreach ($line in ($script:Ui.LogBox.Text -split '\r?\n')) { if ($line) { Write-Report "      $line" 'DarkGray' } }
         Write-Report ''
 
-        Invoke-Case 'Pictures of both screens' {
+        Invoke-Case 'Pictures of the main screens' {
             $Apps.Clear()
             $script:AppOrder = @('Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'Paints', 'Discord', 'Chrome')
             foreach ($key in $script:AppOrder) {
@@ -375,6 +679,8 @@ if ($stLoaded) {
             }
             Reset-Screens
             $Screens['Monitor'].Screen = Get-CurrentScreen
+            $Screens['VR'].Sim = 'iRacing'
+            $Screens['Monitor'].Sim = 'LMU'
             $script:Configured = $true
             Set-LastMode 'VR'
             $script:Ui.LogBox.Clear()

@@ -6,16 +6,44 @@ For Windows 10 and 11. Nothing to install.
 GET STARTED
 1. Before unzipping: right-click the zip > Properties > tick "Unblock" > OK.
    (If there is no Unblock box, carry on.)
-2. Right-click the zip > Extract All. Put the "RaceMode" folder somewhere it can stay.
-3. Open the folder and double-click "Race Mode.bat".
+2. Right-click the zip > Extract All.
+3. Open the extracted folder. Right-click the "RaceMode" folder that has
+   "Race Mode.bat" in it > Cut. Open your Documents folder, right-click > Paste.
+   Do this before opening the app: your settings are saved inside that folder.
+4. Open Documents > RaceMode and double-click "Race Mode.bat".
    Tip: have your sim apps open the first time, so every one of them is found.
-4. Setup opens the first time:
+5. Setup opens the first time:
      - Pick the screen settings for VR and for Monitor, or leave them as they are.
        If VR changes your screen, set Monitor to your normal setting so it switches back.
-     - Optionally choose which game CrewChief starts with in each mode.
+     - Optionally choose the Sim for each mode (see below).
      - Check the apps it found, add any others with "Add app", and set the switches.
      - Press Save.
-5. Optional: press "Create desktop shortcuts" for one-click icons on your desktop.
+6. Optional: press "Create desktop shortcuts" for one-click icons on your desktop.
+
+
+SIM AND APP PROFILES (optional)
+Sim: pick one for VR and one for Monitor, for example iRacing in VR and
+Le Mans Ultimate on the monitor. CrewChief and SimHub then start ready for it.
+  iRacing, Le Mans Ultimate, Assetto Corsa, Competizione, EVO and Rally,
+  Automobilista 1 and 2, rFactor 1 and 2, RaceRoom, Project Motor Racing,
+  Project CARS 2, DiRT Rally 2.0, Richard Burns Rally, BeamNG.drive, F1 23/24/25
+  - The line under the choice says which of your apps it will set.
+  - CrewChief has no setting here for AC Rally, BeamNG.drive, F1 24 or F1 25,
+    so for those it is left as it is.
+  - SimHub: for Rally, BeamNG, F1 23, F1 25, Project CARS 2, Project Motor
+    Racing, Richard Burns Rally, Automobilista 1 and rFactor 1, select the game
+    inside SimHub once first. SimHub 9.5.6 or newer is recommended.
+
+App profiles: the button appears in Setup when you list one of these. Choose
+what each loads in VR and on Monitor:
+  CrewChief profile, VoiceAttack profile, OBS profile and scene collection,
+  Fan Control config file, MSI Afterburner profile slot (1 to 5).
+  Type names exactly as the app shows them.
+
+Choices apply when Race Mode starts the app, so keep "Close on switch" ticked
+for it. SimHub and Fan Control can also be switched while already open, unless
+they run as administrator. Apps with no way to be told (RaceLab, for example)
+simply open as usual and keep their own setting.
 
 
 FINDING YOUR APPS
@@ -74,24 +102,47 @@ Close All         Close this app with the Close All Apps button.
 GOOD TO KNOW
 - Apps are FORCE CLOSED. Save your work before switching.
   Chrome, Edge, Firefox and Brave are closed normally, like clicking X.
-- Nothing happens while a supported game is running: iRacing, Le Mans Ultimate,
-  Assetto Corsa, Assetto Corsa Competizione, Assetto Corsa EVO, Automobilista 2,
-  rFactor 2, RaceRoom.
-  Check that other games are closed yourself.
+- Race Mode does nothing if it sees a common sim running. Still, close your
+  game before switching: not every game can be detected.
 - Screen settings apply to your Windows MAIN display only.
 - Race Mode does not touch your graphics control panel or your power plan.
-- An app that runs as administrator cannot be closed by Race Mode, and Windows may
-  ask for permission when it is opened.
-- Microsoft Store apps cannot be opened by Race Mode (this includes
-  Thrustmaster's My Thrustmaster Panel; the wheel itself does not need it open).
+- Race Mode cannot force an app that runs as administrator to close (SimHub is
+  asked to close itself instead), and Windows may ask for permission when an app
+  like that is opened. See below.
+- Spotify works whether it came from spotify.com or the Microsoft Store. Other
+  Microsoft Store apps cannot be opened by Race Mode (this includes Thrustmaster's
+  My Thrustmaster Panel; the wheel itself does not need it open).
 - Using desktop shortcuts? Keep the folder where it is. If you move it,
   open Race Mode and create the shortcuts again.
 
 
+IF AN APP RUNS AS ADMINISTRATOR
+SimHub is closed with its own exit command, so it normally needs no changes.
+For other apps, or if that does not work, Race Mode shows a box. You can:
+  - Fix it: turn off running as administrator in the app's own settings, then exit
+    the app and open it again. If Windows itself is set to run it as administrator,
+    the "Fix it for me" button turns that off (Windows may ask permission once).
+  - Leave it as is: close the app yourself. Race Mode stops warning you until you
+    next press Save in Setup.
+SimHub suggests running as administrator if it does not detect a game.
+
+
 YOUR SETTINGS
-Saved in %APPDATA%\RaceMode, separate from the app, so they stay when you download
-a newer version. To start fresh, delete that folder.
+Saved in Documents > RaceMode > Settings, so everything stays together. That
+folder appears the first time you open Race Mode.
+
+To start fresh and see the first-time setup again: close Race Mode, delete the
+"Settings" folder, and open Race Mode.
+
+If Windows will not let Race Mode save there, it uses "Race Mode Settings" in
+Documents (or, as a last resort, %APPDATA%\RaceMode) and says so on its main screen.
+
+
+UPDATING
+Close Race Mode, extract the new zip, and copy its files into Documents > RaceMode,
+choosing Replace. Your settings and desktop shortcuts keep working. Do not delete
+the old folder first, or your settings go with it.
 
 
 UNINSTALL
-Delete the RaceMode folder, the %APPDATA%\RaceMode folder, and the desktop shortcuts.
+Delete the RaceMode folder and the desktop shortcuts.

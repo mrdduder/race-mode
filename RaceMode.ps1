@@ -2,7 +2,7 @@
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
-# Your settings are kept in %APPDATA%\RaceMode, so they survive downloading a newer copy.
+# Your settings are kept in the Settings folder next to this file.
 #
 # -Run VR, -Run Monitor or -Run Close does that action straight away (used by the desktop shortcuts).
 # -NoShow loads everything without opening the window (used by the self-test).
@@ -189,6 +189,7 @@ public static class RaceScale
 # Must      = the path must also match this (tells apart two products with the same file name).
 # Portable  = often just unzipped, so folders with its name in Documents, Desktop and Downloads count.
 # Where     = plain words for where it usually is, shown on the "Can't find one?" screen.
+# Quit      = the app's own command for closing itself. It also works while the app runs as administrator.
 # Start     = starting toggles: Open in VR, Open in Monitor, Close on switch, Close All.
 $Race       = @($true,  $true,  $true,  $true)
 $VrOnly     = @($true,  $false, $true,  $true)
@@ -203,7 +204,7 @@ $Catalog = [ordered]@{
                     Exe = @('steam.exe'); Places = @('PF|Steam'); Folder = 'Steam'; Where = 'C:\Program Files (x86)\Steam'; Start = $Race }
     SteamVR    = @{ Label = 'SteamVR';    Processes = @('vrmonitor'); CloseAlso = @('vrserver','vrcompositor','vrdashboard','vrwebhelper')
                     Url = 'steam://rungameid/250820'; Start = $VrOnly }
-    SimHub     = @{ Label = 'SimHub';     Processes = @('SimHubWPF'); Exe = @('SimHubWPF.exe'); Places = @('PF|SimHub'); Folder = 'SimHub'; Where = 'C:\Program Files (x86)\SimHub'; Start = $Race }
+    SimHub     = @{ Label = 'SimHub';     Processes = @('SimHubWPF'); Exe = @('SimHubWPF.exe'); Places = @('PF|SimHub'); Folder = 'SimHub'; Where = 'C:\Program Files (x86)\SimHub'; Quit = '-exit'; Start = $Race }
     Chief      = @{ Label = 'CrewChief';  Processes = @('CrewChiefV4'); Exe = @('CrewChiefV4.exe'); Places = @('PF|Britton IT Ltd\CrewChiefV4','PF|CrewChiefV4'); Folder = 'CrewChiefV4'; Where = 'C:\Program Files (x86)\Britton IT Ltd\CrewChiefV4'; Start = $Race }
 
     # ---- Wheelbases, wheels and pedals ----
@@ -276,7 +277,7 @@ $Catalog = [ordered]@{
     iRacingUI  = @{ Label = 'iRacing UI';     Processes = @('iRacingUI'); Exe = @('iRacingUI.exe'); Places = @('PF|iRacing\ui'); Start = $Personal }
     Content    = @{ Label = 'Content Manager'; Processes = @('Content Manager'); Exe = @('Content Manager.exe'); Places = @(); Links = @('Content Manager*'); Where = 'wherever you unzipped it (the folder with Content Manager.exe)'; Start = $Personal }
     OBS        = @{ Label = 'OBS Studio';     Processes = @('obs64'); Exe = @('obs64.exe'); Places = @('PF|obs-studio\bin\64bit'); Graceful = $true; Start = $Personal }
-    Spotify    = @{ Label = 'Spotify';        Processes = @('Spotify'); Exe = @('Spotify.exe'); Places = @('ROAMING|Spotify'); Start = $Personal }
+    Spotify    = @{ Label = 'Spotify';        Processes = @('Spotify'); CloseAlso = @('Spotify*'); Exe = @('Spotify.exe'); Places = @('ROAMING|Spotify'); Store = 'SpotifyAB.SpotifyMusic_*!*'; Where = 'AppData\Roaming\Spotify (Store version: use Find installed apps)'; Start = $Personal }
 
     # Browsers below are only listed if you add them.
     Edge       = @{ Label = 'Microsoft Edge'; Processes = @('msedge'); Graceful = $true; Manual = $true; Start = $Personal }
@@ -290,27 +291,71 @@ $HelperNames  = 'unins|update|setup|install|crash|helper|elevate|redist|firmware
 $GenericNames = '^(client|launcher|app|main|start|run|java|javaw|python|pythonw|node|electron)\.exe$'
 
 # Race Mode does nothing while one of these games is running.
-$GameProcesses = @('iRacingSim64DX11','Le Mans Ultimate','acs','acs_x86','AC2-Win64-Shipping','AssettoCorsaEVO','rFactor2','AMS2','AMS2AVX','RRRE','RRRE64')
+$GameProcesses = @('iRacingSim64DX11','Le Mans Ultimate','acs','acs_x86','AC2-Win64-Shipping','AssettoCorsaEVO','acr','rFactor2','AMS2','AMS2AVX','RRRE','RRRE64',
+    'AMS','rFactor','pCARS2','pCARS2AVX','dirtrally2','RichardBurnsRally_SSE','F1_23','F1_24','F1_25','BeamNG.drive.x64')
 
 # Never added to the list: closing these could upset Windows or Race Mode itself.
 $BlockedNames = @('explorer','cmd','powershell','powershell_ise','pwsh','conhost','svchost','wscript','cscript','rundll32','msiexec','taskmgr','dwm','csrss','winlogon','lsass','services')
 
-$CrewChiefGames = [ordered]@{
-    'Leave as it is' = ''; 'iRacing' = 'IRACING'; 'Le Mans Ultimate' = 'LMU'; 'Assetto Corsa' = 'ASSETTO_64BIT'
-    'Assetto Corsa Competizione' = 'ACC'; 'Assetto Corsa EVO' = 'ASSETTO_EVO'; 'Automobilista 2' = 'AMS2'
-    'rFactor 2' = 'RF2'; 'RaceRoom' = 'RACE_ROOM'
+# ===================== SIMS AND PROFILES =====================
+
+# The sim picked for a mode, and what each helper app calls it.
+# Chief = CrewChief's -game value ('' = CrewChief has no confirmed one). Hub = SimHub's -switchgame code.
+# Check = only sent once SimHub has a data folder of that name, so a wrong code is never sent.
+$Sims = [ordered]@{
+    iRacing  = @{ Name = 'iRacing';                    Chief = 'IRACING';       Hub = 'IRacing' }
+    LMU      = @{ Name = 'Le Mans Ultimate';           Chief = 'LMU';           Hub = 'LMU' }
+    AC       = @{ Name = 'Assetto Corsa';              Chief = 'ASSETTO_64BIT'; Hub = 'AssettoCorsa' }
+    ACC      = @{ Name = 'Assetto Corsa Competizione'; Chief = 'ACC';           Hub = 'AssettoCorsaCompetizione' }
+    ACEVO    = @{ Name = 'Assetto Corsa EVO';          Chief = 'ASSETTO_EVO';   Hub = 'AssettoCorsaEVO' }
+    ACRally  = @{ Name = 'Assetto Corsa Rally';        Chief = '';              Hub = 'AssettoCorsaRally'; Check = $true }
+    AMS2     = @{ Name = 'Automobilista 2';            Chief = 'AMS2';          Hub = 'Automobilista2' }
+    RF2      = @{ Name = 'rFactor 2';                  Chief = 'RF2';           Hub = 'RFactor2' }
+    RaceRoom = @{ Name = 'RaceRoom';                   Chief = 'RACE_ROOM';     Hub = 'RRRE' }
+    PMR      = @{ Name = 'Project Motor Racing';       Chief = 'PMR';           Hub = @('ProjectMotorRacing','PMR'); Check = $true }
+    F125     = @{ Name = 'F1 25';                      Chief = '';              Hub = 'F12025'; Check = $true }
+    F124     = @{ Name = 'F1 24';                      Chief = '';              Hub = 'F12024' }
+    F123     = @{ Name = 'F1 23';                      Chief = 'F1_2023';       Hub = 'F12023'; Check = $true }
+    DR2      = @{ Name = 'DiRT Rally 2.0';             Chief = 'DIRT_2';        Hub = 'CodemastersDirtRally2' }
+    RBR      = @{ Name = 'Richard Burns Rally';        Chief = 'RBR';           Hub = 'RBR'; Check = $true }
+    BeamNG   = @{ Name = 'BeamNG.drive';               Chief = '';              Hub = 'BeamNgDrive'; Check = $true }
+    PCARS2   = @{ Name = 'Project CARS 2';             Chief = 'PCARS2';        Hub = 'PCars2'; Check = $true }
+    AMS1     = @{ Name = 'Automobilista';              Chief = 'AMS';           Hub = 'Automobilista'; Check = $true }
+    RF1      = @{ Name = 'rFactor';                    Chief = 'RF1';           Hub = @('RFactor1','RFactor'); Check = $true }
+}
+
+# Profile choices, kept per mode. App = the app that is told. Arg = how it is told.
+# Live = the app also accepts it while it is already running.
+$ProfileFields = [ordered]@{
+    ChiefProfile = @{ App = 'Chief';       Label = 'Profile name';          Arg = '-profile "{0}"' }
+    VoiceProfile = @{ App = 'VoiceAttack'; Label = 'Profile name';          Arg = '-profile "{0}"' }
+    ObsProfile   = @{ App = 'OBS';         Label = 'Profile name';          Arg = '--profile "{0}"' }
+    ObsScenes    = @{ App = 'OBS';         Label = 'Scene collection name'; Arg = '--collection "{0}"' }
+    FanConfig    = @{ App = 'FanControl';  Label = 'Config file, like VR.json'; Arg = '-c "{0}"'; Live = $true; Extension = '.json' }
+    GpuProfile   = @{ App = 'Afterburner'; Label = 'Profile slot';          Arg = '-Profile{0}'; Choices = @('1','2','3','4','5') }
 }
 
 $ModeNames    = @('VR','Monitor')
-$SettingsDir  = Join-Path $env:APPDATA 'RaceMode'
-$SettingsFile = Join-Path $SettingsDir 'settings.json'
-$StateFile    = Join-Path $SettingsDir 'lastmode.txt'
+# Settings are kept in a "Settings" folder next to the app, so everything stays together.
+# If Windows will not let Race Mode write there, Documents is used, and AppData only as a
+# last resort (see Initialize-SettingsFolder).
+$DocumentsDir = [Environment]::GetFolderPath('MyDocuments')
+if (-not $DocumentsDir) { $DocumentsDir = [System.IO.Path]::Combine($env:USERPROFILE, 'Documents') }
+$SettingsDir    = [System.IO.Path]::Combine($PSScriptRoot, 'Settings')
+$SettingsFile   = [System.IO.Path]::Combine($SettingsDir, 'settings.json')
+$StateFile      = [System.IO.Path]::Combine($SettingsDir, 'lastmode.txt')
+# The fallbacks, in order. Earlier builds also saved here.
+$OtherSettingsDirs = @(
+    [System.IO.Path]::Combine($DocumentsDir, 'Race Mode Settings'),
+    [System.IO.Path]::Combine($env:APPDATA, 'RaceMode')
+)
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
-$Screens = @{}              # per mode: Screen "w,h,hz", Scale, Chief ('' = leave alone)
+$Screens = @{}              # per mode: Screen "w,h,hz", Scale, Sim ('' = leave alone), Profiles
 $script:AppOrder = @()
 $script:Configured = $false
 $script:Closing = @()
+$script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:Problems = 0
 
 # ===================== BASICS =====================
@@ -357,6 +402,7 @@ $script:OtherRoots = $null
 $script:InstallRecords = $null
 $script:ShortcutList = $null
 $script:PortableRoots = $null
+$script:StartAppIds = $null
 
 # Forget what was read, so the next search sees newly installed apps.
 function Reset-Search {
@@ -364,6 +410,28 @@ function Reset-Search {
     $script:InstallRecords = $null
     $script:ShortcutList = $null
     $script:PortableRoots = $null
+    $script:StartAppIds = $null
+}
+
+# Microsoft Store apps are opened through the Start menu's ID for them, not through their file.
+# That ID stays the same when the app updates.
+function Test-StorePath([string]$Path) { return $Path -like 'shell:AppsFolder\*' }
+
+function Get-StartAppIds {
+    if ($null -eq $script:StartAppIds) {
+        $script:StartAppIds = @()
+        try { $script:StartAppIds = @(Get-StartApps | ForEach-Object { $_.AppID }) }
+        catch { Write-Log "Could not list Microsoft Store apps: $($_.Exception.Message)" }
+    }
+    return $script:StartAppIds
+}
+
+function Find-StoreApp([string]$Key) {
+    $pattern = $Catalog[$Key].Store
+    if (-not $pattern) { return $null }
+    $id = @(Get-StartAppIds) | Where-Object { $_ -like $pattern } | Select-Object -First 1
+    if ($id) { return "shell:AppsFolder\$id" }
+    return $null
 }
 
 function Get-FixedDrives {
@@ -580,6 +648,7 @@ function Find-Installed([string]$Key) {
     $hit = Find-InRoots $Key
     if (-not $hit) { $hit = Find-Registered $Key }
     if (-not $hit) { $hit = Find-Shortcut $Key }
+    if (-not $hit) { $hit = Find-StoreApp $Key }
     if (-not $hit) { $hit = Find-InRoots $Key -OtherFolders }
     if (-not $hit) { $hit = Find-Portable $Key }
     return $hit
@@ -644,10 +713,10 @@ function Get-OwnFolder([string]$Leaf, [string]$Path) {
 function New-AppEntry([string]$Key, [string]$Path) {
     $known = $Catalog[$Key]
     $names = @($known.Processes)
-    if ($Path -and -not (Test-NameMatch (Get-ExeName $Path) $names)) { $names += [WildcardPattern]::Escape((Get-ExeName $Path)) }
+    if ($Path -and -not (Test-StorePath $Path) -and -not (Test-NameMatch (Get-ExeName $Path) $names)) { $names += [WildcardPattern]::Escape((Get-ExeName $Path)) }
     return @{
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
-        Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Custom = $false
+        Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
         OnVR = $known.Start[0]; OnMonitor = $known.Start[1]; CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
@@ -676,6 +745,7 @@ function Find-KnownApp([string]$Key) {
 # Why a picked program cannot be used, or $null if it can.
 function Get-PickProblem([string]$Path) {
     if ([System.IO.Path]::GetExtension($Path) -ne '.exe') { return 'Pick a program (.exe) or a desktop shortcut to one.' }
+    if ($Path -like '*\WindowsApps\*' -and $Path -notlike '*\Microsoft\WindowsApps\*') { return 'That is a Microsoft Store app, so it cannot be added from its file. For Spotify, press Find installed apps.' }
     $name = Get-ExeName $Path
     if ($name -match '^(unins\d*|uninst.*)$') { return 'That removes the app. Pick the app''s own .exe instead.' }
     if ($name -eq 'Update') { return 'That is an updater, not the app. Pick the app''s own .exe, often inside a folder whose name starts with "app-".' }
@@ -689,6 +759,11 @@ function Get-PickProblem([string]$Path) {
 # Some apps move to a new "app-<version>" folder when they update.
 function Resolve-AppPath([string]$Path) {
     if (-not $Path) { return $null }
+    if (Test-StorePath $Path) {
+        $ids = @(Get-StartAppIds)
+        if ($ids.Count -and $ids -notcontains $Path.Substring($Path.IndexOf('\') + 1)) { return $null }
+        return $Path
+    }
     $folder = [System.IO.Path]::GetDirectoryName($Path)
     if ([System.IO.Path]::GetFileName($folder) -like 'app-*') {
         $file = [System.IO.Path]::GetFileName($Path)
@@ -723,7 +798,23 @@ function Get-CurrentScale {
 function Clear-Settings {
     $Apps.Clear()
     $script:AppOrder = @()
-    foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Chief = '' } }
+    foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{} } }
+}
+
+# A profile entry made safe to put on a command line, or '' if there is nothing usable.
+function Format-ProfileValue([string]$Id, [string]$Value) {
+    $field = $ProfileFields[$Id]
+    $clean = $Value.Replace('"', '').Trim().TrimEnd('\').Trim()
+    if (-not $clean) { return '' }
+    if ($field.Choices -and $field.Choices -notcontains $clean) { return '' }
+    if ($field.Extension -and -not $clean.EndsWith($field.Extension, [StringComparison]::OrdinalIgnoreCase)) { $clean += $field.Extension }
+    return $clean
+}
+
+# Settings saved by the first 2.0 release only held CrewChief's game.
+function Get-SimFromChief([string]$Code) {
+    foreach ($id in $Sims.Keys) { if ($Code -and $Sims[$id].Chief -eq $Code) { return $id } }
+    return ''
 }
 
 # Reads saved settings. Without any, looks for installed apps to suggest in Setup.
@@ -737,7 +828,14 @@ function Import-Settings {
             if (-not $saved.modes) { throw 'The settings file is empty or damaged.' }
             foreach ($name in $ModeNames) {
                 $from = $saved.modes.$name
-                $Screens[$name] = @{ Screen = "$($from.screen)"; Scale = "$($from.scale)"; Chief = "$($from.chief)" }
+                $sim = "$($from.sim)"
+                if (-not $sim) { $sim = Get-SimFromChief "$($from.chief)" }
+                $profiles = @{}
+                foreach ($id in $ProfileFields.Keys) {
+                    $value = Format-ProfileValue $id "$($from.profiles.$id)"
+                    if ($value) { $profiles[$id] = $value }
+                }
+                $Screens[$name] = @{ Screen = "$($from.screen)"; Scale = "$($from.scale)"; Sim = $sim; Profiles = $profiles }
             }
             foreach ($row in @($saved.apps)) {
                 $key = "$($row.key)"
@@ -780,8 +878,55 @@ function Import-Settings {
     }
 }
 
+function Set-SettingsFolder([string]$Folder) {
+    $script:SettingsDir  = $Folder
+    $script:SettingsFile = [System.IO.Path]::Combine($Folder, 'settings.json')
+    $script:StateFile    = [System.IO.Path]::Combine($Folder, 'lastmode.txt')
+}
+
+# Runs once at startup: picks the first settings folder that can be written to, and moves
+# over any settings that an earlier build saved in one of the others.
+function Initialize-SettingsFolder {
+    $places = @($SettingsDir) + @($OtherSettingsDirs)
+    $use = -1
+    for ($i = 0; $i -lt $places.Count -and $use -lt 0; $i++) {
+        try {
+            [void][System.IO.Directory]::CreateDirectory($places[$i])
+            $probe = [System.IO.Path]::Combine($places[$i], 'write-test.tmp')
+            Set-Content -LiteralPath $probe -Value 'ok'
+            Remove-Item -LiteralPath $probe -Force
+            $use = $i
+        } catch { }
+    }
+    if ($use -lt 0) {
+        Write-Log 'Windows will not let Race Mode save settings. Move the Race Mode folder to Documents and open it again.'
+        return
+    }
+    if ($use -gt 0) {
+        Set-SettingsFolder $places[$use]
+        Write-Log "Race Mode cannot save inside its own folder, so settings are kept in $($places[$use])"
+    }
+    foreach ($old in @($places | Select-Object -Skip ($use + 1))) {
+        try {
+            if (-not (Test-Path -LiteralPath $old)) { continue }
+            foreach ($name in 'settings.json', 'lastmode.txt') {
+                $from = Join-Path $old $name
+                if (-not (Test-Path -LiteralPath $from)) { continue }
+                $to = Join-Path $SettingsDir $name
+                # The newer file wins.
+                if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).LastWriteTime -ge (Get-Item -LiteralPath $from).LastWriteTime) {
+                    Remove-Item -LiteralPath $from -Force
+                } else {
+                    Move-Item -LiteralPath $from -Destination $to -Force
+                }
+            }
+            if (-not @(Get-ChildItem -LiteralPath $old -Force).Count) { Remove-Item -LiteralPath $old -Force }
+        } catch { Write-Log "Could not move your earlier settings: $($_.Exception.Message)" }
+    }
+}
+
 function Save-Settings($Data) {
-    if (-not (Test-Path -LiteralPath $SettingsDir)) { [void](New-Item -ItemType Directory -Path $SettingsDir -Force) }
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
     $temp = "$SettingsFile.tmp"
     Set-Content -LiteralPath $temp -Value (ConvertTo-Json -InputObject $Data -Depth 5) -Encoding UTF8
     Move-Item -LiteralPath $temp -Destination $SettingsFile -Force
@@ -793,7 +938,7 @@ function Get-LastMode {
 
 function Set-LastMode([string]$Name) {
     try {
-        if (-not (Test-Path -LiteralPath $SettingsDir)) { [void](New-Item -ItemType Directory -Path $SettingsDir -Force) }
+        [void][System.IO.Directory]::CreateDirectory($SettingsDir)
         Set-Content -LiteralPath $StateFile -Value $Name
     } catch { Write-Log "Could not save the current mode: $($_.Exception.Message)" }
 }
@@ -846,15 +991,54 @@ function Close-Politely($App) {
     return (-not (Get-Process -Name $App.Processes -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }))
 }
 
-# Closes the apps ticked for this kind of close: 'CloseSwitch' or 'CloseAll'. Browsers go first, politely.
+# The program to send an app's own close command to, or $null if that cannot be used.
+function Get-QuitFile($App) {
+    if (-not $App.Quit) { return $null }
+    $file = [string](Find-AppTarget $App)
+    if ($file -notlike '*.exe' -or -not (Test-NameMatch (Get-ExeName $file) $App.Processes)) { return $null }
+    # With Windows' own "run as administrator" box ticked, sending it would bring up a prompt.
+    if (@(Get-AdminFlags $file).Count) { return $null }
+    return $file
+}
+
+# Asks an open app to close itself. Never sent to a closed app, because that would start it.
+function Send-Quit($App) {
+    if (-not $App.Quit -or -not (Get-Process -Name $App.Processes -ErrorAction SilentlyContinue)) { return $false }
+    $file = Get-QuitFile $App
+    if (-not $file) { return $false }
+    try {
+        Write-Log "Asking $($App.Label) to close..."
+        Start-Process -FilePath $file -WorkingDirectory (Split-Path -Parent $file) -ArgumentList $App.Quit
+        return $true
+    } catch {
+        Write-Log "Could not ask $($App.Label) to close: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+# Gives the apps that were asked time to save and close. Anything still open is dealt with afterwards.
+function Wait-Quit($Keys) {
+    for ($i = 0; $i -lt 20; $i++) {
+        if (-not @($Keys | Where-Object { Get-Process -Name $Apps[$_].Processes -ErrorAction SilentlyContinue }).Count) { return }
+        Wait-Seconds 1
+    }
+}
+
+# Closes the apps ticked for this kind of close: 'CloseSwitch' or 'CloseAll'. Apps with their own close command are
+# asked first, then browsers are closed politely, and whatever is left is force closed.
 function Stop-Apps([string]$Column) {
     $keys = @($script:AppOrder | Where-Object { $Apps[$_].$Column })
+    $asked = @($keys | Where-Object { Send-Quit $Apps[$_] })
     foreach ($key in @($keys | Where-Object { $Apps[$_].Graceful })) {
+        # An administrator program cannot be asked to close. It is reported below instead.
+        $found = @(Get-Process -Name $Apps[$key].Processes -ErrorAction SilentlyContinue)
+        if ($found.Count -and -not @($found | Where-Object { Get-ProcessFile $_ }).Count) { continue }
         if (-not (Close-Politely $Apps[$key])) {
             Write-Problem "$($Apps[$key].Label) is still open. Check it for a question, then close it yourself."
             $keys = @($keys | Where-Object { $_ -ne $key })
         }
     }
+    if ($asked.Count) { Wait-Quit $asked }
     $script:Closing = $keys
     $running = @(Get-RigProcesses)
     if ($running.Count -eq 0) { Write-Log 'All closed.'; return }
@@ -865,8 +1049,125 @@ function Stop-Apps([string]$Column) {
         Wait-Seconds 2
         $running = @(Get-RigProcesses)
         if ($running.Count -eq 0) { Write-Log 'All closed.'; return }
+        # Only administrator programs left: trying again will not help.
+        if ($try -ge 2 -and -not @($running | Where-Object { Get-ProcessFile $_ }).Count) { break }
     }
-    Write-Problem "Could NOT close: $(($running.ProcessName | Sort-Object -Unique) -join ', ') (running as administrator?)"
+    $admin = @()
+    $other = @()
+    foreach ($proc in $running) {
+        $owner = Get-AdminOwner $keys $proc
+        if ($owner) { $admin += $owner } else { $other += $proc.ProcessName }
+    }
+    if ($other.Count) { Write-Problem "Could NOT close: $(($other | Sort-Object -Unique) -join ', ')" }
+    $left = @(Get-LeftAdmin)
+    foreach ($key in @($admin | Select-Object -Unique)) {
+        $label = $Apps[$key].Label
+        if ($left -contains $key) { Write-Log "${label}: runs as administrator, so close it yourself." }
+        else {
+            Write-Problem "$label is running as administrator, so Race Mode could not close it."
+            Add-AdminBlocked $key
+        }
+    }
+}
+
+# ===================== ADMINISTRATOR APPS =====================
+
+# The program file of a running process. Windows hides it for one running as administrator.
+function Get-ProcessFile($Process) {
+    try { return $Process.Path } catch { return $null }
+}
+
+# Which app a process belongs to, if it is one Race Mode is not allowed to close.
+function Get-AdminOwner($Keys, $Process) {
+    if (Get-ProcessFile $Process) { return $null }
+    foreach ($key in $Keys) {
+        if (Test-NameMatch $Process.ProcessName (@($Apps[$key].Processes) + @($Apps[$key].CloseAlso))) { return $key }
+    }
+    return $null
+}
+
+function Add-AdminBlocked([string]$Key) {
+    if ($script:AdminBlocked -notcontains $Key) { $script:AdminBlocked = @($script:AdminBlocked) + $Key }
+}
+
+# Apps the user chose to leave as administrator and close themselves.
+function Get-LeftAdminFile { return [System.IO.Path]::Combine($SettingsDir, 'leave-admin.txt') }
+
+function Get-LeftAdmin {
+    return @(Get-Content -LiteralPath (Get-LeftAdminFile) -ErrorAction SilentlyContinue | Where-Object { $_ })
+}
+
+function Set-LeftAdmin($Keys) {
+    $all = @(@(Get-LeftAdmin) + @($Keys) | Select-Object -Unique)
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    Set-Content -LiteralPath (Get-LeftAdminFile) -Value $all -Encoding UTF8
+}
+
+function Clear-LeftAdmin { Remove-Item -LiteralPath (Get-LeftAdminFile) -Force -ErrorAction SilentlyContinue }
+
+# Windows' "Run this program as an administrator" box is stored here, per program file.
+$CompatLayers = 'Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+
+function Get-AdminFlags([string]$Path) {
+    if (-not $Path) { return }
+    foreach ($root in 'HKEY_CURRENT_USER', 'HKEY_LOCAL_MACHINE') {
+        $value = [string][Microsoft.Win32.Registry]::GetValue("$root\$CompatLayers", $Path, $null)
+        if ($value -match 'RUNAS(ADMIN|HIGHEST)') { @{ Root = $root; Path = $Path; Value = $value } }
+    }
+}
+
+# The same setting without the administrator part, or '' if nothing else is left in it.
+function Get-FlagsWithoutAdmin([string]$Value) {
+    $rest = @($Value -split '\s+' | Where-Object { $_ -and $_ -notmatch '^RUNAS(ADMIN|HIGHEST)$' })
+    if (-not @($rest | Where-Object { $_ -notmatch '^[~$#!]+$' }).Count) { return '' }
+    return ($rest -join ' ')
+}
+
+# Turns that box off. The all-users one can only be changed after Windows asks permission.
+function Remove-AdminFlag($Flag) {
+    $new = Get-FlagsWithoutAdmin $Flag.Value
+    if ($Flag.Root -eq 'HKEY_CURRENT_USER') {
+        $store = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($CompatLayers, $true)
+        try {
+            if ($new) { $store.SetValue($Flag.Path, $new) } else { $store.DeleteValue($Flag.Path, $false) }
+        } finally { $store.Close() }
+        return
+    }
+    $where = "HKLM\$CompatLayers"
+    if ($new) { $line = "add `"$where`" /v `"$($Flag.Path)`" /t REG_SZ /d `"$new`" /f /reg:64" }
+    else { $line = "delete `"$where`" /v `"$($Flag.Path)`" /f /reg:64" }
+    $tool = [System.IO.Path]::Combine($env:SystemRoot, 'System32\reg.exe')
+    Start-Process -FilePath $tool -ArgumentList $line -Verb RunAs -WindowStyle Hidden -Wait
+}
+
+# The text of the help box.
+function Get-AdminHelp($Keys) {
+    $keys = @($Keys)
+    $it = 'it'
+    $each = $Apps[$keys[0]].Label
+    if ($keys.Count -gt 1) { $it = 'them'; $each = 'each app' }
+    $lines = @(
+        "Windows does not let Race Mode close a program that runs as administrator."
+        ''
+        'TO FIX IT'
+        "1.  Open $each. In its own settings, turn off running as administrator, if it has that option."
+        '2.  Exit it from its icon near the clock (right-click it, then Exit).'
+        '3.  Still running as administrator? Press Show me the file, right-click it > Properties >'
+        '     Compatibility, untick "Run this program as an administrator". Check "Change settings'
+        '     for all users" there too.'
+        "4.  Open it again. Race Mode can then close $it."
+        ''
+        'OR LEAVE IT AS IT IS'
+        "Press Leave it as is and close $it yourself. Race Mode will stop warning you."
+        'To be asked again, open Setup and press Save.'
+    )
+    if ($keys -contains 'SimHub') {
+        $lines += ''
+        $lines += 'About SimHub: Race Mode normally closes it with SimHub''s own exit command, even as'
+        $lines += 'administrator, but that did not work this time. SimHub suggests running as'
+        $lines += 'administrator if it does not detect a game.'
+    }
+    return ($lines -join [Environment]::NewLine)
 }
 
 # ===================== OPENING =====================
@@ -877,16 +1178,92 @@ function Test-AppRunning($App, [string]$Target) {
     return [bool](Get-Process -Name $names -ErrorAction SilentlyContinue)
 }
 
-function Start-RigApp([string]$Key, [string]$Target, [string]$Arguments) {
+# SimHub's code for a sim, or $null if it is not safe to send one.
+function Get-HubCode($Sim, [string]$Target) {
+    $codes = @($Sim.Hub)
+    if (-not $Sim.Check) { return $codes[0] }
+    if (-not $Target) { return $null }
+    $data = Join-Path (Split-Path -Parent $Target) 'PluginsData'
+    foreach ($code in $codes) {
+        if (Test-Path -LiteralPath (Join-Path $data $code) -PathType Container) { return $code }
+    }
+    return $null
+}
+
+# What an app is told in a mode. Start = used when Race Mode starts it. Live = also taken while running.
+function Get-StartChoices([string]$Key, [string]$ModeName, [string]$Target) {
+    $choice = @{ Start = @(); Live = @(); Names = @(); Notes = @() }
+    $mode = $Screens[$ModeName]
+    if ($mode.Sim -and $Sims.Contains($mode.Sim)) {
+        $sim = $Sims[$mode.Sim]
+        if ($Key -eq 'Chief') {
+            if ($sim.Chief) { $choice.Start += "-game $($sim.Chief)"; $choice.Names += $sim.Name }
+            else { $choice.Notes += "CrewChief has no setting for $($sim.Name), so its game is left as it is." }
+        }
+        if ($Key -eq 'SimHub') {
+            $code = Get-HubCode $sim $Target
+            if ($code) {
+                $choice.Start += "-switchgame $code"
+                $choice.Live += "-switchgame $code"
+                $choice.Names += $sim.Name
+            } elseif ($Target) { $choice.Notes += "Pick $($sim.Name) inside SimHub once. After that Race Mode can switch to it." }
+        }
+    }
+    foreach ($id in $ProfileFields.Keys) {
+        $field = $ProfileFields[$id]
+        if ($field.App -ne $Key) { continue }
+        $value = Format-ProfileValue $id "$($mode.Profiles[$id])"
+        if (-not $value) { continue }
+        $argument = $field.Arg -f $value
+        $choice.Start += $argument
+        if ($field.Live) { $choice.Live += $argument }
+        if ($field.Choices) { $choice.Names += "profile $value" } else { $choice.Names += $value }
+    }
+    return $choice
+}
+
+# Windows hides the file of a program running as administrator from one that is not.
+function Test-Elevated($App) {
+    foreach ($proc in @(Get-Process -Name $App.Processes -ErrorAction SilentlyContinue)) {
+        $file = $null
+        try { $file = $proc.Path } catch { }
+        if (-not $file) { return $true }
+    }
+    return $false
+}
+
+# An app that is already open is only told things it accepts while running, and never with a prompt.
+function Send-ToRunning($App, [string]$Target, $Choice) {
+    $label = $App.Label
+    if (-not $Choice.Start.Count) { Write-Log "  ${label}: already running"; return }
+    if (-not $Choice.Live.Count -or -not $Target) {
+        $tip = ''
+        if (-not $App.CloseSwitch) { $tip = ' Tick Close on switch to change it.' }
+        Write-Log "  ${label}: already running, so it was not changed.$tip"
+        return
+    }
+    if (Test-Elevated $App) { Write-Log "  ${label}: running as administrator, so change it inside the app."; return }
+    try {
+        Start-Process -FilePath $Target -WorkingDirectory (Split-Path -Parent $Target) -ArgumentList ($Choice.Live -join ' ')
+        Write-Log "  ${label}: already running, switched to $($Choice.Names -join ', ')"
+    } catch {
+        Write-Problem "  ${label}: could not switch - $($_.Exception.Message)"
+    }
+}
+
+function Start-RigApp([string]$Key, [string]$Target, $Choice) {
     $app = $Apps[$Key]
-    if (Test-AppRunning $app $Target) { Write-Log "  $($app.Label): already running"; return }
+    if (Test-AppRunning $app $Target) { Send-ToRunning $app $Target $Choice; return }
     if (-not $Target) { Write-Problem "  $($app.Label): NOT FOUND. Remove it in Setup and add it again."; return }
     try {
         $start = @{ FilePath = $Target }
         if ($Target -like '*.exe') { $start.WorkingDirectory = Split-Path -Parent $Target }
-        if ($Arguments) { $start.ArgumentList = $Arguments }
+        if ($Choice.Start.Count) { $start.ArgumentList = $Choice.Start -join ' ' }
+        if (Test-StorePath $Target) { $start = @{ FilePath = 'explorer.exe'; ArgumentList = $Target } }
         Start-Process @start
-        Write-Log "  $($app.Label): started"
+        $with = ''
+        if ($Choice.Names.Count) { $with = " ($($Choice.Names -join ', '))" }
+        Write-Log "  $($app.Label): started$with"
     } catch {
         Write-Problem "  $($app.Label): failed to start - $($_.Exception.Message)"
     }
@@ -903,16 +1280,15 @@ function Wait-Steam {
 
 # Everything opens at once. Steam links such as SteamVR follow as soon as Steam is up.
 function Open-RigApps($Keys, $Targets, [string]$ModeName) {
-    $game = $Screens[$ModeName].Chief
     $later = @($Keys | Where-Object { $Apps[$_].Url })
     foreach ($key in @($Keys | Where-Object { -not $Apps[$_].Url })) {
-        $extra = ''
-        if ($key -eq 'Chief' -and $game) { $extra = "-game $game" }
-        Start-RigApp $key $Targets[$key] $extra
+        $choice = Get-StartChoices $key $ModeName $Targets[$key]
+        Start-RigApp $key $Targets[$key] $choice
+        foreach ($note in $choice.Notes) { Write-Log "  $note" }
     }
     if ($later.Count) {
         Wait-Steam
-        foreach ($key in $later) { Start-RigApp $key $Targets[$key] '' }
+        foreach ($key in $later) { Start-RigApp $key $Targets[$key] (Get-StartChoices $key $ModeName $Targets[$key]) }
     }
 }
 
@@ -960,8 +1336,9 @@ function Set-RigDisplay($Want) {
 
 function Test-Ready {
     if (-not $script:Configured) { Write-Problem 'Open Setup and press Save first. Nothing was changed.'; return $false }
-    if (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue) {
-        Write-Problem 'A game is running. Close it first. Nothing was changed.'
+    $game = Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($game) {
+        Write-Problem "A game is running ($($game.ProcessName)). Close it first. Nothing was changed."
         return $false
     }
     return $true
@@ -1012,6 +1389,10 @@ function Invoke-Check {
     $scale = Get-CurrentScale
     if ($scale) { $scale = "$scale%" } else { $scale = 'unknown' }
     Write-Log "Main screen: $(Format-Screen (Get-CurrentScreen)), scaling $scale"
+    foreach ($name in $ModeNames) {
+        $sim = $Screens[$name].Sim
+        if ($sim -and $Sims.Contains($sim)) { Write-Log "$name mode sim: $($Sims[$sim].Name)" }
+    }
     foreach ($key in $script:AppOrder) {
         $app = $Apps[$key]
         if ($app.Url -or -not ($app.OnVR -or $app.OnMonitor)) { continue }
@@ -1021,6 +1402,17 @@ function Invoke-Check {
     $script:Closing = @($script:AppOrder | Where-Object { $Apps[$_].CloseSwitch })
     $running = @(Get-RigProcesses)
     if ($running.Count) { Write-Log "Running now and closed on a switch: $(($running.ProcessName | Sort-Object -Unique) -join ', ')" }
+    $left = @(Get-LeftAdmin)
+    foreach ($key in $script:AppOrder) {
+        $app = $Apps[$key]
+        if (($app.CloseSwitch -or $app.CloseAll) -and (Test-Elevated $app)) {
+            if (Get-QuitFile $app) { Write-Log "  $($app.Label): running as administrator. Race Mode can still ask it to close." }
+            else {
+                Write-Log "  $($app.Label): running as administrator, so Race Mode cannot close it."
+                if ($left -notcontains $key) { Add-AdminBlocked $key }
+            }
+        }
+    }
 }
 
 function New-DesktopShortcut {
@@ -1053,12 +1445,13 @@ $MainXaml = @'
     <SolidColorBrush x:Key="Panel" Color="#FF171B18"/>
     <SolidColorBrush x:Key="Hover" Color="#FF222D1B"/>
     <SolidColorBrush x:Key="Line" Color="#FF364230"/>
-    <SolidColorBrush x:Key="Lime" Color="#FFC6F51E"/>
+    <SolidColorBrush x:Key="Lime" Color="#FF79A600"/>
     <SolidColorBrush x:Key="Text" Color="#FFF0F5E8"/>
     <SolidColorBrush x:Key="Soft" Color="#FFAAB8A0"/>
     <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,0">
-      <GradientStop Color="#FF39BE28" Offset="0"/>
-      <GradientStop Color="#FFFFE214" Offset="1"/>
+      <GradientStop Color="#FF79A600" Offset="0"/>
+      <GradientStop Color="#FFF4F7EF" Offset="0.65"/>
+      <GradientStop Color="#FFC2C8BD" Offset="1"/>
     </LinearGradientBrush>
 
     <Style x:Key="Card" TargetType="Button">
@@ -1209,12 +1602,12 @@ $MainXaml = @'
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Box" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8">
-                      <Path Data="M 0 0 L 4 4 L 8 0" Stroke="#FFC6F51E" StrokeThickness="2"
+                      <Path Data="M 0 0 L 4 4 L 8 0" Stroke="#FF79A600" StrokeThickness="2"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     </Border>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Box" Property="BorderBrush" Value="#FFC6F51E"/>
+                        <Setter TargetName="Box" Property="BorderBrush" Value="#FF79A600"/>
                       </Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
@@ -1224,7 +1617,7 @@ $MainXaml = @'
                                 Content="{TemplateBinding SelectionBoxItem}"/>
               <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                      IsOpen="{TemplateBinding IsDropDownOpen}">
-                <Border Background="#FF171B18" BorderBrush="#FF39BE28" BorderThickness="1" CornerRadius="8" Padding="0,4"
+                <Border Background="#FF171B18" BorderBrush="#FF79A600" BorderThickness="1" CornerRadius="8" Padding="0,4"
                         MaxHeight="280" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                   <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsPresenter/>
@@ -1296,6 +1689,7 @@ $MainXaml = @'
             <StackPanel>
               <Image x:Name="VrImage" Width="128" Height="128"/>
               <TextBlock Text="VR Gaming" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
+              <TextBlock x:Name="VrSimName" Height="17" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
               <TextBlock x:Name="VrDetail" Foreground="{StaticResource Lime}" FontSize="12" HorizontalAlignment="Center"/>
               <Border x:Name="VrBadge" Background="{StaticResource Accent}" CornerRadius="9" Padding="10,1" Margin="0,8,0,0"
                       HorizontalAlignment="Center" Visibility="Hidden">
@@ -1307,6 +1701,7 @@ $MainXaml = @'
             <StackPanel>
               <Image x:Name="MonitorImage" Width="128" Height="128"/>
               <TextBlock Text="Monitor Gaming" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
+              <TextBlock x:Name="MonitorSimName" Height="17" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
               <TextBlock x:Name="MonitorDetail" Foreground="{StaticResource Lime}" FontSize="12" HorizontalAlignment="Center"/>
               <Border x:Name="MonitorBadge" Background="{StaticResource Accent}" CornerRadius="9" Padding="10,1" Margin="0,8,0,0"
                       HorizontalAlignment="Center" Visibility="Hidden">
@@ -1318,6 +1713,7 @@ $MainXaml = @'
             <StackPanel>
               <Image x:Name="CloseImage" Width="128" Height="128"/>
               <TextBlock Text="Close All Apps" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
+              <Border Height="17"/>
               <TextBlock Text="Done for the day" Foreground="{StaticResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
               <Border Height="16" Margin="0,8,0,0"/>
             </StackPanel>
@@ -1364,27 +1760,29 @@ $MainXaml = @'
           <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="14,10">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
               <TextBlock Text="Screen" Grid.Row="1" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="VrScreen" Grid.Row="1" Grid.Column="1"/>
               <TextBlock Text="Scaling" Grid.Row="2" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="VrScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="CrewChief" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="VrChief" Grid.Row="3" Grid.Column="1"/>
+              <TextBlock Text="Sim" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <ComboBox x:Name="VrSim" Grid.Row="3" Grid.Column="1"/>
+              <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
             </Grid>
           </Border>
           <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="12" Padding="14,10">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
               <TextBlock Text="Screen" Grid.Row="1" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="MonitorScreen" Grid.Row="1" Grid.Column="1"/>
               <TextBlock Text="Scaling" Grid.Row="2" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="MonitorScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="CrewChief" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="MonitorChief" Grid.Row="3" Grid.Column="1"/>
+              <TextBlock Text="Sim" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <ComboBox x:Name="MonitorSim" Grid.Row="3" Grid.Column="1"/>
+              <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
             </Grid>
           </Border>
         </Grid>
@@ -1394,6 +1792,7 @@ $MainXaml = @'
           <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Height="32"/>
           <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0"/>
           <Button x:Name="HelpButton" Style="{StaticResource Pill}" Content="Can't find one?" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0"/>
+          <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0" Visibility="Collapsed"/>
         </DockPanel>
 
         <Grid Grid.Row="3" Margin="14,0,30,4">
@@ -1419,6 +1818,58 @@ $MainXaml = @'
         </DockPanel>
       </Grid>
 
+      <!-- Profiles per mode -->
+      <Grid x:Name="ProfilePage" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="2,0,2,12">
+          <TextBlock Text="App profiles" FontSize="18" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
+          <TextBlock Foreground="{StaticResource Soft}" TextWrapping="Wrap"
+                     Text="Optional. Pick what each app loads in each mode. Type names exactly as the app shows them, or leave a box empty to change nothing. It applies to apps that open in that mode; keep Close on switch ticked so they restart with it."/>
+        </StackPanel>
+        <Grid Grid.Row="1" Margin="14,0,30,4">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="App" Foreground="{StaticResource Soft}" FontSize="11"/>
+          <TextBlock Text="VR Gaming" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" Margin="6,0"/>
+          <TextBlock Text="Monitor Gaming" Grid.Column="2" Foreground="{StaticResource Soft}" FontSize="11" Margin="6,0"/>
+        </Grid>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Visible">
+          <StackPanel x:Name="ProfileList"/>
+        </ScrollViewer>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
+          <TextBlock Text="Press Done, then Save." Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+          <Button x:Name="ProfileDoneButton" Style="{StaticResource Primary}" Content="Done" Width="140" DockPanel.Dock="Right"/>
+        </DockPanel>
+      </Grid>
+
+      <!-- An app runs as administrator -->
+      <Grid x:Name="AdminPage" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="AdminTitle" FontSize="18" FontWeight="Bold" Foreground="{StaticResource Lime}" TextWrapping="Wrap" Margin="2,0,2,12"/>
+        <Border Grid.Row="1" Background="{StaticResource Panel}" CornerRadius="12" Padding="18,14">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock x:Name="AdminText" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
+              <TextBlock x:Name="AdminFixNote" TextWrapping="Wrap" Foreground="{StaticResource Lime}" Margin="0,14,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+          <Button x:Name="AdminLeaveButton" Style="{StaticResource Pill}" Content="Leave it as is"/>
+          <Button x:Name="AdminCloseButton" Style="{StaticResource Pill}" Content="Back" Margin="10,0,0,0"/>
+          <Button x:Name="AdminFixButton" Style="{StaticResource Primary}" Content="Fix it for me" Width="140" DockPanel.Dock="Right"/>
+          <Button x:Name="AdminShowButton" Style="{StaticResource Pill}" Content="Show me the file" DockPanel.Dock="Right" Margin="0,0,10,0"/>
+        </DockPanel>
+      </Grid>
+
       <!-- Can't find an app -->
       <Grid x:Name="FindPage" Grid.Row="1" Visibility="Collapsed">
         <Grid.RowDefinitions>
@@ -1435,7 +1886,7 @@ $MainXaml = @'
         <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Height="36" Padding="12,0" Margin="0,0,0,10">
           <Grid>
             <TextBlock x:Name="SearchHint" Text="Type to search" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="2,0"/>
-            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="#FFC6F51E" FontSize="14" VerticalAlignment="Center"/>
+            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="#FF79A600" FontSize="14" VerticalAlignment="Center"/>
           </Grid>
         </Border>
         <ScrollViewer x:Name="FindScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
@@ -1461,13 +1912,36 @@ $RowXaml = @'
       <ColumnDefinition Width="*"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/>
       <ColumnDefinition Width="120"/><ColumnDefinition Width="100"/><ColumnDefinition Width="36"/>
     </Grid.ColumnDefinitions>
-    <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FFC6F51E"
+    <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600"
              FontSize="14" VerticalAlignment="Center" Margin="-2,0,8,0"/>
     <CheckBox x:Name="Vr" Grid.Column="1"/>
     <CheckBox x:Name="Monitor" Grid.Column="2"/>
     <CheckBox x:Name="Switch" Grid.Column="3"/>
     <CheckBox x:Name="All" Grid.Column="4"/>
     <Button x:Name="Remove" Grid.Column="5" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
+  </Grid>
+</Border>
+'@
+
+# One line on the "App profiles" screen. A box to type in, or a list where there are fixed choices.
+$FieldXaml = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="#FF171B18" CornerRadius="10" Margin="0,0,6,5" Padding="14,6,8,6">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center">
+      <TextBlock x:Name="FieldApp" Foreground="#FFF0F5E8" FontSize="14"/>
+      <TextBlock x:Name="FieldName" Foreground="#FFAAB8A0" FontSize="11"/>
+    </StackPanel>
+    <Border x:Name="VrFrame" Grid.Column="1" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8" Height="30" Margin="6,0" Padding="8,0">
+      <TextBox x:Name="VrText" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600" VerticalAlignment="Center" MaxLength="120"/>
+    </Border>
+    <ComboBox x:Name="VrPick" Grid.Column="1" Margin="6,0" Visibility="Collapsed"/>
+    <Border x:Name="MonitorFrame" Grid.Column="2" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8" Height="30" Margin="6,0" Padding="8,0">
+      <TextBox x:Name="MonitorText" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600" VerticalAlignment="Center" MaxLength="120"/>
+    </Border>
+    <ComboBox x:Name="MonitorPick" Grid.Column="2" Margin="6,0" Visibility="Collapsed"/>
   </Grid>
 </Border>
 '@
@@ -1490,11 +1964,12 @@ $HintXaml = @'
 
 $script:Window = [System.Windows.Markup.XamlReader]::Parse($MainXaml)
 $script:Ui = @{}
-foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrCard','VrImage','VrDetail','VrBadge',
-        'MonitorCard','MonitorImage','MonitorDetail','MonitorBadge','CloseCard','CloseImage','StatusText','Progress','LogBox',
-        'Tools','SetupButton','ShortcutButton','CheckButton','SetupPage','SetupIntro','VrScreen','VrScale','VrChief',
-        'MonitorScreen','MonitorScale','MonitorChief','AddButton','FindButton','AppScroll','AppList','SaveButton','CancelButton',
-        'HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton')) {
+foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrCard','VrImage','VrSimName','VrDetail','VrBadge',
+        'MonitorCard','MonitorImage','MonitorSimName','MonitorDetail','MonitorBadge','CloseCard','CloseImage','StatusText','Progress','LogBox',
+        'Tools','SetupButton','ShortcutButton','CheckButton','SetupPage','SetupIntro','VrScreen','VrScale','VrSim','VrSimHint',
+        'MonitorScreen','MonitorScale','MonitorSim','MonitorSimHint','AddButton','FindButton','AppScroll','AppList','SaveButton','CancelButton',
+        'ProfilesButton','ProfilePage','ProfileList','ProfileDoneButton','HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
+        'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton')) {
     $script:Ui[$name] = $script:Window.FindName($name)
 }
 
@@ -1537,6 +2012,9 @@ function Update-Cards {
         } elseif ($want.Scale) { $text = "Scaling $($want.Scale)%" }
         if (-not $script:Configured) { $text = 'Run Setup first' }
         $script:Ui["$($pair.Ui)Detail"].Text = $text
+        $sim = ''
+        if ($script:Configured -and $want.Sim -and $Sims.Contains($want.Sim)) { $sim = $Sims[$want.Sim].Name }
+        $script:Ui["$($pair.Ui)SimName"].Text = $sim
         $show = 'Hidden'
         if ($script:Configured -and $last -eq $pair.Mode) { $show = 'Visible' }
         $script:Ui["$($pair.Ui)Badge"].Visibility = $show
@@ -1550,6 +2028,7 @@ function Invoke-Locked($Action, [string]$Doing) {
     if ($script:Busy) { return }
     $script:Busy = $true
     $script:Problems = 0
+    $script:AdminBlocked = @()
     $script:Ui.Cards.IsEnabled = $false
     $script:Ui.Tools.IsEnabled = $false
     $script:Ui.StatusText.Text = $Doing
@@ -1571,7 +2050,70 @@ function Invoke-Locked($Action, [string]$Doing) {
         if ($script:Problems) { $script:Ui.StatusText.Text = 'Something needs a look. See below.' }
         else { $script:Ui.StatusText.Text = 'Done' }
         Update-Cards
+        if ($script:AdminBlocked.Count) { Invoke-Safely { Open-AdminPage } }
     }
+}
+
+# ---------------- Administrator help box ----------------
+
+# The program files of the apps the box is about.
+function Get-AdminFiles {
+    foreach ($key in @($script:AdminBlocked)) {
+        $file = Find-AppTarget $Apps[$key]
+        if ($file -like '*.exe') { $file }
+    }
+}
+
+function Open-AdminPage {
+    $keys = @($script:AdminBlocked)
+    if (-not $keys.Count) { return }
+    $names = @($keys | ForEach-Object { $Apps[$_].Label }) -join ' and '
+    $verb = 'is'
+    if ($keys.Count -gt 1) { $verb = 'are' }
+    $script:Ui.AdminTitle.Text = "$names $verb running as administrator"
+    $script:Ui.AdminText.Text = Get-AdminHelp $keys
+    $files = @(Get-AdminFiles)
+    $flags = @($files | ForEach-Object { Get-AdminFlags $_ })
+    $show = 'Collapsed'
+    if ($flags.Count) { $show = 'Visible' }
+    $script:Ui.AdminFixButton.Visibility = $show
+    $script:Ui.AdminFixNote.Visibility = $show
+    $script:Ui.AdminFixNote.Text = 'Windows is set to run this as administrator. Fix it for me turns that setting off (Windows may ask permission once).'
+    $show = 'Collapsed'
+    if ($files.Count) { $show = 'Visible' }
+    $script:Ui.AdminShowButton.Visibility = $show
+    $script:Ui.AdminLeaveButton.Visibility = 'Visible'
+    $script:Ui.HomePage.Visibility = 'Collapsed'
+    $script:Ui.AdminPage.Visibility = 'Visible'
+}
+
+function Close-AdminPage {
+    $script:Ui.AdminPage.Visibility = 'Collapsed'
+    $script:Ui.HomePage.Visibility = 'Visible'
+}
+
+function Skip-AdminFix {
+    Set-LeftAdmin $script:AdminBlocked
+    $names = @($script:AdminBlocked | ForEach-Object { $Apps[$_].Label }) -join ' and '
+    Write-Log "Left as it is. Close $names yourself when you need to."
+    $script:Ui.StatusText.Text = 'Done'
+    Close-AdminPage
+}
+
+function Repair-AdminApps {
+    $files = @(Get-AdminFiles)
+    foreach ($flag in @($files | ForEach-Object { Get-AdminFlags $_ })) {
+        try { Remove-AdminFlag $flag }
+        catch { Write-Log "Could not change the setting: $($_.Exception.Message)" }
+    }
+    if (@($files | ForEach-Object { Get-AdminFlags $_ }).Count) {
+        $script:Ui.AdminFixNote.Text = 'The setting was not changed. Press Fix it for me to try again, or follow the steps above.'
+        return
+    }
+    $script:Ui.AdminFixButton.Visibility = 'Collapsed'
+    $script:Ui.AdminLeaveButton.Visibility = 'Collapsed'
+    $script:Ui.AdminFixNote.Text = 'Done: the Windows setting is off. Now exit the app once from its icon near the clock, then open it again. If it still runs as administrator, turn that off in its own settings too.'
+    Write-Log 'The "run as administrator" Windows setting is now off.'
 }
 
 # ---------------- Setup page ----------------
@@ -1604,6 +2146,7 @@ function Add-AppRow([string]$Key, $App) {
     $box = $row.FindName('AppName')
     $box.Text = $App.Label
     if ($App.Path) { $box.ToolTip = [string]$App.Path }
+    if (Test-StorePath $App.Path) { $box.ToolTip = 'Microsoft Store app' }
     if (-not $App.Custom) { $box.IsReadOnly = $true; $box.IsTabStop = $false }
     if (-not $App.Url -and -not (Resolve-AppPath $App.Path)) {
         $box.Foreground = [System.Windows.Media.Brushes]::OrangeRed
@@ -1616,9 +2159,91 @@ function Add-AppRow([string]$Key, $App) {
     $remove = $row.FindName('Remove')
     $remove.Style = $script:Window.FindResource('Chrome')
     $remove.Tag = $row
-    $remove.Add_Click({ $script:Ui.AppList.Children.Remove($this.Tag) })
+    $remove.Add_Click({ $script:Ui.AppList.Children.Remove($this.Tag); Invoke-Safely { Update-SetupHints } })
+    foreach ($column in 'Vr', 'Monitor') { $row.FindName($column).Add_Click({ Invoke-Safely { Update-SetupHints } }) }
     [void]$script:Ui.AppList.Children.Add($row)
+    Update-SetupHints
 }
+
+# The line under a Sim choice: says which of your apps it will actually set.
+function Get-SimHint([string]$SimId, [string]$Column) {
+    if (-not $SimId -or -not $Sims.Contains($SimId)) { return 'Starts CrewChief and SimHub ready for this sim' }
+    $on = @($script:Ui.AppList.Children | Where-Object { $_.FindName($Column).IsChecked } | ForEach-Object { $_.Tag.Key })
+    $chief = [bool]$Sims[$SimId].Chief
+    $sets = @()
+    if ($chief -and $on -contains 'Chief') { $sets += 'CrewChief' }
+    if ($on -contains 'SimHub') { $sets += 'SimHub' }
+    if (-not $chief) {
+        if ($sets.Count) { return 'Sets SimHub (CrewChief has no setting for it)' }
+        return 'Needs SimHub switched on below'
+    }
+    if ($sets.Count) { return "Sets $($sets -join ' and ')" }
+    return 'Switch on CrewChief or SimHub below'
+}
+
+# The profile fields that belong to apps in the list.
+function Get-ListedFields {
+    $listed = Get-ListedKeys
+    return @($ProfileFields.Keys | Where-Object { $listed -contains $ProfileFields[$_].App })
+}
+
+function Update-SetupHints {
+    foreach ($prefix in 'Vr', 'Monitor') {
+        $script:Ui["${prefix}SimHint"].Text = Get-SimHint (Get-Choice $script:Ui["${prefix}Sim"]) $prefix
+    }
+    $show = 'Collapsed'
+    if (@(Get-ListedFields).Count) { $show = 'Visible' }
+    $script:Ui.ProfilesButton.Visibility = $show
+}
+
+# ---------------- App profiles page ----------------
+
+$script:Draft = @{ VR = @{}; Monitor = @{} }   # profile entries while Setup is open
+
+function Open-ProfilePage {
+    $script:Ui.ProfileList.Children.Clear()
+    $names = @{}
+    foreach ($row in $script:Ui.AppList.Children) { $names[$row.Tag.Key] = $row.FindName('AppName').Text }
+    foreach ($id in @(Get-ListedFields)) {
+        $field = $ProfileFields[$id]
+        $row = [System.Windows.Markup.XamlReader]::Parse($FieldXaml)
+        $row.Tag = $id
+        $row.FindName('FieldApp').Text = [string]$names[$field.App]
+        $row.FindName('FieldName').Text = $field.Label
+        foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
+            $value = "$($script:Draft[$pair.Mode][$id])"
+            if ($field.Choices) {
+                $box = $row.FindName("$($pair.Ui)Pick")
+                $values = @('') + @($field.Choices)
+                $labels = @('Leave as it is') + @($field.Choices | ForEach-Object { "Profile $_" })
+                Set-Choices $box $labels $values $value $value
+                $box.Visibility = 'Visible'
+                $row.FindName("$($pair.Ui)Frame").Visibility = 'Collapsed'
+            } else {
+                $row.FindName("$($pair.Ui)Text").Text = $value
+            }
+        }
+        [void]$script:Ui.ProfileList.Children.Add($row)
+    }
+    $script:Ui.SetupPage.Visibility = 'Collapsed'
+    $script:Ui.ProfilePage.Visibility = 'Visible'
+}
+
+function Close-ProfilePage {
+    foreach ($row in $script:Ui.ProfileList.Children) {
+        $id = "$($row.Tag)"
+        foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
+            if ($ProfileFields[$id].Choices) { $typed = Get-Choice $row.FindName("$($pair.Ui)Pick") }
+            else { $typed = $row.FindName("$($pair.Ui)Text").Text }
+            $script:Draft[$pair.Mode][$id] = Format-ProfileValue $id $typed
+        }
+    }
+    $script:Ui.ProfilePage.Visibility = 'Collapsed'
+    $script:Ui.SetupPage.Visibility = 'Visible'
+}
+
+# One line of text for a set of profile entries, to tell whether anything changed.
+function Format-ProfileSet($Set) { return (@($ProfileFields.Keys | ForEach-Object { "$($Set[$_])" }) -join '|') }
 
 function Open-Setup {
     $labels = @('Leave as it is')
@@ -1629,22 +2254,28 @@ function Open-Setup {
     $scaleValues = @('','100','125','150','175','200','225','250','300','350')
     $scaleLabels = @('Leave as it is') + @($scaleValues | Where-Object { $_ } | ForEach-Object { "$_%" })
 
+    $simLabels = @('Leave as it is') + @($Sims.Keys | ForEach-Object { $Sims[$_].Name })
+    $simValues = @('') + @($Sims.Keys)
+    $script:Ui.AppList.Children.Clear()
+
     foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
         $want = $Screens[$pair.Mode]
+        $script:Draft[$pair.Mode] = @{}
+        foreach ($id in @($want.Profiles.Keys)) { $script:Draft[$pair.Mode][$id] = $want.Profiles[$id] }
         $other = 'Leave as it is'
         if ($want.Screen) { $other = Format-Screen $want.Screen }
         Set-Choices $script:Ui["$($pair.Ui)Screen"] $labels $values $want.Screen $other
         Set-Choices $script:Ui["$($pair.Ui)Scale"] $scaleLabels $scaleValues $want.Scale "$($want.Scale)%"
-        Set-Choices $script:Ui["$($pair.Ui)Chief"] @($CrewChiefGames.Keys) @($CrewChiefGames.Values) $want.Chief $want.Chief
+        Set-Choices $script:Ui["$($pair.Ui)Sim"] $simLabels $simValues $want.Sim $want.Sim
     }
 
-    $script:Ui.AppList.Children.Clear()
     foreach ($key in $script:AppOrder) { Add-AppRow $key $Apps[$key] }
+    Update-SetupHints
 
     if ($script:Configured) {
         $script:Ui.SetupIntro.Text = 'Change anything below, then press Save.'
     } else {
-        $script:Ui.SetupIntro.Text = 'Welcome! Pick your screen settings for each mode and check the apps found on this PC. Missing one? Press Can''t find one? or Add app. If VR changes your screen, set Monitor to your normal setting. Nothing is changed until you press Save and choose a mode.'
+        $script:Ui.SetupIntro.Text = 'Welcome! Pick your screen settings and sim for each mode and check the apps found on this PC. Missing one? Press Can''t find one? or Add app. If VR changes your screen, set Monitor to your normal setting. Nothing is changed until you press Save and choose a mode.'
     }
     $script:Ui.HomePage.Visibility = 'Collapsed'
     $script:Ui.SetupPage.Visibility = 'Visible'
@@ -1803,7 +2434,12 @@ function Save-Setup {
         $modes[$pair.Mode] = [ordered]@{
             screen = Get-Choice $script:Ui["$($pair.Ui)Screen"]
             scale  = Get-Choice $script:Ui["$($pair.Ui)Scale"]
-            chief  = Get-Choice $script:Ui["$($pair.Ui)Chief"]
+            sim    = Get-Choice $script:Ui["$($pair.Ui)Sim"]
+            profiles = [ordered]@{}
+        }
+        foreach ($id in $ProfileFields.Keys) {
+            $value = "$($script:Draft[$pair.Mode][$id])"
+            if ($value) { $modes[$pair.Mode].profiles[$id] = $value }
         }
     }
     $last = Get-LastMode
@@ -1811,9 +2447,11 @@ function Save-Setup {
     if ($ModeNames -contains $last) {
         $old = $Screens[$last]
         $new = $modes[$last]
-        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Chief -ne $new.chief)
+        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or
+            (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles))
     }
-    Save-Settings ([ordered]@{ version = 2; modes = $modes; apps = @($rows) })
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows) })
+    Clear-LeftAdmin
     if ($changed) { Set-LastMode '' }
     Import-Settings
     Close-Setup
@@ -1843,6 +2481,17 @@ $script:Ui.SaveButton.Add_Click({ Invoke-Safely { Save-Setup } })
 $script:Ui.AddButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.FindButton.Add_Click({ Invoke-Safely { Add-FoundApps } })
 $script:Ui.HelpButton.Add_Click({ Invoke-Safely { Open-FindPage } })
+$script:Ui.ProfilesButton.Add_Click({ Invoke-Safely { Open-ProfilePage } })
+$script:Ui.AdminLeaveButton.Add_Click({ Invoke-Safely { Skip-AdminFix } })
+$script:Ui.AdminCloseButton.Add_Click({ Invoke-Safely { Close-AdminPage } })
+$script:Ui.AdminFixButton.Add_Click({ Invoke-Safely { Repair-AdminApps } })
+$script:Ui.AdminShowButton.Add_Click({ Invoke-Safely {
+    $file = @(Get-AdminFiles)[0]
+    if ($file) { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$file`"" }
+} })
+$script:Ui.ProfileDoneButton.Add_Click({ Invoke-Safely { Close-ProfilePage } })
+$script:Ui.VrSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
+$script:Ui.MonitorSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
 $script:Ui.BackButton.Add_Click({ Invoke-Safely { Close-FindPage } })
 $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.SearchBox.Add_TextChanged({ Invoke-Safely { Search-FindPage } })
@@ -1860,7 +2509,7 @@ $script:Window.Add_ContentRendered({
         $script:Ui.StatusText.Text = 'Looking for your apps on every drive...'
         $script:Ui.HomePage.IsEnabled = $false   # no clicks until the apps are known
         Update-Ui
-        try { Import-Settings } finally { $script:Ui.HomePage.IsEnabled = $true }
+        try { Initialize-SettingsFolder; Import-Settings } finally { $script:Ui.HomePage.IsEnabled = $true }
         $script:Ui.StatusText.Text = 'Pick a mode'
 
         Update-Cards

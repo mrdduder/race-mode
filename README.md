@@ -10,20 +10,30 @@ Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
 2. Right-click the zip, choose **Extract All**.
-3. Double-click **Race Mode.bat** and follow Setup.
+3. Open the extracted folder. **Cut** the **RaceMode** folder that has **Race Mode.bat** in it
+   and **paste** it into your **Documents** folder. Your settings are saved inside that folder,
+   so move it before you open the app.
+4. Open **Documents > RaceMode**, double-click **Race Mode.bat** and follow Setup.
+
+To update, copy the new files into **Documents > RaceMode** and choose **Replace**.
+Your settings stay.
 
 ## Features
 
 - **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
 - **Close All Apps** for the end of a session
+- Closes SimHub even when it runs as administrator; for other administrator apps it explains what to do, with a one-click fix where Windows allows it
 - Finds your apps on **any drive**
 - **Can't find one?** shows where each app usually installs and browses straight there
 - Add any other app
-- Per mode: resolution, refresh rate, Windows scaling and CrewChief game
+- Per mode: resolution, refresh rate, Windows scaling and **sim**
+- Pick a sim per mode (iRacing, LMU, Assetto Corsa titles, RaceRoom, AMS2, rFactor 2 and more)
+  and CrewChief and SimHub start ready for it
+- **App profiles** per mode for CrewChief, VoiceAttack, OBS, Fan Control and MSI Afterburner
 - Pressing the mode you are in only opens what is missing
 - Does nothing while a supported game is running
 - Desktop shortcuts for one-click switching
-- Settings are kept when you download a new version
+- Settings are saved in a **Settings** folder inside the Race Mode folder
 
 ## Apps it knows
 
