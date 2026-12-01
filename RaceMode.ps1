@@ -1,4 +1,4 @@
-# Race Mode 2.0 - one click switches between VR and monitor sim racing.
+# Race Mode 3.0 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -9,6 +9,11 @@
 param([string]$Run = '', [switch]$NoShow)
 
 $ErrorActionPreference = 'Stop'
+
+# Compared with the newest release on GitHub. Releases are tagged like v3.0 or v3.1.
+$AppVersion = '3.0'
+$AppRepo = 'mrdduder/race-mode'
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -175,6 +180,54 @@ public static class RaceScale
         return SetScale(ref s) == 0;
     }
 }
+
+// Used for "Start minimized": finds an app's ordinary windows and minimizes them.
+public static class RaceWindows
+{
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowTextLengthW(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    // Only windows with a minimize button. Overlays (always on top, click-through or tool
+    // windows), splash screens and pop-up questions are left alone.
+    public static long[] Find(int[] processIds)
+    {
+        var found = new System.Collections.Generic.List<long>();
+        EnumWindows(delegate(IntPtr window, IntPtr data)
+        {
+            uint id;
+            GetWindowThreadProcessId(window, out id);
+            if (Array.IndexOf(processIds, (int)id) < 0) return true;
+            if (!IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero) return true;   // 4 = owner
+            if ((GetWindowLong(window, -16) & 0x00020000) == 0) return true;                    // minimize button
+            if ((GetWindowLong(window, -20) & (0x08 | 0x20 | 0x80 | 0x08000000)) != 0) return true;
+            if (GetWindowTextLengthW(window) == 0) return true;
+            found.Add(window.ToInt64());
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+
+    public static bool IsMinimized(long window) { return IsIconic(new IntPtr(window)); }
+
+    // 7 = minimize without taking the focus.
+    public static void Minimize(long window) { ShowWindowAsync(new IntPtr(window), 7); }
+}
 '@
 
 # ===================== KNOWN APPS =====================
@@ -190,6 +243,7 @@ public static class RaceScale
 # Portable  = often just unzipped, so folders with its name in Documents, Desktop and Downloads count.
 # Where     = plain words for where it usually is, shown on the "Can't find one?" screen.
 # Quit      = the app's own command for closing itself. It also works while the app runs as administrator.
+# MinArg    = the app's own switch for starting out of the way, sent when "Start minimized" is ticked.
 # Start     = starting toggles: Open in VR, Open in Monitor, Close on switch, Close All.
 $Race       = @($true,  $true,  $true,  $true)
 $VrOnly     = @($true,  $false, $true,  $true)
@@ -201,7 +255,7 @@ $Monitoring = @($false, $false, $false, $false)   # often run as administrator: 
 $Catalog = [ordered]@{
     # ---- Core ----
     Steam      = @{ Label = 'Steam';      Processes = @('steam','steamwebhelper'); CloseAlso = @('vrmonitor','vrserver','vrcompositor','vrdashboard','vrwebhelper')
-                    Exe = @('steam.exe'); Places = @('PF|Steam'); Folder = 'Steam'; Where = 'C:\Program Files (x86)\Steam'; Start = $Race }
+                    Exe = @('steam.exe'); Places = @('PF|Steam'); Folder = 'Steam'; Where = 'C:\Program Files (x86)\Steam'; MinArg = '-silent'; Start = $Race }
     SteamVR    = @{ Label = 'SteamVR';    Processes = @('vrmonitor'); CloseAlso = @('vrserver','vrcompositor','vrdashboard','vrwebhelper')
                     Url = 'steam://rungameid/250820'; Start = $VrOnly }
     SimHub     = @{ Label = 'SimHub';     Processes = @('SimHubWPF'); Exe = @('SimHubWPF.exe'); Places = @('PF|SimHub'); Folder = 'SimHub'; Where = 'C:\Program Files (x86)\SimHub'; Quit = '-exit'; Start = $Race }
@@ -225,9 +279,17 @@ $Catalog = [ordered]@{
     Ascher     = @{ Label = 'Ascher Racing Control Center'; Processes = @('Ascher*'); Exe = @('Ascher*.exe'); Places = @('PF|Ascher Racing','PF|Ascher'); Links = @('Ascher*'); Start = $Personal }
     VNM        = @{ Label = 'VNM SimCenter';  Processes = @('*SimCenter*'); Exe = @('*SimCenter*.exe','VNM*.exe'); Places = @('DOCS|VNM','PF|VNM'); Links = @('VNM*'); Folder = 'VNM'; Where = 'Documents\VNM'; Start = $Race }
 
-    # ---- Motion (never opened unless you switch it on) ----
+    SimLab     = @{ Label = 'Sim-Lab RaceDirector'; Processes = @('RaceDirector'); Exe = @('RaceDirector.exe'); Places = @('PF|RaceDirector','PF|Sim-Lab\RaceDirector','PF|Sim-Lab'); Links = @('RaceDirector*','Sim-Lab RaceDirector*'); Where = 'AppData\Roaming\RaceDirector, or the folder you installed it to'; Start = $Hardware }
+    Simsonn    = @{ Label = 'SIMSONN Manager'; Processes = @('SIMSONN*','SimPedalsConfig*'); Exe = @('SIMSONN*.exe','SimPedalsConfig*.exe'); Places = @('PF|SIMSONN Manager','PF|SIMSONN'); Links = @('SIMSONN*'); Portable = $true; Start = $Personal }
+
+    # ---- Motion and haptics (never opened unless you switch it on) ----
     SimCommander = @{ Label = 'SimXperience SimCommander'; Processes = @('SimCommander*'); Exe = @('SimCommander*.exe'); Places = @('PF|SimXperience'); Links = @('*SimCommander*'); Start = $Personal }
     RacingStudio = @{ Label = 'Sim Racing Studio'; Processes = @('SimRacingStudio*','Sim Racing Studio*'); Exe = @('SimRacingStudio*.exe','Sim Racing Studio*.exe'); Places = @('PF|SimRacingStudio','PF|Sim Racing Studio','PF|SimRacingStudio 2.0'); Links = @('Sim Racing Studio*','SimRacingStudio*'); Start = $Personal }
+
+    NextLevel  = @{ Label = 'Next Level Racing Platform Manager'; Processes = @('PlatformManager','Platform Manager'); Exe = @('PlatformManager.exe','Platform Manager.exe'); Places = @('PF|Next Level Racing','PF|MotionSystems'); Links = @('*Platform Manager*'); Must = 'Next ?Level|Motion ?Systems|\\NLR'; Where = 'C:\Program Files (x86)\Next Level Racing'; Start = $Personal }
+    DBox       = @{ Label = 'D-BOX HaptiSync Center'; Processes = @('HaptiSync*'); Exe = @('HaptiSync*.exe'); Places = @('PF|D-BOX'); Links = @('*HaptiSync*'); Where = 'C:\Program Files\D-BOX'; Start = $Personal }
+    Qubic      = @{ Label = 'Qubic Manager';  Processes = @('QubicManager','Qubic Manager'); Exe = @('QubicManager.exe','Qubic Manager.exe'); Places = @('PF|QubicManager','PF|Qubic System'); Links = @('*QubicManager*','*Qubic Manager*'); Where = 'C:\Program Files\QubicManager'; Start = $Personal }
+    ButtKicker = @{ Label = 'ButtKicker HaptiConnect'; Processes = @('bk-connect'); Exe = @('bk-connect.exe'); Places = @('PF|ButtKicker'); Links = @('*HaptiConnect*'); Where = 'C:\Program Files\ButtKicker'; Start = $Personal }
 
     # ---- Overlays and race tools ----
     RaceLab    = @{ Label = 'RaceLab';        Processes = @('Racelab*'); Exe = @('RacelabApps.exe','Racelab*.exe'); Places = @('LOCAL|racelabapps'); Folder = 'racelabapps'; Where = 'AppData\Local\racelabapps'; Start = $Race }
@@ -356,6 +418,10 @@ $script:AppOrder = @()
 $script:Configured = $false
 $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
+$script:CheckUpdates = $true
+$script:Update = $null      # the newer release, once one has been found
+$script:UpdateTask = $null
+$script:MinWatch = @{}      # apps just started that still need minimizing
 $script:Problems = 0
 
 # ===================== BASICS =====================
@@ -384,7 +450,18 @@ function Wait-Seconds([int]$Seconds) {
     for ($i = 0; $i -lt ($Seconds * 20); $i++) {
         Start-Sleep -Milliseconds 50
         Update-Ui
+        if ($script:Window -and ($i % 8) -eq 7) { Update-Background ($i % 40 -eq 39) }
     }
+}
+
+# What the window's timers do, for use while a job is waiting.
+function Update-Background([bool]$Dots) {
+    try {
+        if ($script:MinWatch.Count) { Update-MinimizeWatch }
+        if ($script:UpdateTask) { Complete-UpdateCheck }
+        if ($Dots) { Update-WindowFit }        # a mode switch may just have changed the screen
+        if ($Dots -and $script:Ui.StatusList.Children.Count) { Update-Status }
+    } catch { }
 }
 
 function Get-ExeName([string]$Path) { return [System.IO.Path]::GetFileNameWithoutExtension($Path) }
@@ -717,6 +794,7 @@ function New-AppEntry([string]$Key, [string]$Path) {
     return @{
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
         Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
+        Minimized = $false; MinArg = $known.MinArg
         OnVR = $known.Start[0]; OnMonitor = $known.Start[1]; CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
@@ -725,6 +803,7 @@ function New-CustomEntry([string]$Label, [string]$Path) {
     return @{
         Label = $Label; Processes = @([WildcardPattern]::Escape((Get-ExeName $Path))); CloseAlso = $null; Url = $null; Path = $Path
         Folder = $null; Graceful = $false; Custom = $true
+        Minimized = $false; MinArg = $null
         OnVR = $true; OnMonitor = $true; CloseSwitch = $true; CloseAll = $true
     }
 }
@@ -798,6 +877,8 @@ function Get-CurrentScale {
 function Clear-Settings {
     $Apps.Clear()
     $script:AppOrder = @()
+    $script:Look = @{ Light = $false; Match = $false }
+    $script:CheckUpdates = $true
     foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{} } }
 }
 
@@ -826,6 +907,9 @@ function Import-Settings {
         try {
             $saved = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if (-not $saved.modes) { throw 'The settings file is empty or damaged.' }
+            $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
+            # On unless it was switched off, so settings saved by earlier versions get it too.
+            $script:CheckUpdates = ($saved.checkUpdates -ne $false)
             foreach ($name in $ModeNames) {
                 $from = $saved.modes.$name
                 $sim = "$($from.sim)"
@@ -855,6 +939,7 @@ function Import-Settings {
                 $entry.OnMonitor   = [bool]$row.monitor
                 $entry.CloseSwitch = [bool]$row.closeOnSwitch
                 $entry.CloseAll    = [bool]$row.closeAll
+                $entry.Minimized   = [bool]$row.startMinimized
                 $Apps[$key] = $entry
                 $script:AppOrder += $key
             }
@@ -1024,10 +1109,16 @@ function Wait-Quit($Keys) {
     }
 }
 
-# Closes the apps ticked for this kind of close: 'CloseSwitch' or 'CloseAll'. Apps with their own close command are
-# asked first, then browsers are closed politely, and whatever is left is force closed.
+# Closes the apps ticked for this kind of close: 'CloseSwitch' or 'CloseAll'.
 function Stop-Apps([string]$Column) {
-    $keys = @($script:AppOrder | Where-Object { $Apps[$_].$Column })
+    Stop-AppList @($script:AppOrder | Where-Object { $Apps[$_].$Column })
+}
+
+# Apps with their own close command are asked first, then browsers are closed politely,
+# and whatever is left is force closed.
+function Stop-AppList($List) {
+    $keys = @($List)
+    foreach ($key in $keys) { $script:MinWatch.Remove($key) }
     $asked = @($keys | Where-Object { Send-Quit $Apps[$_] })
     foreach ($key in @($keys | Where-Object { $Apps[$_].Graceful })) {
         # An administrator program cannot be asked to close. It is reported below instead.
@@ -1062,7 +1153,7 @@ function Stop-Apps([string]$Column) {
     $left = @(Get-LeftAdmin)
     foreach ($key in @($admin | Select-Object -Unique)) {
         $label = $Apps[$key].Label
-        if ($left -contains $key) { Write-Log "${label}: runs as administrator, so close it yourself." }
+        if ($left -contains $key) { Write-Log "${label}: runs as administrator, so close it yourself."; Set-HomeView 'Log' }
         else {
             Write-Problem "$label is running as administrator, so Race Mode could not close it."
             Add-AdminBlocked $key
@@ -1194,6 +1285,7 @@ function Get-HubCode($Sim, [string]$Target) {
 function Get-StartChoices([string]$Key, [string]$ModeName, [string]$Target) {
     $choice = @{ Start = @(); Live = @(); Names = @(); Notes = @() }
     $mode = $Screens[$ModeName]
+    if (-not $mode) { return $choice }     # no mode in use, so there is nothing to tell the app
     if ($mode.Sim -and $Sims.Contains($mode.Sim)) {
         $sim = $Sims[$mode.Sim]
         if ($Key -eq 'Chief') {
@@ -1258,9 +1350,14 @@ function Start-RigApp([string]$Key, [string]$Target, $Choice) {
     try {
         $start = @{ FilePath = $Target }
         if ($Target -like '*.exe') { $start.WorkingDirectory = Split-Path -Parent $Target }
-        if ($Choice.Start.Count) { $start.ArgumentList = $Choice.Start -join ' ' }
+        $arguments = @($Choice.Start)
+        if ($app.Minimized -and $app.MinArg) { $arguments += $app.MinArg }
+        if ($arguments.Count) { $start.ArgumentList = $arguments -join ' ' }
+        if ($app.Minimized -and $Target -like '*.exe') { $start.WindowStyle = 'Minimized' }
         if (Test-StorePath $Target) { $start = @{ FilePath = 'explorer.exe'; ArgumentList = $Target } }
         Start-Process @start
+        # Many apps ignore the request above, so their window is also watched for.
+        if ($app.Minimized) { Add-MinimizeWatch $Key $Target }
         $with = ''
         if ($Choice.Names.Count) { $with = " ($($Choice.Names -join ', '))" }
         Write-Log "  $($app.Label): started$with"
@@ -1290,6 +1387,134 @@ function Open-RigApps($Keys, $Targets, [string]$ModeName) {
         Wait-Steam
         foreach ($key in $later) { Start-RigApp $key $Targets[$key] (Get-StartChoices $key $ModeName $Targets[$key]) }
     }
+}
+
+# ===================== START MINIMIZED =====================
+
+# The process names that mean an app is running.
+function Get-AppNames($App, [string]$Target) {
+    $names = @($App.Processes)
+    if ($Target -like '*.exe') { $names += [WildcardPattern]::Escape((Get-ExeName $Target)) }
+    return @($names | Where-Object { $_ })
+}
+
+# Nothing waits for this: the other apps keep opening while a timer looks for the window.
+function Add-MinimizeWatch([string]$Key, [string]$Target) {
+    $script:MinWatch[$Key] = @{
+        Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false
+    }
+    if ($script:MinTimer) { $script:MinTimer.Start() }
+}
+
+# Each window is minimized once, so one you open again yourself stays open.
+function Update-MinimizeWatch {
+    foreach ($key in @($script:MinWatch.Keys)) {
+        $watch = $script:MinWatch[$key]
+        if (-not $watch) { continue }
+        $running = @(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue)
+        $ids = [int[]]@($running | ForEach-Object { $_.Id })
+        if ($ids.Count) {
+            foreach ($window in @([RaceWindows]::Find($ids))) {
+                if ($watch.Done -contains $window) { continue }
+                # Once the app has shown itself, only a little longer is needed.
+                if (-not $watch.Found) {
+                    $watch.Found = $true
+                    $soon = (Get-Date).AddSeconds(15)
+                    if ($soon -lt $watch.Until) { $watch.Until = $soon }
+                }
+                if ([RaceWindows]::IsMinimized($window)) { continue }
+                # Windows hides every program file of an app that runs as administrator.
+                if (-not @($running | Where-Object { Get-ProcessFile $_ }).Count) {
+                    # Removed first: writing to the log lets the timer run again.
+                    $script:MinWatch.Remove($key)
+                    Write-Log "  $($Apps[$key].Label): runs as administrator, so use its own start minimized setting."
+                    break
+                }
+                [RaceWindows]::Minimize($window)
+                $watch.Done += $window
+            }
+        }
+        if ((Get-Date) -ge $watch.Until) { $script:MinWatch.Remove($key) }
+    }
+    if (-not $script:MinWatch.Count -and $script:MinTimer) { $script:MinTimer.Stop() }
+}
+
+# Run after the window has closed: finishes minimizing, out of sight, then Race Mode exits.
+function Complete-MinimizeWatch {
+    while ($script:MinWatch.Count) {
+        try { Update-MinimizeWatch } catch { break }
+        Start-Sleep -Milliseconds 400
+    }
+}
+
+# ===================== NEW VERSIONS =====================
+
+# "v3.1" as a version number that can be compared, or $null.
+function ConvertTo-Version([string]$Text) {
+    if ($Text -notmatch '^\s*v?(\d{1,6}(\.\d{1,6}){0,3})\s*$') { return $null }
+    $parts = @($Matches[1].Split('.'))
+    while ($parts.Count -lt 4) { $parts += '0' }
+    return [version]($parts -join '.')
+}
+
+# Reads GitHub's answer about the newest release. Returns Version and Link if it is newer, else $null.
+function Get-UpdateInfo([string]$Json, [string]$Current) {
+    try { $release = $Json | ConvertFrom-Json } catch { return $null }
+    if (-not $release -or $release.draft -or $release.prerelease) { return $null }
+    $new = ConvertTo-Version "$($release.tag_name)"
+    $have = ConvertTo-Version $Current
+    if (-not $new -or -not $have -or $new -le $have) { return $null }
+    # The app zip itself if the release has one, so one click downloads it. Only ever from this project.
+    $from = "https://github.com/$AppRepo/releases"
+    $link = @($release.assets) | Where-Object {
+        $_.name -like 'RaceMode*.zip' -and $_.name -notlike '*GitHub*' -and
+        "$($_.browser_download_url)".StartsWith("$from/download/", [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { "$($_.browser_download_url)" } | Select-Object -First 1
+    if (-not $link) { $link = "$from/latest" }
+    return @{ Version = ("$($release.tag_name)".Trim() -replace '^v', ''); Link = $link }
+}
+
+# Asks in the background, so nothing waits for it. Without a connection it stays quiet.
+function Start-UpdateCheck {
+    if (-not $script:CheckUpdates -or $script:UpdateTask -or $script:Update) { return }
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $client = New-Object System.Net.Http.HttpClient
+        $client.Timeout = [TimeSpan]::FromSeconds(10)
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd("RaceMode/$AppVersion")
+        $script:UpdateTask = $client.GetStringAsync("https://api.github.com/repos/$AppRepo/releases/latest")
+        $script:UpdateTimer.Start()
+    } catch { $script:UpdateTask = $null }
+}
+
+function Complete-UpdateCheck {
+    $task = $script:UpdateTask
+    if (-not $task) { $script:UpdateTimer.Stop(); return }
+    if (-not $task.IsCompleted) { return }
+    $script:UpdateTimer.Stop()
+    $script:UpdateTask = $null
+    if ($task.IsFaulted -or $task.IsCanceled -or -not $script:CheckUpdates) { return }
+    $info = Get-UpdateInfo $task.Result $AppVersion
+    if ($info) { Show-Update $info }
+}
+
+function Show-Update($Info) {
+    $script:Update = $Info
+    $script:Ui.UpdateButton.Content = "New version $($Info.Version) - Download"
+    $script:Ui.UpdateButton.ToolTip = $Info.Link
+    $script:Ui.UpdateButton.Visibility = 'Visible'
+    Write-Log "Race Mode $($Info.Version) is available. Press the button at the top to download it."
+}
+
+# True the first time a new version is seen from a desktop shortcut, so the window stays
+# open that once. After that, shortcuts close the window as usual.
+function Test-NewNotice {
+    if (-not $script:Update) { return $false }
+    $file = [System.IO.Path]::Combine($SettingsDir, 'update-seen.txt')
+    if ("$(Get-Content -LiteralPath $file -TotalCount 1 -ErrorAction SilentlyContinue)" -eq $script:Update.Version) { return $false }
+    try { Set-Content -LiteralPath $file -Value $script:Update.Version } catch { return $false }
+    return $true
 }
 
 # ===================== SCREEN =====================
@@ -1334,9 +1559,11 @@ function Set-RigDisplay($Want) {
 
 # ===================== ACTIONS =====================
 
+function Get-RunningGame { return (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue | Select-Object -First 1) }
+
 function Test-Ready {
     if (-not $script:Configured) { Write-Problem 'Open Setup and press Save first. Nothing was changed.'; return $false }
-    $game = Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue | Select-Object -First 1
+    $game = Get-RunningGame
     if ($game) {
         Write-Problem "A game is running ($($game.ProcessName)). Close it first. Nothing was changed."
         return $false
@@ -1384,6 +1611,31 @@ function Invoke-CloseAll {
     Stop-Apps 'CloseAll'
 }
 
+# The buttons beside one app: 'Start', 'Restart' or 'Close'. Starting is allowed while a game
+# runs, to bring back an app that crashed. Closing is not.
+function Invoke-SingleApp([string]$Key, [string]$What) {
+    $app = $Apps[$Key]
+    if (-not $script:Configured -or -not $app) { return }
+    if ($What -ne 'Start') {
+        $game = Get-RunningGame
+        if ($game) { Write-Problem "A game is running ($($game.ProcessName)). Nothing was closed."; return }
+    }
+    Write-Log "--- $What $($app.Label) ---"
+    $target = Find-AppTarget $app
+    if ($What -eq 'Restart' -and -not $target) {
+        Write-Problem "  $($app.Label): NOT FOUND, so it was not closed. Remove it in Setup and add it again."
+        return
+    }
+    if ($What -ne 'Start') {
+        Stop-AppList @($Key)
+        if ($What -eq 'Close') { return }
+        if (Test-AppRunning $app $target) { Write-Log "  $($app.Label): still open, so it was not restarted."; return }
+    }
+    # A Steam link such as SteamVR starts Steam by itself, so there is nothing to wait for.
+    if ($app.Url) { Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
+    Open-RigApps @($Key) @{ $Key = $target } (Get-LastMode)
+}
+
 function Invoke-Check {
     Write-Log '--- Check only, nothing is changed ---'
     $scale = Get-CurrentScale
@@ -1425,7 +1677,7 @@ function New-DesktopShortcut {
         $link.Arguments = $shortcuts[$name]
         $link.WorkingDirectory = $PSScriptRoot
         $link.WindowStyle = 7
-        $icon = Join-Path $PSScriptRoot "Icons\$name.ico"
+        $icon = Join-Path $PSScriptRoot "Icons\$name 3.1.ico"
         if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" }
         $link.Save()
     }
@@ -1434,49 +1686,166 @@ function New-DesktopShortcut {
 
 # ===================== WINDOW =====================
 
+$ThemeXaml = @{
+    Dark = @'
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Back" Color="#FF080A09"/>
+  <SolidColorBrush x:Key="Panel" Color="#FF12170F"/>
+  <SolidColorBrush x:Key="ButtonBack" Color="#FF1D2516"/>
+  <SolidColorBrush x:Key="Hover" Color="#FF2A371D"/>
+  <SolidColorBrush x:Key="Line" Color="#FF333F28"/>
+  <SolidColorBrush x:Key="Lime" Color="#FF8CBF05"/>
+  <SolidColorBrush x:Key="Text" Color="#FFF4F7EF"/>
+  <SolidColorBrush x:Key="Soft" Color="#FFAAB8A0"/>
+  <SolidColorBrush x:Key="Ink" Color="#FF0A0C0B"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FFC4E86A"/>
+  <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
+  <SolidColorBrush x:Key="FieldBack" Color="#FF080A09"/>
+  <SolidColorBrush x:Key="Track" Color="#FF2C3524"/>
+  <SolidColorBrush x:Key="Knob" Color="#FF8C9884"/>
+  <SolidColorBrush x:Key="OnKnob" Color="#FF0A0C0B"/>
+  <SolidColorBrush x:Key="Thumb" Color="#FF46553E"/>
+  <SolidColorBrush x:Key="LogText" Color="#FFCDE8AA"/>
+  <SolidColorBrush x:Key="PlateFill" Color="#FF202918"/>
+  <SolidColorBrush x:Key="Stripe" Color="#FF6F8260"/>
+  <SolidColorBrush x:Key="ClosePlate" Color="#FF331818"/>
+  <SolidColorBrush x:Key="CloseStripe" Color="#FFFF5A5A"/>
+  <SolidColorBrush x:Key="CloseDetail" Color="#FFE3C4C4"/>
+  <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF79A600" Offset="0"/><GradientStop Color="#FFF4F7EF" Offset="0.65"/><GradientStop Color="#FFC2C8BD" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="Bright" StartPoint="0,0" EndPoint="1,0.4"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FF56664A" Offset="0"/><GradientStop Color="#FF222B1A" Offset="0.5"/><GradientStop Color="#FF56664A" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardOnEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFA9E015" Offset="0"/><GradientStop Color="#FF4D6A00" Offset="0.5"/><GradientStop Color="#FFF4F7EF" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CloseEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFA33A3A" Offset="0"/><GradientStop Color="#FF3A1B1B" Offset="0.5"/><GradientStop Color="#FFA33A3A" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardFill" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF192012" Offset="0"/><GradientStop Color="#FF0D100C" Offset="0.75"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF241212" Offset="0"/><GradientStop Color="#FF100C0C" Offset="0.75"/></LinearGradientBrush>
+  <RadialGradientBrush x:Key="CardOnFill" Center="0.5,0.28" GradientOrigin="0.5,0.28" RadiusX="0.85" RadiusY="0.65"><GradientStop Color="#FF35500A" Offset="0"/><GradientStop Color="#FF10150C" Offset="1"/></RadialGradientBrush>
+  <RadialGradientBrush x:Key="TopGlow" Center="0.14,-0.04" GradientOrigin="0.14,-0.04" RadiusX="0.65" RadiusY="0.45"><GradientStop Color="#5779A600" Offset="0"/><GradientStop Color="#0079A600" Offset="1"/></RadialGradientBrush>
+  <DrawingBrush x:Key="Weave" TileMode="Tile" Viewport="0,0,6,6" ViewportUnits="Absolute" Viewbox="0,0,6,6" ViewboxUnits="Absolute">
+    <DrawingBrush.Drawing><GeometryDrawing Geometry="M 0,6 L 6,0"><GeometryDrawing.Pen><Pen Brush="#0AFFFFFF" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing></DrawingBrush.Drawing>
+  </DrawingBrush>
+</ResourceDictionary>
+'@
+    Light = @'
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Back" Color="#FFEEF1EB"/>
+  <SolidColorBrush x:Key="Panel" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="ButtonBack" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Hover" Color="#FFE4EFCB"/>
+  <SolidColorBrush x:Key="Line" Color="#FFC5CEBB"/>
+  <SolidColorBrush x:Key="Lime" Color="#FF4F6D00"/>
+  <SolidColorBrush x:Key="Text" Color="#FF151A10"/>
+  <SolidColorBrush x:Key="Soft" Color="#FF4D5645"/>
+  <SolidColorBrush x:Key="Ink" Color="#FF0A0C0B"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FF4F6D00"/>
+  <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
+  <SolidColorBrush x:Key="FieldBack" Color="#FFF6F8F3"/>
+  <SolidColorBrush x:Key="Track" Color="#FFC3CBBA"/>
+  <SolidColorBrush x:Key="Knob" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="OnKnob" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Thumb" Color="#FFAEB9A2"/>
+  <SolidColorBrush x:Key="LogText" Color="#FF3D5400"/>
+  <SolidColorBrush x:Key="PlateFill" Color="#FFE3E8DC"/>
+  <SolidColorBrush x:Key="Stripe" Color="#FFA9B59C"/>
+  <SolidColorBrush x:Key="ClosePlate" Color="#FFF8E1E1"/>
+  <SolidColorBrush x:Key="CloseStripe" Color="#FFD64545"/>
+  <SolidColorBrush x:Key="CloseDetail" Color="#FF8A3A3A"/>
+  <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF4F6D00" Offset="0"/><GradientStop Color="#FF79A600" Offset="0.65"/><GradientStop Color="#FF7F8876" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="Bright" StartPoint="0,0" EndPoint="1,0.4"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFCBE47E" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFC9D1C0" Offset="0"/><GradientStop Color="#FFDDE3D6" Offset="0.5"/><GradientStop Color="#FFC9D1C0" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardOnEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FF79A600" Offset="0"/><GradientStop Color="#FF4F6D00" Offset="0.5"/><GradientStop Color="#FFA9C75A" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CloseEdge" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFDF9C9C" Offset="0"/><GradientStop Color="#FFF0CACA" Offset="0.5"/><GradientStop Color="#FFDF9C9C" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CardFill" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFF4F6F1" Offset="0.75"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFF8F8" Offset="0"/><GradientStop Color="#FFFDEEEE" Offset="0.75"/></LinearGradientBrush>
+  <RadialGradientBrush x:Key="CardOnFill" Center="0.5,0.28" GradientOrigin="0.5,0.28" RadiusX="0.85" RadiusY="0.65"><GradientStop Color="#FFEAF6C6" Offset="0"/><GradientStop Color="#FFFFFFFF" Offset="1"/></RadialGradientBrush>
+  <RadialGradientBrush x:Key="TopGlow" Center="0.14,-0.04" GradientOrigin="0.14,-0.04" RadiusX="0.65" RadiusY="0.45"><GradientStop Color="#3879A600" Offset="0"/><GradientStop Color="#0079A600" Offset="1"/></RadialGradientBrush>
+  <DrawingBrush x:Key="Weave" TileMode="Tile" Viewport="0,0,6,6" ViewportUnits="Absolute" Viewbox="0,0,6,6" ViewboxUnits="Absolute">
+    <DrawingBrush.Drawing><GeometryDrawing Geometry="M 0,6 L 6,0"><GeometryDrawing.Pen><Pen Brush="#09000000" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing></DrawingBrush.Drawing>
+  </DrawingBrush>
+</ResourceDictionary>
+'@
+}
+
 $MainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Race Mode" Width="880" Height="700" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+        FontFamily="Bahnschrift, Segoe UI" FontStretch="SemiCondensed" FontSize="13.5" UseLayoutRounding="True">
   <Window.Resources>
-    <SolidColorBrush x:Key="Back" Color="#FF0D0F0E"/>
-    <SolidColorBrush x:Key="Panel" Color="#FF171B18"/>
-    <SolidColorBrush x:Key="Hover" Color="#FF222D1B"/>
-    <SolidColorBrush x:Key="Line" Color="#FF364230"/>
-    <SolidColorBrush x:Key="Lime" Color="#FF79A600"/>
-    <SolidColorBrush x:Key="Text" Color="#FFF0F5E8"/>
-    <SolidColorBrush x:Key="Soft" Color="#FFAAB8A0"/>
-    <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,0">
-      <GradientStop Color="#FF79A600" Offset="0"/>
-      <GradientStop Color="#FFF4F7EF" Offset="0.65"/>
-      <GradientStop Color="#FFC2C8BD" Offset="1"/>
-    </LinearGradientBrush>
-
     <Style x:Key="Card" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
-      <Setter Property="Background" Value="{StaticResource Panel}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Background" Value="{DynamicResource CardFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="1.5" CornerRadius="18" Margin="6">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
+            <Grid x:Name="Root" Background="Transparent" Margin="5">
+              <Canvas>
+                <Path x:Name="Glow" Fill="#FF8CBF05" Visibility="Collapsed">
+                  <Path.Effect><DropShadowEffect Color="#FF8CBF05" BlurRadius="22" ShadowDepth="0" Opacity="0.75"/></Path.Effect>
+                </Path>
+                <Path x:Name="Face" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2"/>
+                <Path x:Name="Plate" Fill="{DynamicResource PlateFill}"/>
+              </Canvas>
+              <Rectangle x:Name="Stripe" Width="6" HorizontalAlignment="Left" Margin="2,40,0,114" Fill="{DynamicResource Stripe}"/>
+              <ContentPresenter/>
+            </Grid>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="On">
+                <Setter TargetName="Face" Property="Fill" Value="{DynamicResource CardOnFill}"/>
+                <Setter TargetName="Face" Property="Stroke" Value="{DynamicResource CardOnEdge}"/>
+                <Setter TargetName="Plate" Property="Fill" Value="{DynamicResource Bright}"/>
+                <Setter TargetName="Stripe" Property="Fill" Value="#FFA9E015"/>
+                <Setter TargetName="Glow" Property="Visibility" Value="Visible"/>
+              </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/>
-                <Setter TargetName="Face" Property="BorderThickness" Value="3"/>
-                <Setter TargetName="Face" Property="Margin" Value="3"/>
+                <Setter TargetName="Face" Property="StrokeThickness" Value="3"/>
+                <Setter TargetName="Root" Property="Margin" Value="2"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Face" Property="Margin" Value="8"/>
+                <Setter TargetName="Root" Property="Margin" Value="7"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Face" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="CloseCard" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Background" Value="{DynamicResource CloseFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CloseEdge}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" Background="Transparent" Margin="5">
+              <Canvas>
+                <Path x:Name="Glow" Fill="#FF8CBF05" Visibility="Collapsed">
+                  <Path.Effect><DropShadowEffect Color="#FF8CBF05" BlurRadius="22" ShadowDepth="0" Opacity="0.75"/></Path.Effect>
+                </Path>
+                <Path x:Name="Face" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2"/>
+                <Path x:Name="Plate" Fill="{DynamicResource ClosePlate}"/>
+              </Canvas>
+              <Rectangle x:Name="Stripe" Width="6" HorizontalAlignment="Left" Margin="2,40,0,114" Fill="{DynamicResource CloseStripe}"/>
+              <ContentPresenter/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Face" Property="StrokeThickness" Value="3"/>
+                <Setter TargetName="Root" Property="Margin" Value="2"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Root" Property="Margin" Value="7"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1485,28 +1854,33 @@ $MainXaml = @'
     </Style>
 
     <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
-      <Setter Property="Background" Value="{StaticResource Panel}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Background" Value="{DynamicResource ButtonBack}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="Padding" Value="18,0"/>
-      <Setter Property="Height" Value="36"/>
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
+            <Grid x:Name="Root" Background="Transparent">
+              <Canvas>
+                <Path x:Name="Face" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1"/>
+              </Canvas>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Lime}"/>
+                <Setter TargetName="Face" Property="Stroke" Value="{DynamicResource Lime}"/>
+                <Setter TargetName="Face" Property="StrokeThickness" Value="2"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Face" Property="Opacity" Value="0.7"/>
+                <Setter TargetName="Root" Property="Opacity" Value="0.7"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Face" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1515,14 +1889,59 @@ $MainXaml = @'
     </Style>
 
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Pill}">
-      <Setter Property="Background" Value="{StaticResource Accent}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-      <Setter Property="Foreground" Value="{StaticResource Back}"/>
+      <Setter Property="Background" Value="{DynamicResource Bright}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Bright}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FontSize" Value="17"/>
       <Setter Property="FontWeight" Value="Bold"/>
     </Style>
 
+    <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource Pill}">
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Padding" Value="14,0"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="On">
+          <Setter Property="Background" Value="{DynamicResource Bright}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource Bright}"/>
+          <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="Tick" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="2" BorderThickness="1.5"
+                      BorderBrush="{DynamicResource Lime}" Background="{DynamicResource FieldBack}">
+                <Path x:Name="Mark" Data="M 2,7 L 6,11 13,3" Stroke="{DynamicResource Ink}" StrokeThickness="2.5" Visibility="Hidden"/>
+              </Border>
+              <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Bright}"/>
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Box" Property="BorderThickness" Value="2.5"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style x:Key="Chrome" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Soft}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Soft}"/>
+      <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="Width" Value="36"/>
       <Setter Property="Height" Value="30"/>
       <Setter Property="FontSize" Value="16"/>
@@ -1535,8 +1954,8 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/>
-                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                <Setter TargetName="Face" Property="Background" Value="{DynamicResource Hover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1552,14 +1971,15 @@ $MainXaml = @'
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <Grid Width="44" Height="24" Background="Transparent">
-              <Border x:Name="Track" CornerRadius="12" Background="#FF2C342C"/>
-              <Ellipse x:Name="Knob" Width="18" Height="18" Margin="3,0" Fill="#FF8C9884" HorizontalAlignment="Left"/>
+              <Path x:Name="Track" Data="M 0,1 L 44,1 44,23 0,23 Z" Fill="{DynamicResource Track}"/>
+              <Path x:Name="Knob" Data="M 0,0 L 16,0 16,16 0,16 Z" Margin="3,0" Fill="{DynamicResource Knob}"
+                    HorizontalAlignment="Left" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Track" Property="Fill" Value="{DynamicResource Accent}"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
-                <Setter TargetName="Knob" Property="Fill" Value="{StaticResource Back}"/>
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnKnob}"/>
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Track" Property="Opacity" Value="0.85"/>
@@ -1571,7 +1991,7 @@ $MainXaml = @'
     </Style>
 
     <Style TargetType="ComboBoxItem">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ComboBoxItem">
@@ -1580,7 +2000,7 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="{StaticResource Hover}"/>
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1589,7 +2009,7 @@ $MainXaml = @'
     </Style>
 
     <Style TargetType="ComboBox">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="Height" Value="30"/>
       <Setter Property="Margin" Value="0,3"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -1601,13 +2021,13 @@ $MainXaml = @'
                             IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Box" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8">
-                      <Path Data="M 0 0 L 4 4 L 8 0" Stroke="#FF79A600" StrokeThickness="2"
+                    <Border x:Name="Box" Background="{DynamicResource FieldBack}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="2">
+                      <Path Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource Lime}" StrokeThickness="2"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     </Border>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Box" Property="BorderBrush" Value="#FF79A600"/>
+                        <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Lime}"/>
                       </Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
@@ -1617,7 +2037,7 @@ $MainXaml = @'
                                 Content="{TemplateBinding SelectionBoxItem}"/>
               <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                      IsOpen="{TemplateBinding IsDropDownOpen}">
-                <Border Background="#FF171B18" BorderBrush="#FF79A600" BorderThickness="1" CornerRadius="8" Padding="0,4"
+                <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="1" CornerRadius="2" Padding="0,4"
                         MaxHeight="280" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                   <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsPresenter/>
@@ -1642,7 +2062,7 @@ $MainXaml = @'
                   <Thumb>
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border Background="#FF46553E" CornerRadius="3" Margin="2,0"/>
+                        <Border Background="{DynamicResource Thumb}" CornerRadius="1" Margin="2,0"/>
                       </ControlTemplate>
                     </Thumb.Template>
                   </Thumb>
@@ -1655,7 +2075,11 @@ $MainXaml = @'
     </Style>
   </Window.Resources>
 
-  <Border Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="20"
+          TextElement.Foreground="{DynamicResource Text}">
+    <Grid x:Name="Surface" RenderOptions.BitmapScalingMode="HighQuality">
+    <Border Background="{DynamicResource Weave}" CornerRadius="19" IsHitTestVisible="False"/>
+    <Border Background="{DynamicResource TopGlow}" CornerRadius="19" IsHitTestVisible="False"/>
     <Grid Margin="22,0,22,18">
       <Grid.RowDefinitions>
         <RowDefinition Height="70"/>
@@ -1663,13 +2087,20 @@ $MainXaml = @'
       </Grid.RowDefinitions>
 
       <Grid x:Name="TitleBar" Background="Transparent">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
-          <TextBlock FontSize="26" FontWeight="Black" FontStyle="Italic" Foreground="{StaticResource Text}">
-            <Run Text="RACE "/><Run Text="MODE" Foreground="{StaticResource Accent}"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal" Margin="8,0,12,0" VerticalAlignment="Center">
+            <StackPanel.RenderTransform><SkewTransform AngleX="-20"/></StackPanel.RenderTransform>
+            <Rectangle Width="7" Height="28" Fill="#FF79A600"/>
+            <Rectangle Width="5" Height="28" Fill="#FFB9D96A" Margin="4,0,0,0"/>
+            <Rectangle Width="3" Height="28" Fill="{DynamicResource Stripe}" Margin="4,0,0,0"/>
+          </StackPanel>
+          <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
+            <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <Rectangle Height="3" Width="150" Fill="{StaticResource Accent}" HorizontalAlignment="Left" RadiusX="1.5" RadiusY="1.5"/>
+          <TextBlock Text="3.0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
           <Button x:Name="MinButton" Style="{StaticResource Chrome}" Content="&#x2013;" ToolTip="Minimize"/>
           <Button x:Name="CloseButton" Style="{StaticResource Chrome}" Content="&#x2715;" ToolTip="Close"/>
         </StackPanel>
@@ -1678,61 +2109,95 @@ $MainXaml = @'
       <!-- Home -->
       <Grid x:Name="HomePage" Grid.Row="1">
         <Grid.RowDefinitions>
-          <RowDefinition Height="262"/>
-          <RowDefinition Height="46"/>
+          <RowDefinition Height="342"/>
           <RowDefinition Height="*"/>
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <UniformGrid x:Name="Cards" Columns="3" Margin="-6,0">
-          <Button x:Name="VrCard" Style="{StaticResource Card}">
-            <StackPanel>
-              <Image x:Name="VrImage" Width="128" Height="128"/>
-              <TextBlock Text="VR Gaming" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
-              <TextBlock x:Name="VrSimName" Height="17" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-              <TextBlock x:Name="VrDetail" Foreground="{StaticResource Lime}" FontSize="12" HorizontalAlignment="Center"/>
-              <Border x:Name="VrBadge" Background="{StaticResource Accent}" CornerRadius="9" Padding="10,1" Margin="0,8,0,0"
-                      HorizontalAlignment="Center" Visibility="Hidden">
-                <TextBlock Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Back}"/>
+        <Grid x:Name="Cards" Margin="-5,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Button x:Name="VrCard" Grid.Column="0" Style="{StaticResource Card}">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Border x:Name="VrBadge" Background="{DynamicResource Bright}" Padding="14,2" Margin="0,10,18,0"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Hidden">
+                <Border.RenderTransform><SkewTransform AngleX="-14"/></Border.RenderTransform>
+                <TextBlock Text="LAST USED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
               </Border>
-            </StackPanel>
+              <Image x:Name="VrImage" Grid.Row="1" MaxHeight="172" Margin="18,2"/>
+              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+                <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <TextBlock x:Name="VrTitle" Text="VR Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
+                </Viewbox>
+                <TextBlock x:Name="VrSimName" Height="20" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="VrDetail" Foreground="{DynamicResource DetailText}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Grid>
           </Button>
-          <Button x:Name="MonitorCard" Style="{StaticResource Card}">
-            <StackPanel>
-              <Image x:Name="MonitorImage" Width="128" Height="128"/>
-              <TextBlock Text="Monitor Gaming" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
-              <TextBlock x:Name="MonitorSimName" Height="17" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-              <TextBlock x:Name="MonitorDetail" Foreground="{StaticResource Lime}" FontSize="12" HorizontalAlignment="Center"/>
-              <Border x:Name="MonitorBadge" Background="{StaticResource Accent}" CornerRadius="9" Padding="10,1" Margin="0,8,0,0"
-                      HorizontalAlignment="Center" Visibility="Hidden">
-                <TextBlock Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Back}"/>
+          <Button x:Name="MonitorCard" Grid.Column="1" Style="{StaticResource Card}">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Border x:Name="MonitorBadge" Background="{DynamicResource Bright}" Padding="14,2" Margin="0,10,18,0"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Hidden">
+                <Border.RenderTransform><SkewTransform AngleX="-14"/></Border.RenderTransform>
+                <TextBlock Text="LAST USED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
               </Border>
-            </StackPanel>
+              <Image x:Name="MonitorImage" Grid.Row="1" MaxHeight="172" Margin="18,2"/>
+              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+                <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
+                </Viewbox>
+                <TextBlock x:Name="MonitorSimName" Height="20" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="MonitorDetail" Foreground="{DynamicResource DetailText}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Grid>
           </Button>
-          <Button x:Name="CloseCard" Style="{StaticResource Card}" BorderBrush="#FFF03737">
-            <StackPanel>
-              <Image x:Name="CloseImage" Width="128" Height="128"/>
-              <TextBlock Text="Close All Apps" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,2"/>
-              <Border Height="17"/>
-              <TextBlock Text="Done for the day" Foreground="{StaticResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-              <Border Height="16" Margin="0,8,0,0"/>
-            </StackPanel>
+          <Button x:Name="CloseCard" Grid.Column="2" Style="{StaticResource CloseCard}">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Image x:Name="CloseImage" Grid.Row="1" MaxHeight="112" MaxWidth="112" Margin="18,6"/>
+              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+                <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <TextBlock Text="Close All Apps" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
+                </Viewbox>
+                <Border Height="20"/>
+                <TextBlock Text="Done for the day" Foreground="{DynamicResource CloseDetail}" FontSize="14"/>
+              </StackPanel>
+            </Grid>
           </Button>
-        </UniformGrid>
-
-        <Grid Grid.Row="1" Margin="2,8,2,6">
-          <TextBlock x:Name="StatusText" Text="Pick a mode" Foreground="{StaticResource Soft}" FontSize="14" VerticalAlignment="Top"/>
-          <ProgressBar x:Name="Progress" Height="4" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Hidden"
-                       Background="{StaticResource Panel}" Foreground="{StaticResource Lime}" BorderThickness="0"/>
         </Grid>
 
-        <Border Grid.Row="2" Background="{StaticResource Panel}" CornerRadius="12" Padding="12,10">
-          <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#FFCDE8AA"
-                   FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+        <Border x:Name="LogPanel" Grid.Row="1" Background="{DynamicResource Panel}" Margin="0,12,0,0">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="16,7,10,5">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="AppsTab" Style="{StaticResource Tab}" Content="Apps" Tag="On"/>
+                <Button x:Name="LogTab" Style="{StaticResource Tab}" Content="Activity" Margin="6,0,0,0"/>
+              </StackPanel>
+              <Rectangle DockPanel.Dock="Left" Width="9" Height="9" Fill="{DynamicResource Lime}" Margin="0,1,10,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="StatusText" Text="Pick a mode" Foreground="{DynamicResource Text}" FontSize="17" FontWeight="SemiBold"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+            </DockPanel>
+            <Grid DockPanel.Dock="Top" Height="3">
+              <Rectangle Fill="{DynamicResource Accent}" Opacity="0.55"/>
+              <ProgressBar x:Name="Progress" IsIndeterminate="True" Visibility="Hidden"
+                           Background="{DynamicResource Track}" Foreground="{DynamicResource Lime}" BorderThickness="0"/>
+            </Grid>
+            <Grid>
+              <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto" Margin="14,8,6,6">
+                <StackPanel>
+                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top"/>
+                  <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" Margin="2,4,0,0"/>
+                </StackPanel>
+              </ScrollViewer>
+              <TextBox x:Name="LogBox" Visibility="Collapsed" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource LogText}"
+                       FontFamily="Consolas" FontStretch="Normal" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="12,6,8,8"/>
+            </Grid>
+          </DockPanel>
         </Border>
 
-        <DockPanel x:Name="Tools" Grid.Row="3" Margin="0,14,0,0" LastChildFill="False">
-          <Button x:Name="SetupButton" Style="{StaticResource Primary}" Content="Setup" Width="140"/>
+        <DockPanel x:Name="Tools" Grid.Row="2" Margin="0,14,0,0" LastChildFill="False">
+          <Button x:Name="SetupButton" Style="{StaticResource Primary}" Content="Setup" Width="160"/>
           <Button x:Name="ShortcutButton" Style="{StaticResource Pill}" Content="Create desktop shortcuts" DockPanel.Dock="Right"/>
           <Button x:Name="CheckButton" Style="{StaticResource Pill}" Content="Check apps" DockPanel.Dock="Right" Margin="0,0,10,0"/>
         </DockPanel>
@@ -1749,7 +2214,14 @@ $MainXaml = @'
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock x:Name="SetupIntro" Foreground="{StaticResource Soft}" TextWrapping="Wrap" Margin="2,0,2,10"/>
+        <DockPanel Margin="2,0,2,10">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Top">
+            <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode"/>
+            <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" Margin="18,0,0,0"
+                      ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
+          </StackPanel>
+          <TextBlock x:Name="SetupIntro" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
 
         <Grid Grid.Row="1">
           <Grid.ColumnDefinitions>
@@ -1757,54 +2229,55 @@ $MainXaml = @'
             <ColumnDefinition Width="14"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
-          <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="14,10">
+          <Border x:Name="VrPanel" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
-              <TextBlock Text="Screen" Grid.Row="1" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="VrScreen" Grid.Row="1" Grid.Column="1"/>
-              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="VrScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="Sim" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="VrSim" Grid.Row="3" Grid.Column="1"/>
-              <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
+              <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
             </Grid>
           </Border>
-          <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="12" Padding="14,10">
+          <Border x:Name="MonitorPanel" Grid.Column="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
-              <TextBlock Text="Screen" Grid.Row="1" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="MonitorScreen" Grid.Row="1" Grid.Column="1"/>
-              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="MonitorScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="Sim" Grid.Row="3" Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="MonitorSim" Grid.Row="3" Grid.Column="1"/>
-              <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
+              <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
             </Grid>
           </Border>
         </Grid>
 
         <DockPanel Grid.Row="2" Margin="0,14,0,8" LastChildFill="False">
-          <TextBlock Text="Your apps" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/>
-          <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Height="32"/>
-          <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0"/>
-          <Button x:Name="HelpButton" Style="{StaticResource Pill}" Content="Can't find one?" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0"/>
-          <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Height="32" Margin="0,0,10,0" Visibility="Collapsed"/>
+          <TextBlock Text="Your apps" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
+          <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Height="34"/>
+          <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Height="34" Margin="0,0,10,0"/>
+          <Button x:Name="HelpButton" Style="{StaticResource Pill}" Content="Can't find one?" DockPanel.Dock="Right" Height="34" Margin="0,0,10,0"/>
+          <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Height="34" Margin="0,0,10,0" Visibility="Collapsed"/>
         </DockPanel>
 
         <Grid Grid.Row="3" Margin="14,0,30,4">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/>
-            <ColumnDefinition Width="120"/><ColumnDefinition Width="100"/><ColumnDefinition Width="36"/>
+            <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
+            <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="32"/>
           </Grid.ColumnDefinitions>
-          <TextBlock Text="App" Foreground="{StaticResource Soft}" FontSize="11"/>
-          <TextBlock Text="Open in VR" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" HorizontalAlignment="Center"/>
-          <TextBlock Text="Open on Monitor" Grid.Column="2" Foreground="{StaticResource Soft}" FontSize="11" HorizontalAlignment="Center"/>
-          <TextBlock Text="Close on switch" Grid.Column="3" Foreground="{StaticResource Soft}" FontSize="11" HorizontalAlignment="Center"/>
-          <TextBlock Text="Close All" Grid.Column="4" Foreground="{StaticResource Soft}" FontSize="11" HorizontalAlignment="Center"/>
+          <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
+          <TextBlock Text="Open in VR" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Open on Monitor" Grid.Column="2" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Close on switch" Grid.Column="3" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Close All" Grid.Column="4" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Start minimized" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
         </Grid>
 
         <ScrollViewer x:Name="AppScroll" Grid.Row="4" VerticalScrollBarVisibility="Visible">
@@ -1812,9 +2285,11 @@ $MainXaml = @'
         </ScrollViewer>
 
         <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="False">
-          <TextBlock Text="Apps set to close are force closed. Save your work first." Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+          <TextBlock Text="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
           <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save" Width="140" DockPanel.Dock="Right"/>
           <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" DockPanel.Dock="Right" Margin="0,0,10,0"/>
+          <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+                    ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
         </DockPanel>
       </Grid>
 
@@ -1827,21 +2302,21 @@ $MainXaml = @'
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="2,0,2,12">
-          <TextBlock Text="App profiles" FontSize="18" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
-          <TextBlock Foreground="{StaticResource Soft}" TextWrapping="Wrap"
+          <TextBlock Text="App profiles" FontSize="23" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+          <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
                      Text="Optional. Pick what each app loads in each mode. Type names exactly as the app shows them, or leave a box empty to change nothing. It applies to apps that open in that mode; keep Close on switch ticked so they restart with it."/>
         </StackPanel>
         <Grid Grid.Row="1" Margin="14,0,30,4">
           <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <TextBlock Text="App" Foreground="{StaticResource Soft}" FontSize="11"/>
-          <TextBlock Text="VR Gaming" Grid.Column="1" Foreground="{StaticResource Soft}" FontSize="11" Margin="6,0"/>
-          <TextBlock Text="Monitor Gaming" Grid.Column="2" Foreground="{StaticResource Soft}" FontSize="11" Margin="6,0"/>
+          <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
+          <TextBlock Text="VR Gaming" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" Margin="6,0"/>
+          <TextBlock Text="Monitor Gaming" Grid.Column="2" Foreground="{DynamicResource Soft}" FontSize="12" Margin="6,0"/>
         </Grid>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="ProfileList"/>
         </ScrollViewer>
         <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
-          <TextBlock Text="Press Done, then Save." Foreground="{StaticResource Soft}" VerticalAlignment="Center"/>
+          <TextBlock Text="Press Done, then Save." Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
           <Button x:Name="ProfileDoneButton" Style="{StaticResource Primary}" Content="Done" Width="140" DockPanel.Dock="Right"/>
         </DockPanel>
       </Grid>
@@ -1853,12 +2328,12 @@ $MainXaml = @'
           <RowDefinition Height="*"/>
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock x:Name="AdminTitle" FontSize="18" FontWeight="Bold" Foreground="{StaticResource Lime}" TextWrapping="Wrap" Margin="2,0,2,12"/>
-        <Border Grid.Row="1" Background="{StaticResource Panel}" CornerRadius="12" Padding="18,14">
+        <TextBlock x:Name="AdminTitle" FontSize="23" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" TextWrapping="Wrap" Margin="2,0,2,12"/>
+        <Border x:Name="AdminPanel" Grid.Row="1" Background="{DynamicResource Panel}" Padding="18,14">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
               <TextBlock x:Name="AdminText" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
-              <TextBlock x:Name="AdminFixNote" TextWrapping="Wrap" Foreground="{StaticResource Lime}" Margin="0,14,0,0"/>
+              <TextBlock x:Name="AdminFixNote" TextWrapping="Wrap" Foreground="{DynamicResource Lime}" Margin="0,14,0,0"/>
             </StackPanel>
           </ScrollViewer>
         </Border>
@@ -1879,14 +2354,14 @@ $MainXaml = @'
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="2,0,2,10">
-          <TextBlock Text="Can't find an app?" FontSize="18" FontWeight="Bold" Foreground="{StaticResource Lime}" Margin="0,0,0,4"/>
-          <TextBlock Foreground="{StaticResource Soft}" TextWrapping="Wrap"
+          <TextBlock Text="Can't find an app?" FontSize="23" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+          <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
                      Text="Easiest: open the app, go back, and press Find installed apps. Or pick it below and Browse opens the best folder to start in. Still lost? Right-click its Start menu icon and choose Open file location, or pick its desktop shortcut."/>
         </StackPanel>
-        <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Height="36" Padding="12,0" Margin="0,0,0,10">
+        <Border x:Name="SearchPanel" Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Height="36" Padding="12,0" Margin="0,0,0,10">
           <Grid>
-            <TextBlock x:Name="SearchHint" Text="Type to search" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="2,0"/>
-            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="#FF79A600" FontSize="14" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SearchHint" Text="Type to search" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="2,0"/>
+            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" FontSize="14" VerticalAlignment="Center"/>
           </Grid>
         </Border>
         <ScrollViewer x:Name="FindScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
@@ -1898,6 +2373,7 @@ $MainXaml = @'
         </DockPanel>
       </Grid>
     </Grid>
+    </Grid>
   </Border>
 </Window>
 '@
@@ -1906,19 +2382,20 @@ $MainXaml = @'
 $RowXaml = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#FF171B18" CornerRadius="10" Height="40" Margin="0,0,6,5" Padding="14,0,14,0">
+        Background="{DynamicResource Panel}" Height="40" Margin="0,0,6,5" Padding="14,0,14,0">
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/>
-      <ColumnDefinition Width="120"/><ColumnDefinition Width="100"/><ColumnDefinition Width="36"/>
+      <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
+      <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="32"/>
     </Grid.ColumnDefinitions>
-    <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600"
+    <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}"
              FontSize="14" VerticalAlignment="Center" Margin="-2,0,8,0"/>
     <CheckBox x:Name="Vr" Grid.Column="1"/>
     <CheckBox x:Name="Monitor" Grid.Column="2"/>
     <CheckBox x:Name="Switch" Grid.Column="3"/>
     <CheckBox x:Name="All" Grid.Column="4"/>
-    <Button x:Name="Remove" Grid.Column="5" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
+    <CheckBox x:Name="Min" Grid.Column="5" ToolTip="Minimize this app when Race Mode starts it. Some apps do not allow it."/>
+    <Button x:Name="Remove" Grid.Column="6" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
   </Grid>
 </Border>
 '@
@@ -1927,19 +2404,19 @@ $RowXaml = @'
 $FieldXaml = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#FF171B18" CornerRadius="10" Margin="0,0,6,5" Padding="14,6,8,6">
+        Background="{DynamicResource Panel}" Margin="0,0,6,5" Padding="14,6,8,6">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <StackPanel VerticalAlignment="Center">
-      <TextBlock x:Name="FieldApp" Foreground="#FFF0F5E8" FontSize="14"/>
-      <TextBlock x:Name="FieldName" Foreground="#FFAAB8A0" FontSize="11"/>
+      <TextBlock x:Name="FieldApp" Foreground="{DynamicResource Text}" FontSize="14"/>
+      <TextBlock x:Name="FieldName" Foreground="{DynamicResource Soft}" FontSize="11"/>
     </StackPanel>
-    <Border x:Name="VrFrame" Grid.Column="1" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8" Height="30" Margin="6,0" Padding="8,0">
-      <TextBox x:Name="VrText" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600" VerticalAlignment="Center" MaxLength="120"/>
+    <Border x:Name="VrFrame" Grid.Column="1" Background="{DynamicResource FieldBack}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="2" Height="30" Margin="6,0" Padding="8,0">
+      <TextBox x:Name="VrText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="120"/>
     </Border>
     <ComboBox x:Name="VrPick" Grid.Column="1" Margin="6,0" Visibility="Collapsed"/>
-    <Border x:Name="MonitorFrame" Grid.Column="2" Background="#FF0D0F0E" BorderBrush="#FF364230" BorderThickness="1" CornerRadius="8" Height="30" Margin="6,0" Padding="8,0">
-      <TextBox x:Name="MonitorText" Background="Transparent" BorderThickness="0" Foreground="#FFF0F5E8" CaretBrush="#FF79A600" VerticalAlignment="Center" MaxLength="120"/>
+    <Border x:Name="MonitorFrame" Grid.Column="2" Background="{DynamicResource FieldBack}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="2" Height="30" Margin="6,0" Padding="8,0">
+      <TextBox x:Name="MonitorText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="120"/>
     </Border>
     <ComboBox x:Name="MonitorPick" Grid.Column="2" Margin="6,0" Visibility="Collapsed"/>
   </Grid>
@@ -1950,15 +2427,29 @@ $FieldXaml = @'
 $HintXaml = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#FF171B18" CornerRadius="10" Margin="0,0,6,5" Padding="14,8">
+        Background="{DynamicResource Panel}" Margin="0,0,6,5" Padding="14,8">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-      <TextBlock x:Name="HintName" Foreground="#FFF0F5E8" FontSize="14"/>
-      <TextBlock x:Name="HintPlace" Foreground="#FFAAB8A0" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+      <TextBlock x:Name="HintName" Foreground="{DynamicResource Text}" FontSize="14"/>
+      <TextBlock x:Name="HintPlace" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
     </StackPanel>
     <Button x:Name="Browse" Grid.Column="1" Content="Browse..." Height="30" VerticalAlignment="Center"/>
   </Grid>
+</Border>
+'@
+
+# One app on the main screen: a dot for running, and buttons for just that app.
+$TileXaml = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="{DynamicResource ButtonBack}" Height="32" Margin="0,0,6,6" Padding="10,0,2,0">
+  <DockPanel>
+    <Ellipse x:Name="Dot" DockPanel.Dock="Left" Width="10" Height="10" Margin="0,0,9,0" VerticalAlignment="Center" Fill="{DynamicResource Thumb}"/>
+    <Button x:Name="Stop" DockPanel.Dock="Right" Content="&#xE711;"/>
+    <Button x:Name="Go" DockPanel.Dock="Right" Content="&#xE768;"/>
+    <TextBlock x:Name="TileName" Foreground="{DynamicResource Text}" FontSize="13.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
 </Border>
 '@
 
@@ -1969,15 +2460,86 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
         'Tools','SetupButton','ShortcutButton','CheckButton','SetupPage','SetupIntro','VrScreen','VrScale','VrSim','VrSimHint',
         'MonitorScreen','MonitorScale','MonitorSim','MonitorSimHint','AddButton','FindButton','AppScroll','AppList','SaveButton','CancelButton',
         'ProfilesButton','ProfilePage','ProfileList','ProfileDoneButton','HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
-        'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton')) {
+        'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
+        'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
+        'UpdateButton','UpdateBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface')) {
     $script:Ui[$name] = $script:Window.FindName($name)
 }
 
-# Keep the window on small screens.
-$space = [System.Windows.SystemParameters]::WorkArea.Height
-if ($space -lt $script:Window.Height) { $script:Window.Height = $space }
-$space = [System.Windows.SystemParameters]::WorkArea.Width
-if ($space -lt $script:Window.Width) { $script:Window.Width = $space }
+# ---------------- fitting the screen ----------------
+
+# The window is drawn for 880 x 700 and is never made larger. Where the screen has little
+# room (a low resolution or a high Windows scaling) everything is drawn smaller by the same
+# amount, so that nothing is cut off and there is still space around the window.
+$DesignWidth = 880
+$DesignHeight = 700
+$ScreenShare = 0.9           # the most of the width or height the window may take
+$script:FitStamp = $null
+
+function Get-FitScale([double]$Width, [double]$Height) {
+    $wide = $Width * $ScreenShare / $DesignWidth
+    $high = $Height * $ScreenShare / $DesignHeight
+    return [math]::Min(1.0, [math]::Min($wide, $high))
+}
+
+# Sizes the window for a work area of this size. Returns the scale used.
+function Set-WindowSize([double]$Width, [double]$Height) {
+    $scale = Get-FitScale $Width $Height
+    $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
+    $script:Window.Width = [math]::Floor($DesignWidth * $scale)
+    $script:Window.Height = [math]::Floor($DesignHeight * $scale)
+    return $scale
+}
+
+function Get-WindowHandle { return (New-Object System.Windows.Interop.WindowInteropHelper($script:Window)).Handle }
+
+# Main changes with the main screen's resolution, scaling or taskbar. Here changes when the
+# window is on a screen with a different amount of room. The refresh rate moves nothing.
+function Get-DisplayStamp {
+    $now = [RaceDisplay]::Current()
+    return @{
+        Main = "$($now.dmPelsWidth),$($now.dmPelsHeight),$([System.Windows.SystemParameters]::WorkArea)"
+        Here = "$([System.Windows.Forms.Screen]::FromHandle((Get-WindowHandle)).WorkingArea)"
+    }
+}
+
+# Fits the window to the screen it is on. With -Center it is also centered there. Without,
+# it stays where it is, and is only nudged back on screen if its size had to change.
+function Set-WindowFit([switch]$Center) {
+    $handle = Get-WindowHandle
+    $source = [System.Windows.PresentationSource]::FromVisual($script:Window)
+    if ($handle -eq [IntPtr]::Zero -or -not $source) { return }
+    $dpi = $source.CompositionTarget.TransformToDevice.M11
+    $area = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+    $left = $area.X / $dpi
+    $top = $area.Y / $dpi
+    $width = $area.Width / $dpi
+    $height = $area.Height / $dpi
+    $before = $script:Window.Width
+    [void](Set-WindowSize $width $height)
+    if ($Center) {
+        $script:Window.Left = $left + ($width - $script:Window.Width) / 2
+        $script:Window.Top = $top + ($height - $script:Window.Height) / 2
+    } elseif ($script:Window.Width -ne $before) {
+        $script:Window.Left = [math]::Max($left, [math]::Min($script:Window.Left, $left + $width - $script:Window.Width))
+        $script:Window.Top = [math]::Max($top, [math]::Min($script:Window.Top, $top + $height - $script:Window.Height))
+    }
+    $script:FitStamp = Get-DisplayStamp
+}
+
+# Refits only after something has changed, so a window you moved stays where you put it.
+function Update-WindowFit {
+    if (-not $script:FitStamp -or $script:Window.WindowState -ne 'Normal') { return }
+    # Not while the window is being dragged.
+    if ([System.Windows.Forms.Control]::MouseButtons -ne [System.Windows.Forms.MouseButtons]::None) { return }
+    $stamp = Get-DisplayStamp
+    if ($stamp.Main -ne $script:FitStamp.Main) { Set-WindowFit -Center }
+    elseif ($stamp.Here -ne $script:FitStamp.Here) { Set-WindowFit }
+}
+
+# The right size before the window first shows.
+$space = [System.Windows.SystemParameters]::WorkArea
+[void](Set-WindowSize $space.Width $space.Height)
 
 function Get-Picture([string]$Name) {
     $file = Join-Path $PSScriptRoot "Icons\$Name"
@@ -2001,6 +2563,108 @@ function Invoke-Safely($Action) {
     try { & $Action } catch { Show-Note "Something went wrong. $($_.Exception.Message)" }
 }
 
+# ---------------- angled shapes ----------------
+
+# The outline used all over the app: top left and bottom right corners cut off.
+function Get-AngleShape([int]$Width, [int]$Height, [int]$Cut, [int]$Inset) {
+    if ($Width -le (2 * $Cut) -or $Height -le $Cut) { return $null }
+    $right = $Width - $Inset
+    $bottom = $Height - $Inset
+    return [System.Windows.Media.Geometry]::Parse("M $Cut,$Inset L $right,$Inset $right,$($Height - $Cut) $($Width - $Cut),$bottom $Inset,$bottom $Inset,$Cut Z")
+}
+
+# Redraws a button's outline (and a card's name plate) to fit its size.
+function Update-Angle($Root) {
+    $set = $Root.Tag
+    $w = [int]$Root.ActualWidth
+    $h = [int]$Root.ActualHeight
+    $shape = Get-AngleShape $w $h $set.Cut 1
+    if (-not $shape) { return }
+    $set.Face.Data = $shape
+    if ($set.Glow) { $set.Glow.Data = $shape }
+    if ($set.Plate -and $h -gt $set.PlateHeight) {
+        $top = $h - $set.PlateHeight
+        $set.Plate.Data = [System.Windows.Media.Geometry]::Parse("M 1,$($top + 18) L $($w - 1),$top $($w - 1),$($h - $set.Cut) $($w - $set.Cut),$($h - 1) 1,$($h - 1) Z")
+    }
+}
+
+function Enable-Angle($Button, [int]$Cut, [int]$PlateHeight = 0) {
+    [void]$Button.ApplyTemplate()
+    $root = $Button.Template.FindName('Root', $Button)
+    if (-not $root) { return }
+    $root.Tag = @{
+        Cut = $Cut; PlateHeight = $PlateHeight
+        Face = $Button.Template.FindName('Face', $Button)
+        Glow = $Button.Template.FindName('Glow', $Button)
+        Plate = $Button.Template.FindName('Plate', $Button)
+    }
+    $root.Add_SizeChanged({ param($source, $evt) try { Update-Angle $source } catch { } })
+}
+
+# The same cut corners for panels and list rows.
+function Set-AngleClip($Element) {
+    $Element.Add_SizeChanged({ param($source, $evt)
+        try { $source.Clip = Get-AngleShape ([int]$source.ActualWidth) ([int]$source.ActualHeight) 12 0 } catch { } })
+}
+
+# ---------------- dark and light ----------------
+
+$script:Look = @{ Light = $false; Match = $false }       # saved choice; dark unless changed
+$script:ShownLook = @{ Light = $false; Match = $false }  # what Setup is previewing
+$script:Theme = ''
+
+# True when Windows is set to light colors for apps.
+function Get-WindowsLight {
+    try {
+        $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+        return ((Get-ItemProperty -Path $key -Name AppsUseLightTheme).AppsUseLightTheme -eq 1)
+    } catch { return $false }
+}
+
+function Set-Theme([string]$Name) {
+    if ($script:Theme -eq $Name) { return }
+    $colors = [System.Windows.Markup.XamlReader]::Parse($ThemeXaml[$Name])
+    $script:Window.Resources.MergedDictionaries.Clear()
+    $script:Window.Resources.MergedDictionaries.Add($colors)
+    $suffix = ''
+    if ($Name -eq 'Light') { $suffix = ' Light' }
+    $script:Ui.VrImage.Source = Get-Picture "Card VR$suffix.png"
+    $script:Ui.MonitorImage.Source = Get-Picture "Card Monitor$suffix.png"
+    $script:Theme = $Name
+}
+
+function Update-Theme {
+    $light = $script:ShownLook.Light
+    if ($script:ShownLook.Match) { $light = Get-WindowsLight }
+    if ($light) { Set-Theme 'Light' } else { Set-Theme 'Dark' }
+}
+
+# Shows the saved choice.
+function Reset-Look {
+    $script:ShownLook = @{ Light = $script:Look.Light; Match = $script:Look.Match }
+    Update-Theme
+}
+
+# Reads only the color choice, so the window opens in the right colors.
+function Read-Look {
+    try {
+        if (-not (Test-Path -LiteralPath $SettingsFile)) { return }
+        $saved = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
+    } catch { }
+}
+
+# The card for the last used mode is wider and lit up.
+function Set-CardLook([string]$Name, [int]$Column, [bool]$On) {
+    $card = $script:Ui["${Name}Card"]
+    $card.Tag = $(if ($On) { 'On' } else { '' })
+    $width = $(if ($On) { 1.5 } else { 1 })
+    $script:Ui.Cards.ColumnDefinitions[$Column].Width = New-Object System.Windows.GridLength($width, [System.Windows.GridUnitType]::Star)
+    $card.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, $(if ($On) { 'Ink' } else { 'Text' }))
+    $script:Ui["${Name}Detail"].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($On) { 'PlateInk' } else { 'DetailText' }))
+    $script:Ui["${Name}Title"].FontSize = $(if ($On) { 32 } else { 24 })
+}
+
 function Update-Cards {
     $last = Get-LastMode
     foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
@@ -2018,7 +2682,91 @@ function Update-Cards {
         $show = 'Hidden'
         if ($script:Configured -and $last -eq $pair.Mode) { $show = 'Visible' }
         $script:Ui["$($pair.Ui)Badge"].Visibility = $show
+        $column = $(if ($pair.Mode -eq 'VR') { 0 } else { 1 })
+        Set-CardLook $pair.Ui $column ($show -eq 'Visible')
     }
+    try { Build-StatusList } catch { Write-Log "Could not show which apps are running: $($_.Exception.Message)" }
+}
+
+# ---------------- running apps ----------------
+
+# 'Apps' or 'Log': what the lower half of the main screen shows.
+function Set-HomeView([string]$Name) {
+    $showApps = ($Name -eq 'Apps')
+    $script:Ui.StatusScroll.Visibility = $(if ($showApps) { 'Visible' } else { 'Collapsed' })
+    $script:Ui.LogBox.Visibility = $(if ($showApps) { 'Collapsed' } else { 'Visible' })
+    $script:Ui.AppsTab.Tag = $(if ($showApps) { 'On' } else { '' })
+    $script:Ui.LogTab.Tag = $(if ($showApps) { '' } else { 'On' })
+    if (-not $showApps) {
+        $script:Ui.LogBox.UpdateLayout()      # a box never shown yet cannot scroll until it is laid out
+        $script:Ui.LogBox.ScrollToEnd()
+    }
+}
+
+# Apps with every switch off (monitoring tools, by default) are not Race Mode's business.
+function Get-StatusKeys {
+    if (-not $script:Configured) { return }
+    $script:AppOrder | Where-Object { $app = $Apps[$_]; $app.OnVR -or $app.OnMonitor -or $app.CloseSwitch -or $app.CloseAll }
+}
+
+function Build-StatusList {
+    $script:Ui.StatusList.Children.Clear()
+    foreach ($key in @(Get-StatusKeys)) {
+        $app = $Apps[$key]
+        $tile = [System.Windows.Markup.XamlReader]::Parse($TileXaml)
+        $tile.Tag = @{ Key = $key; Names = @(Get-AppNames $app "$($app.Path)"); Running = $null }
+        $tile.FindName('TileName').Text = $app.Label
+        $tile.FindName('TileName').ToolTip = $app.Label
+        foreach ($name in 'Go', 'Stop') {
+            $button = $tile.FindName($name)
+            $button.Style = $script:Window.FindResource('Chrome')
+            $button.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe MDL2 Assets')
+            $button.FontSize = 11
+            $button.Width = 28
+            $button.Height = 26
+            $button.Tag = $tile
+        }
+        $tile.FindName('Go').Add_Click({
+            $info = $this.Tag.Tag
+            $what = $(if ($info.Running) { 'Restart' } else { 'Start' })
+            Invoke-Safely { Invoke-AppButton $info.Key $what }
+        })
+        $tile.FindName('Stop').Add_Click({ $info = $this.Tag.Tag; Invoke-Safely { Invoke-AppButton $info.Key 'Close' } })
+        Set-AngleClip $tile
+        [void]$script:Ui.StatusList.Children.Add($tile)
+    }
+    $script:Ui.StatusEmpty.Visibility = $(if ($script:Ui.StatusList.Children.Count) { 'Collapsed' } else { 'Visible' })
+    Update-Status
+}
+
+# Reads the process list once, then lights the dot of each app that is in it.
+function Update-Status {
+    $tiles = @($script:Ui.StatusList.Children)
+    if (-not $tiles.Count) { $script:Ui.AppsTab.Content = 'Apps'; return }
+    $open = @(Get-Process | ForEach-Object { $_.ProcessName })
+    $count = 0
+    foreach ($tile in $tiles) {
+        $info = $tile.Tag
+        $running = $false
+        foreach ($pattern in $info.Names) { if (@($open -like $pattern).Count) { $running = $true; break } }
+        if ($running) { $count++ }
+        if ($info.Running -eq $running -and $null -ne $info.Running) { continue }
+        $info.Running = $running
+        $tile.FindName('Dot').SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $(if ($running) { 'Lime' } else { 'Thumb' }))
+        $tile.FindName('TileName').Opacity = $(if ($running) { 1 } else { 0.65 })
+        $go = $tile.FindName('Go')
+        $go.Content = [string][char]$(if ($running) { 0xE72C } else { 0xE768 })
+        $go.ToolTip = $(if ($running) { 'Restart this app' } else { 'Start this app' })
+        $stop = $tile.FindName('Stop')
+        $stop.ToolTip = 'Close this app'
+        $stop.Visibility = $(if ($running) { 'Visible' } else { 'Hidden' })
+    }
+    $script:Ui.AppsTab.Content = "Apps  $count/$($tiles.Count)"
+}
+
+function Invoke-AppButton([string]$AppKey, [string]$AppWhat) {
+    $doing = @{ Start = 'Starting'; Restart = 'Restarting'; Close = 'Closing' }[$AppWhat]
+    Invoke-Locked { Invoke-SingleApp $AppKey $AppWhat } "$doing $($Apps[$AppKey].Label)..."
 }
 
 $script:Busy = $false
@@ -2031,6 +2779,7 @@ function Invoke-Locked($Action, [string]$Doing) {
     $script:AdminBlocked = @()
     $script:Ui.Cards.IsEnabled = $false
     $script:Ui.Tools.IsEnabled = $false
+    $script:Ui.StatusList.IsEnabled = $false
     $script:Ui.StatusText.Text = $Doing
     $script:Ui.Progress.Visibility = 'Visible'
     $lock = New-Object System.Threading.Mutex($false, 'RaceModeBusy')
@@ -2046,8 +2795,9 @@ function Invoke-Locked($Action, [string]$Doing) {
         $script:Busy = $false
         $script:Ui.Cards.IsEnabled = $true
         $script:Ui.Tools.IsEnabled = $true
+        $script:Ui.StatusList.IsEnabled = $true
         $script:Ui.Progress.Visibility = 'Hidden'
-        if ($script:Problems) { $script:Ui.StatusText.Text = 'Something needs a look. See below.' }
+        if ($script:Problems) { $script:Ui.StatusText.Text = 'Something needs a look. See below.'; Set-HomeView 'Log' }
         else { $script:Ui.StatusText.Text = 'Done' }
         Update-Cards
         if ($script:AdminBlocked.Count) { Invoke-Safely { Open-AdminPage } }
@@ -2156,8 +2906,10 @@ function Add-AppRow([string]$Key, $App) {
     $row.FindName('Monitor').IsChecked = [bool]$App.OnMonitor
     $row.FindName('Switch').IsChecked = [bool]$App.CloseSwitch
     $row.FindName('All').IsChecked = [bool]$App.CloseAll
+    $row.FindName('Min').IsChecked = [bool]$App.Minimized
     $remove = $row.FindName('Remove')
     $remove.Style = $script:Window.FindResource('Chrome')
+    Set-AngleClip $row
     $remove.Tag = $row
     $remove.Add_Click({ $script:Ui.AppList.Children.Remove($this.Tag); Invoke-Safely { Update-SetupHints } })
     foreach ($column in 'Vr', 'Monitor') { $row.FindName($column).Add_Click({ Invoke-Safely { Update-SetupHints } }) }
@@ -2223,6 +2975,7 @@ function Open-ProfilePage {
                 $row.FindName("$($pair.Ui)Text").Text = $value
             }
         }
+        Set-AngleClip $row
         [void]$script:Ui.ProfileList.Children.Add($row)
     }
     $script:Ui.SetupPage.Visibility = 'Collapsed'
@@ -2272,6 +3025,12 @@ function Open-Setup {
     foreach ($key in $script:AppOrder) { Add-AppRow $key $Apps[$key] }
     Update-SetupHints
 
+    Reset-Look
+    $script:Ui.LightBox.IsChecked = $script:Look.Light
+    $script:Ui.MatchBox.IsChecked = $script:Look.Match
+    $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
+    $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
+
     if ($script:Configured) {
         $script:Ui.SetupIntro.Text = 'Change anything below, then press Save.'
     } else {
@@ -2282,6 +3041,7 @@ function Open-Setup {
 }
 
 function Close-Setup {
+    Reset-Look          # Cancel drops a color choice that was only previewed
     $script:Ui.SetupPage.Visibility = 'Collapsed'
     $script:Ui.HomePage.Visibility = 'Visible'
     Update-Cards
@@ -2322,6 +3082,8 @@ function Open-FindPage {
         $row.FindName('HintPlace').Text = $text
         $browse = $row.FindName('Browse')
         $browse.Style = $script:Window.FindResource('Pill')
+        Enable-Angle $browse 8
+        Set-AngleClip $row
         $browse.Tag = $key
         $browse.Add_Click({ $chosen = $this.Tag; Invoke-Safely { Select-NewApp $chosen } })
         [void]$script:Ui.FindList.Children.Add($row)
@@ -2427,6 +3189,7 @@ function Save-Setup {
             key = "$($info.Key)"; label = "$label"; path = "$($info.Path)"; custom = [bool]$info.Custom
             vr = $vr; monitor = $monitor
             closeOnSwitch = [bool]$row.FindName('Switch').IsChecked; closeAll = [bool]$row.FindName('All').IsChecked
+            startMinimized = [bool]$row.FindName('Min').IsChecked
         }
     }
     $modes = [ordered]@{}
@@ -2450,20 +3213,62 @@ function Save-Setup {
         $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or
             (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles))
     }
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows) })
+    $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked })
     Clear-LeftAdmin
     if ($changed) { Set-LastMode '' }
     Import-Settings
     Close-Setup
     $script:Ui.StatusText.Text = 'Setup saved. Pick a mode.'
     Write-Log 'Setup saved.'
+    if (-not $script:CheckUpdates) {
+        $script:Update = $null
+        $script:Ui.UpdateButton.Visibility = 'Collapsed'
+    } elseif (-not $NoShow) { Start-UpdateCheck }
 }
 
 # ---------------- wiring ----------------
 
-$script:Ui.VrImage.Source = Get-Picture 'VR Gaming.png'
-$script:Ui.MonitorImage.Source = Get-Picture 'Monitor Gaming.png'
-$script:Ui.CloseImage.Source = Get-Picture 'Close All Apps.png'
+$script:Ui.CloseImage.Source = Get-Picture 'Card Close All.png'
+Read-Look
+Reset-Look          # also loads the VR and Monitor pictures
+
+foreach ($name in 'VrCard', 'MonitorCard') { Enable-Angle $script:Ui[$name] 30 108 }
+Enable-Angle $script:Ui.CloseCard 30 108
+foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'SaveButton', 'CancelButton', 'AddButton', 'FindButton',
+        'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton',
+        'AdminShowButton', 'BackButton', 'OtherButton') { Enable-Angle $script:Ui[$name] 10 }
+foreach ($name in 'UpdateButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
+foreach ($name in 'LogPanel', 'VrPanel', 'MonitorPanel', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
+
+foreach ($name in 'LightBox', 'MatchBox') {
+    $script:Ui[$name].Add_Click({ Invoke-Safely {
+        $script:ShownLook = @{ Light = [bool]$script:Ui.LightBox.IsChecked; Match = [bool]$script:Ui.MatchBox.IsChecked }
+        $script:Ui.LightBox.IsEnabled = -not $script:ShownLook.Match
+        Update-Theme
+    } })
+}
+
+# With Match Windows on, follow a change made while Race Mode is open.
+$script:ThemeTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:ThemeTimer.Interval = [TimeSpan]::FromSeconds(2)
+$script:ThemeTimer.Add_Tick({
+    try { if ($script:ShownLook.Match) { Update-Theme } } catch { }
+    try { Update-WindowFit } catch { }
+})
+# Keeps the running dots current while the main screen is showing.
+$script:StatusTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:StatusTimer.Interval = [TimeSpan]::FromSeconds(2)
+$script:StatusTimer.Add_Tick({ try {
+    if ($script:Window.WindowState -ne 'Minimized' -and $script:Ui.HomePage.Visibility -eq 'Visible') { Update-Status }
+} catch { } })
+$script:MinTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:MinTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+$script:MinTimer.Add_Tick({ try { Update-MinimizeWatch } catch { } })
+$script:UpdateTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:UpdateTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$script:UpdateTimer.Add_Tick({ try { Complete-UpdateCheck } catch { $script:UpdateTimer.Stop() } })
+$script:Window.Add_Closed({ foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:UpdateTimer) { $timer.Stop() } })
 $windowIcon = Get-Picture 'Race Mode.png'
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
 
@@ -2473,8 +3278,8 @@ $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
 $script:Ui.VrCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'VR' } 'Switching to VR...' } else { Open-Setup } } })
 $script:Ui.MonitorCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'Monitor' } 'Switching to Monitor...' } else { Open-Setup } } })
 $script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-CloseAll } 'Closing apps...' } else { Open-Setup } } })
-$script:Ui.CheckButton.Add_Click({ Invoke-Safely { Invoke-Locked { Invoke-Check } 'Checking...' } })
-$script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
+$script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
+$script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
 $script:Ui.SetupButton.Add_Click({ Invoke-Safely { Open-Setup } })
 $script:Ui.CancelButton.Add_Click({ Invoke-Safely { Close-Setup } })
 $script:Ui.SaveButton.Add_Click({ Invoke-Safely { Save-Setup } })
@@ -2495,6 +3300,9 @@ $script:Ui.MonitorSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints }
 $script:Ui.BackButton.Add_Click({ Invoke-Safely { Close-FindPage } })
 $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.SearchBox.Add_TextChanged({ Invoke-Safely { Search-FindPage } })
+$script:Ui.AppsTab.Add_Click({ Invoke-Safely { Set-HomeView 'Apps'; Update-Status } })
+$script:Ui.LogTab.Add_Click({ Invoke-Safely { Set-HomeView 'Log' } })
+$script:Ui.UpdateButton.Add_Click({ Invoke-Safely { if ($script:Update) { Start-Process -FilePath $script:Update.Link } } })
 
 # Ignore a close request while a mode is still being set up.
 $script:Window.Add_Closing({ param($source, $evt) if ($script:Busy) { $evt.Cancel = $true } })
@@ -2505,11 +3313,17 @@ $script:Window.Add_ContentRendered({
     if ($script:Started) { return }
     $script:Started = $true
     [void]$script:Window.Activate()
+    try { Set-WindowFit -Center } catch { }      # the screen it opened on may differ from the main one
     Invoke-Safely {
         $script:Ui.StatusText.Text = 'Looking for your apps on every drive...'
         $script:Ui.HomePage.IsEnabled = $false   # no clicks until the apps are known
         Update-Ui
         try { Initialize-SettingsFolder; Import-Settings } finally { $script:Ui.HomePage.IsEnabled = $true }
+        Reset-Look
+        $script:ThemeTimer.Start()
+        $script:StatusTimer.Start()
+        if ($script:Ui.LogBox.Text) { Set-HomeView 'Log' }     # something needed saying while loading
+        Start-UpdateCheck
         $script:Ui.StatusText.Text = 'Pick a mode'
 
         Update-Cards
@@ -2520,8 +3334,15 @@ $script:Window.Add_ContentRendered({
             Invoke-Locked { Invoke-CloseAll } 'Closing apps...'
         } else { return }
         # Started from a desktop shortcut: close the window if everything worked.
-        if (-not $script:Problems) { Wait-Seconds 3; $script:Window.Close() }
+        if (-not $script:Problems) {
+            Wait-Seconds 3
+            if (Test-NewNotice) { $script:Ui.StatusText.Text = 'New version available. See the top of the window.' }
+            else { $script:Window.Close() }
+        }
     }
 })
 
-if (-not $NoShow) { [void]$script:Window.ShowDialog() }
+if (-not $NoShow) {
+    [void]$script:Window.ShowDialog()
+    Complete-MinimizeWatch
+}

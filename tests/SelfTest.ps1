@@ -111,6 +111,9 @@ if ($stLoaded) {
             $missing = @($script:Ui.Keys | Where-Object { $null -eq $script:Ui[$_] })
             Assert-That ($missing.Count -eq 0) "Missing controls: $($missing -join ', ')"
             foreach ($image in 'VrImage', 'MonitorImage', 'CloseImage') { Assert-That $script:Ui[$image].Source "$image has no picture" }
+            foreach ($icon in 'Race Mode', 'VR Gaming', 'Monitor Gaming', 'Close All Apps') {
+                Assert-That (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $stApp) "Icons\$icon 3.1.ico")) "The $icon desktop icon is missing"
+            }
         }
 
         Invoke-Case 'Screen settings can be read' {
@@ -195,7 +198,8 @@ if ($stLoaded) {
             $base = Join-Path $stTemp 'anywhere'
             $made = @{}
             foreach ($file in 'Moza\MOZA Pit House.exe', 'Other\pithouse-host.exe', 'Other\launcher.exe', 'Tuner\sc-tuner.exe',
-                              'Philips\SmartControl.exe', 'Heusinkveld\SmartControl.exe') {
+                              'Philips\SmartControl.exe', 'Heusinkveld\SmartControl.exe',
+                              'Other\PlatformManager.exe', 'Next Level Racing\PlatformManager.exe', 'Lab\RaceDirector.exe') {
                 $full = Join-Path $base $file
                 [void](New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force)
                 Set-Content -LiteralPath $full -Value 'x'
@@ -215,6 +219,10 @@ if ($stLoaded) {
                 Assert-That ((Find-Registered 'Simucube') -like '*\Tuner\sc-tuner.exe') 'Not found in the installed list'
                 Assert-That (-not (Test-Candidate 'Heusinkveld' $made['Philips\SmartControl.exe'])) 'Another maker''s app was accepted'
                 Assert-That (Test-Candidate 'Heusinkveld' $made['Heusinkveld\SmartControl.exe']) 'The right app was refused'
+                Assert-That (-not (Test-Candidate 'NextLevel' $made['Other\PlatformManager.exe'])) 'Another maker''s Platform Manager was accepted'
+                Assert-That (Test-Candidate 'NextLevel' $made['Next Level Racing\PlatformManager.exe']) 'Platform Manager was refused'
+                $script:ShortcutList = @(New-Link 'RaceDirector' $made['Lab\RaceDirector.exe'])
+                Assert-That ((Find-Shortcut 'SimLab') -eq $made['Lab\RaceDirector.exe']) 'RaceDirector was not found'
                 $script:PortableRoots = @($base)
                 Assert-That ((Find-Portable 'Heusinkveld') -like '*\Heusinkveld\SmartControl.exe') 'An unzipped app was not found'
                 Assert-That ($null -eq (Find-Portable 'Moza')) 'An installed app was searched for as unzipped'
@@ -266,6 +274,10 @@ if ($stLoaded) {
             $script:Window.Show()
             Update-Ui
             Assert-That $script:Window.IsVisible 'The window is not visible'
+            foreach ($name in 'VrCard', 'MonitorCard', 'CloseCard', 'SetupButton', 'CheckButton') {
+                $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
+                Assert-That $part.Tag.Face.Data "$name has no outline"
+            }
         }
 
         Invoke-Case 'First run suggests apps, opens Setup and saves nothing' {
@@ -622,6 +634,134 @@ if ($stLoaded) {
             }
         }
 
+        Invoke-Case 'Start minimized and the update choice are saved and reloaded' {
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Assert-That $script:CheckUpdates 'Earlier settings should check for new versions'
+            Open-Setup
+            Add-AppRow 'my_dummy' (New-CustomEntry 'Dummy' $stDummy)
+            $row = $script:Ui.AppList.Children[0]
+            Assert-That (-not $row.FindName('Min').IsChecked) 'Start minimized should start off'
+            $row.FindName('Min').IsChecked = $true
+            $script:Ui.UpdateBox.IsChecked = $false
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $Apps['my_dummy'].Minimized 'Start minimized was lost'
+            Assert-That (-not $script:CheckUpdates) 'The update choice was lost'
+            Open-Setup
+            Assert-That $script:Ui.AppList.Children[0].FindName('Min').IsChecked 'The box was not shown ticked'
+            Assert-That (-not $script:Ui.UpdateBox.IsChecked) 'The update box was not shown empty'
+            $script:Ui.UpdateBox.IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $script:CheckUpdates 'Updates could not be switched on again'
+        }
+
+        Invoke-Case 'Only a newer release counts, and downloads only come from this project' {
+            $from = "https://github.com/$AppRepo/releases"
+            function New-Release($Tag, $Url) {
+                ConvertTo-Json -Depth 4 -InputObject @{ tag_name = $Tag; draft = $false; prerelease = $false; assets = @(
+                    @{ name = 'RaceMode-9-GitHub.zip'; browser_download_url = "$from/download/$Tag/RaceMode-9-GitHub.zip" },
+                    @{ name = 'RaceMode-9.zip'; browser_download_url = $Url }) }
+            }
+            $url = "$from/download/v3.1/RaceMode-9.zip"
+            $got = Get-UpdateInfo (New-Release 'v3.1' $url) '3.0'
+            Assert-That ($got.Version -eq '3.1') "Version: $($got.Version)"
+            Assert-That ($got.Link -ceq $url) "Link: $($got.Link)"
+            foreach ($tag in 'v3.0', '3.0.0', 'v2.0', 'v0.1', 'latest') {
+                Assert-That ($null -eq (Get-UpdateInfo (New-Release $tag $url) '3.0')) "$tag counted as newer"
+            }
+            foreach ($tag in 'v3.0.1', 'V4', 'v10.0') {
+                Assert-That (Get-UpdateInfo (New-Release $tag $url) '3.0') "$tag was not seen as newer"
+            }
+            $got = Get-UpdateInfo (New-Release 'v3.1' 'https://example.com/RaceMode-9.zip') '3.0'
+            Assert-That ($got.Link -ceq "$from/latest") "A foreign link was used: $($got.Link)"
+            foreach ($answer in 'not json', '{ "message": "Not Found" }', '', '{ "tag_name": "v9.0", "prerelease": true }') {
+                Assert-That ($null -eq (Get-UpdateInfo $answer '3.0')) "Accepted: $answer"
+            }
+            Assert-That (ConvertTo-Version $AppVersion) 'The app version cannot be compared'
+        }
+
+        Invoke-Case 'The new version button shows, and shortcuts stay open for it only once' {
+            Assert-That ($script:Ui.UpdateButton.Visibility -eq 'Collapsed') 'The button shows with no new version'
+            Assert-That (-not (Test-NewNotice)) 'A notice with no new version'
+            try {
+                Show-Update @{ Version = '3.1'; Link = "https://github.com/$AppRepo/releases/latest" }
+                Assert-That ($script:Ui.UpdateButton.Visibility -eq 'Visible') 'The button is hidden'
+                Assert-That ($script:Ui.UpdateButton.Content -like '*3.1*Download*') "Button: $($script:Ui.UpdateButton.Content)"
+                Assert-That (Test-NewNotice) 'The first shortcut run should stay open'
+                Assert-That (-not (Test-NewNotice)) 'Later shortcut runs should close as usual'
+                $script:stOpened = ''
+                function Start-Process($FilePath) { $script:stOpened = $FilePath }
+                Invoke-Click $script:Ui.UpdateButton
+                Assert-That ($script:stOpened -ceq "https://github.com/$AppRepo/releases/latest") "Opened: $($script:stOpened)"
+                $script:Ui.HomePage.Visibility = 'Visible'
+                Save-Picture (Join-Path $stResults 'new-version.png')
+            } finally {
+                $script:Update = $null
+                $script:Ui.UpdateButton.Visibility = 'Collapsed'
+            }
+        }
+
+        Invoke-Case 'While a game runs, one app can be started but not closed' {
+            $Apps.Clear()
+            $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
+            $script:AppOrder = @('my_dummy')
+            Reset-Screens
+            $script:Configured = $true
+            $script:stDone = @()
+            function Get-RunningGame { New-Object PSObject -Property @{ ProcessName = 'acs' } }
+            function Stop-AppList($List) { $script:stDone += 'close' }
+            function Open-RigApps($Keys, $Targets, $ModeName) { $script:stDone += 'open' }
+            try {
+                Invoke-SingleApp 'my_dummy' 'Close'
+                Invoke-SingleApp 'my_dummy' 'Restart'
+                Assert-That ($script:stDone.Count -eq 0) "It did: $($script:stDone -join ', ')"
+                Invoke-SingleApp 'my_dummy' 'Start'
+                Assert-That (($script:stDone -join ',') -eq 'open') "It did: $($script:stDone -join ', ')"
+            } finally { $script:Problems = 0 }
+        }
+
+        Invoke-Case 'Start minimized minimizes a real window' {
+            $window = Join-Path $stTemp 'dummy\RaceModeDummyWin.exe'
+            $code = 'public static class RaceModeDummyWin { [System.STAThread] public static void Main(string[] args) { try { System.IO.File.WriteAllLines(System.Reflection.Assembly.GetExecutingAssembly().Location + ".args", args); } catch { } var form = new System.Windows.Forms.Form(); form.Text = "Race Mode test window"; System.Windows.Forms.Application.Run(form); } }'
+            Add-Type -TypeDefinition $code -OutputAssembly $window -OutputType WindowsApplication -ReferencedAssemblies 'System', 'System.Windows.Forms'
+            function Test-Minimized {
+                for ($i = 0; $i -lt 100; $i++) {
+                    Update-MinimizeWatch
+                    $ids = [int[]]@(Get-Process -Name 'RaceModeDummyWin' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                    $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
+                    if ($found.Count -and [RaceWindows]::IsMinimized($found[0])) { return $true }
+                    Start-Sleep -Milliseconds 100
+                    Update-Ui
+                }
+                return $false
+            }
+            function Stop-TestWindow {
+                Get-Process -Name 'RaceModeDummyWin' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                $script:MinWatch.Clear()
+                Start-Sleep -Milliseconds 500
+            }
+            $Apps.Clear()
+            $Apps['my_window'] = New-CustomEntry 'Window' $window
+            $Apps['my_window'].Minimized = $true
+            $Apps['my_window'].MinArg = '-silent'
+            try {
+                # An app that ignores the request: opened normally, then caught by the watcher.
+                Start-Process -FilePath $window
+                Add-MinimizeWatch 'my_window' $window
+                Assert-That (Test-Minimized) 'The window was not minimized'
+                Stop-TestWindow
+                Remove-Item -LiteralPath "$window.args" -Force -ErrorAction SilentlyContinue
+
+                Start-RigApp 'my_window' $window @{ Start = @(); Live = @(); Names = @(); Notes = @() }
+                Assert-That ($script:MinWatch.ContainsKey('my_window')) 'The app is not being watched'
+                Assert-That (Test-Minimized) 'It did not start minimized'
+                $got = @(Get-Content -LiteralPath "$window.args") -join '|'
+                Assert-That ($got -ceq '-silent') "The program received: $got"
+            } finally { Stop-TestWindow }
+        }
+
         if (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue) {
             Write-Report 'WARN  A game is running, so the open and close test was skipped' 'Yellow'
         } else {
@@ -642,6 +782,8 @@ if ($stLoaded) {
                 Assert-That ($script:Problems -eq 0) 'VR Gaming reported a problem'
                 Assert-That ((Get-LastMode) -eq 'VR') 'VR was not remembered'
                 Assert-That ($script:Ui.VrBadge.Visibility -eq 'Visible') 'VR badge is missing'
+                Assert-That ($script:Ui.VrCard.Tag -eq 'On') 'The VR card is not lit'
+                Assert-That ($script:Ui.Cards.ColumnDefinitions[0].Width.Value -eq 1.5) 'The VR card is not wider'
 
                 Invoke-Click $script:Ui.VrCard
                 Assert-That ((Get-DummyId) -eq $first) 'Pressing the same mode restarted it'
@@ -658,9 +800,54 @@ if ($stLoaded) {
 
                 Invoke-Click $script:Ui.CloseCard
                 Assert-That (-not (Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue)) 'Close All Apps did not close it'
+                foreach ($column in 0, 1, 2) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' }
+                Assert-That ($script:Ui.VrCard.Tag -ne 'On' -and $script:Ui.MonitorCard.Tag -ne 'On') 'A card is still lit'
 
                 Invoke-Click $script:Ui.CheckButton
                 Assert-That ($script:Ui.LogBox.Text -cnotmatch 'ERROR:') 'The app log shows an error'
+            }
+
+            Invoke-Case 'Running status shows, starts, restarts and closes one app' {
+                $Apps.Clear()
+                $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
+                $script:AppOrder = @('my_dummy')
+                Reset-Screens
+                $script:Configured = $true
+                Set-LastMode ''
+                $script:Closing = @('my_dummy')
+                $others = @(Get-RigProcesses | Where-Object { $_.ProcessName -ne 'RaceModeDummy' })
+                Assert-That ($others.Count -eq 0) 'Stopped for safety: other programs matched the dummy'
+                Set-HomeView 'Apps'
+                Update-Cards
+                Assert-That ($script:Ui.StatusList.Children.Count -eq 1) "Tiles: $($script:Ui.StatusList.Children.Count)"
+                $tile = $script:Ui.StatusList.Children[0]
+                Assert-That (-not $tile.Tag.Running) 'It shows as running before it was started'
+                Assert-That ($tile.FindName('Stop').Visibility -eq 'Hidden') 'Close is offered for a closed app'
+
+                Invoke-Click $tile.FindName('Go')
+                $first = Get-DummyId
+                Assert-That $first 'Start did not open it'
+                Update-Status
+                $tile = $script:Ui.StatusList.Children[0]
+                Assert-That $tile.Tag.Running 'The dot did not light'
+                Assert-That ($script:Ui.AppsTab.Content -eq 'Apps  1/1') "Tab: $($script:Ui.AppsTab.Content)"
+                Save-Picture (Join-Path $stResults 'status.png')
+
+                Invoke-Click $tile.FindName('Go')
+                $second = Get-DummyId
+                Assert-That ($second -and $second -ne $first) 'Restart did not restart it'
+
+                Update-Status
+                Invoke-Click $script:Ui.StatusList.Children[0].FindName('Stop')
+                Assert-That (-not (Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue)) 'Close did not close it'
+                Assert-That ($script:Problems -eq 0) 'A problem was reported'
+                Update-Status
+                Assert-That (-not $script:Ui.StatusList.Children[0].Tag.Running) 'The dot stayed lit'
+
+                Invoke-Click $script:Ui.LogTab
+                Assert-That ($script:Ui.LogBox.Visibility -eq 'Visible' -and $script:Ui.StatusScroll.Visibility -eq 'Collapsed') 'Activity did not show'
+                Invoke-Click $script:Ui.AppsTab
+                Assert-That ($script:Ui.StatusScroll.Visibility -eq 'Visible') 'Apps did not show'
             }
         }
 
@@ -668,6 +855,113 @@ if ($stLoaded) {
         Write-Report 'App log:'
         foreach ($line in ($script:Ui.LogBox.Text -split '\r?\n')) { if ($line) { Write-Report "      $line" 'DarkGray' } }
         Write-Report ''
+
+        Invoke-Case 'Dark by default; light and Match Windows preview, cancel and save' {
+            $Apps.Clear()
+            $script:AppOrder = @()
+            Reset-Screens
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            $script:Look = @{ Light = $false; Match = $false }
+            Open-Setup
+            Assert-That ($script:Theme -eq 'Dark') 'Dark is not the default'
+            Assert-That (-not $script:Ui.LightBox.IsChecked -and -not $script:Ui.MatchBox.IsChecked) 'A box starts ticked'
+            $script:Ui.LightBox.IsChecked = $true
+            Invoke-Click $script:Ui.LightBox
+            Assert-That ($script:Theme -eq 'Light') 'Light mode was not shown'
+            Invoke-Click $script:Ui.CancelButton
+            Assert-That ($script:Theme -eq 'Dark') 'Cancel kept the light colors'
+
+            Open-Setup
+            $script:Ui.LightBox.IsChecked = $true
+            Invoke-Click $script:Ui.LightBox
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That ($script:Theme -eq 'Light' -and $script:Look.Light) 'Light mode was not saved'
+
+            Open-Setup
+            $script:Ui.MatchBox.IsChecked = $true
+            Invoke-Click $script:Ui.MatchBox
+            $want = $(if (Get-WindowsLight) { 'Light' } else { 'Dark' })
+            Assert-That ($script:Theme -eq $want) 'Match Windows did not follow Windows'
+            Assert-That (-not $script:Ui.LightBox.IsEnabled) 'The Light mode box should be grayed out'
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $script:Look.Match 'Match Windows was not saved'
+
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Reset-Look
+            Assert-That ($script:Theme -eq 'Dark') 'Settings from 2.0 should open in dark mode'
+        }
+
+        Invoke-Case 'The window fits every common resolution and scaling' {
+            $screens = @('1024x768@100', '1280x720@100', '1280x720@150', '1280x1024@125', '1366x768@100', '1366x768@125',
+                '1600x900@125', '1920x1080@100', '1920x1080@125', '1920x1080@150', '1920x1080@175', '1920x1080@200',
+                '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
+                '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
+                '5120x1440@100', '7680x2160@200', '1080x1920@150')
+            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'VrCard', 'MonitorCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
+            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'CancelButton', 'SaveButton'
+            function Assert-Inside($Names, $Where) {
+                foreach ($name in $Names) {
+                    $part = $script:Ui[$name]
+                    Assert-That ($part.ActualWidth -ge 20 -and $part.ActualHeight -ge 16) "$Where : $name is squashed ($($part.ActualWidth) x $($part.ActualHeight))"
+                    $box = $part.TransformToAncestor($script:Window).TransformBounds((New-Object System.Windows.Rect(0, 0, $part.ActualWidth, $part.ActualHeight)))
+                    Assert-That ($box.Left -ge -1 -and $box.Top -ge -1 -and $box.Right -le ($script:Window.ActualWidth + 2) -and $box.Bottom -le ($script:Window.ActualHeight + 2)) "$Where : $name is cut off ($box)"
+                }
+            }
+            Assert-That ((Get-FitScale 1920 1032) -eq 1) 'A large screen should not shrink the window'
+            Assert-That ((Get-FitScale 7680 2112) -eq 1) 'A large screen should not enlarge the window'
+            Assert-That ([math]::Abs((Get-FitScale 960 516) - (516 * 0.9 / 700)) -lt 0.0001) 'A small screen was not fitted'
+            $Apps.Clear()
+            $script:AppOrder = @('Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'Paints', 'Discord', 'Chrome', 'Spotify')
+            foreach ($key in $script:AppOrder) {
+                $file = $stDummy
+                if ($key -eq 'SteamVR') { $file = '' }
+                $Apps[$key] = New-AppEntry $key $file
+            }
+            Reset-Screens
+            $script:Configured = $true
+            try {
+                $script:FitStamp = $null     # no refitting while other sizes are tried
+                Show-Update @{ Version = '3.1'; Link = "https://github.com/$AppRepo/releases/latest" }
+                foreach ($screen in $screens) {
+                    $width, $height, $percent = $screen -split '[x@]'
+                    $areaWidth = [double]$width * 100 / [double]$percent
+                    $areaHeight = [double]$height * 100 / [double]$percent - 48     # the taskbar
+                    $scale = Set-WindowSize $areaWidth $areaHeight
+                    Assert-That ($script:Window.Width -le ($areaWidth * 0.9 + 0.01) -and $script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : the window fills too much of the screen"
+                    $script:Ui.SetupPage.Visibility = 'Collapsed'
+                    $script:Ui.HomePage.Visibility = 'Visible'
+                    Set-HomeView 'Apps'
+                    Update-Cards
+                    $script:Window.UpdateLayout()
+                    Update-Ui
+                    Assert-Inside $homeParts "$screen main screen"
+                    Assert-That ($script:Ui.StatusScroll.ActualHeight -ge 110) "$screen : little room for the app dots ($($script:Ui.StatusScroll.ActualHeight))"
+                    $picture = $screen -in '1280x720@150', '1920x1080@100', '1920x1080@200'
+                    if ($picture) { Save-Picture (Join-Path $stResults "fit-$screen-main.png") }
+                    Open-Setup
+                    $script:Window.UpdateLayout()
+                    Update-Ui
+                    Assert-Inside $setupParts "$screen Setup"
+                    Assert-That ($script:Ui.AppScroll.ActualHeight -ge 100) "$screen : little room for the app list ($($script:Ui.AppScroll.ActualHeight))"
+                    if ($picture) { Save-Picture (Join-Path $stResults "fit-$screen-setup.png") }
+                    Close-Setup
+                    Write-Report "      $screen   drawn at $([math]::Round($scale * 100))%" 'DarkGray'
+                }
+                # After a change of screen the window sizes itself again without being asked.
+                Set-WindowFit -Center
+                $right = $script:Window.Width
+                [void](Set-WindowSize 640 400)
+                $script:FitStamp = @{ Main = 'another screen'; Here = 'another screen' }
+                Update-WindowFit
+                Assert-That ($script:Window.Width -eq $right) "The window was not refitted: $($script:Window.Width), expected $right"
+            } finally {
+                $script:Update = $null
+                $script:Ui.UpdateButton.Visibility = 'Collapsed'
+                Set-WindowFit -Center
+            }
+        }
 
         Invoke-Case 'Pictures of the main screens' {
             $Apps.Clear()
@@ -690,9 +984,20 @@ if ($stLoaded) {
             Open-Setup
             Save-Picture (Join-Path $stResults 'setup.png')
             Close-Setup
+            Set-LastMode ''
+            Update-Cards
+            Save-Picture (Join-Path $stResults 'main-no-mode.png')
+            $script:Look = @{ Light = $true; Match = $false }
+            Reset-Look
+            Set-LastMode 'Monitor'
+            Update-Cards
+            Save-Picture (Join-Path $stResults 'main-light.png')
+            Open-Setup
+            Save-Picture (Join-Path $stResults 'setup-light.png')
+            Close-Setup
         }
     } finally {
-        Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Get-Process -Name 'RaceModeDummy', 'RaceModeDummyWin' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         $script:Busy = $false
         try { $script:Window.Close() } catch { }
         Start-Sleep -Milliseconds 500

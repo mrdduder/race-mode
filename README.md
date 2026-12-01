@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-3.0.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -22,7 +22,13 @@ Your settings stay.
 
 - **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
 - **Close All Apps** for the end of a session
+- The mode you last used shows as a wider, lit up card
+- **Running status** for each app, with start, restart and close buttons
+- **Start minimized** per app, where the app allows it
+- **New version notice** with a one-click download (can be switched off)
+- **Dark** and **light** mode, with an option to match Windows automatically
 - Closes SimHub even when it runs as administrator; for other administrator apps it explains what to do, with a one-click fix where Windows allows it
+- The window sizes itself for low resolutions and high Windows scaling, without filling the screen
 - Finds your apps on **any drive**
 - **Can't find one?** shows where each app usually installs and browses straight there
 - Add any other app
@@ -31,7 +37,7 @@ Your settings stay.
   and CrewChief and SimHub start ready for it
 - **App profiles** per mode for CrewChief, VoiceAttack, OBS, Fan Control and MSI Afterburner
 - Pressing the mode you are in only opens what is missing
-- Does nothing while a supported game is running
+- Closes nothing and does not switch modes while a supported game is running
 - Desktop shortcuts for one-click switching
 - Settings are saved in a **Settings** folder inside the Race Mode folder
 
@@ -40,8 +46,8 @@ Your settings stay.
 | Group | Apps |
 | --- | --- |
 | Core | Steam, SteamVR, SimHub, CrewChief |
-| Wheel gear | MOZA, Fanatec, Simagic, Simucube, Asetek, Conspit, PXN, Cammus, VRS, Heusinkveld, Cube Controls, Ascher Racing, VNM, Logitech G HUB |
-| Motion | SimXperience SimCommander, Sim Racing Studio |
+| Wheel gear | MOZA, Fanatec, Simagic, Simucube, Asetek, Conspit, PXN, Cammus, VRS, Heusinkveld, Cube Controls, Ascher Racing, VNM, Sim-Lab and GRID (RaceDirector), SIMSONN, Logitech G HUB |
+| Motion and haptics | SimXperience SimCommander, Sim Racing Studio, Next Level Racing, D-BOX, Qubic, ButtKicker |
 | Race tools | RaceLab, iOverlay, Kapps, Joel Real Timing, TinyPedal, GOFast, Garage 61, Trading Paints, VoiceAttack |
 | Sound and controls | SteelSeries GG, Razer Synapse, Corsair iCUE, Audeze HQ, Voicemeeter, Wave Link, Stream Deck, NVIDIA Broadcast, TeamSpeak |
 | Monitoring | MSI Afterburner, RivaTuner, HWiNFO, CapFrameX, Fan Control, AIDA64, HWMonitor, Libre Hardware Monitor, NZXT CAM |

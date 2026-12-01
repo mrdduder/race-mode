@@ -1,4 +1,4 @@
-RACE MODE 2.0
+RACE MODE 3.0
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -30,7 +30,7 @@ Le Mans Ultimate on the monitor. CrewChief and SimHub then start ready for it.
   - The line under the choice says which of your apps it will set.
   - CrewChief has no setting here for AC Rally, BeamNG.drive, F1 24 or F1 25,
     so for those it is left as it is.
-  - SimHub: for Rally, BeamNG, F1 23, F1 25, Project CARS 2, Project Motor
+  - SimHub: for AC Rally, BeamNG, F1 23, F1 25, Project CARS 2, Project Motor
     Racing, Richard Burns Rally, Automobilista 1 and rFactor 1, select the game
     inside SimHub once first. SimHub 9.5.6 or newer is recommended.
 
@@ -54,8 +54,11 @@ and folders such as D:\Games. It knows these:
   Wheel gear  MOZA Pit House, Fanatec App, FanaLab, Simagic SimPro Manager,
               Simucube Tuner and True Drive, Asetek RaceHub, Conspit Link,
               PXN SimRacing, Cammus, VRS ONE, Heusinkveld SmartControl,
-              Cube Controls CubeSet, Ascher Racing, VNM SimCenter
-  Motion      SimXperience SimCommander, Sim Racing Studio
+              Cube Controls CubeSet, Ascher Racing, VNM SimCenter,
+              Sim-Lab RaceDirector (also for GRID), SIMSONN Manager
+  Motion and  SimXperience SimCommander, Sim Racing Studio, Next Level Racing
+  haptics     Platform Manager, D-BOX HaptiSync Center, Qubic Manager,
+              ButtKicker HaptiConnect
   Race tools  RaceLab, iOverlay, Kapps, Joel Real Timing, TinyPedal, GOFast,
               Garage 61, Trading Paints
   Sound and   Logitech G HUB, SteelSeries GG, Razer Synapse, Corsair iCUE,
@@ -75,7 +78,7 @@ Missing one? In Setup:
 Starting switches are chosen to be safe, and you can change every one:
   - Wheel software stays open when you change mode.
   - Sound, mouse and keyboard software is never closed.
-  - Motion, setup tools and everyday apps are not opened for you.
+  - Motion, haptics, setup tools and everyday apps are not opened for you.
   - Monitoring apps are left completely alone.
 
 
@@ -85,6 +88,9 @@ VR Gaming / Monitor Gaming
    Pressing the mode you are already in only opens apps that are not running.
 Close All Apps
    Closes everything ticked "Close All". Your screen is left as it is.
+The cards
+   The mode you last used with Race Mode shows as the wider, lit up card.
+   Close All Apps returns all three to the same size.
 Check apps
    Shows what was found. Changes nothing.
 Setup
@@ -92,19 +98,68 @@ Setup
    An app name in orange means it is no longer where it was: remove it and add it again.
 
 
+RUNNING APPS
+The lower half of the main screen has two tabs.
+  Apps       A dot for each app: lit green when it is running, gray when it is not.
+             Play starts a closed app. The round arrow restarts a running app and
+             the X closes it. The count on the tab shows how many are running.
+  Activity   What Race Mode is doing. It comes up by itself if something needs a look.
+Apps with all four switches off are not shown. Restart and X force close the app,
+like the other buttons. Restarting or closing Steam also closes SteamVR. While a
+game is running you can still start a closed app (one that crashed, for example),
+but nothing is closed.
+
+
+START MINIMIZED
+Tick it in Setup for any app you want out of the way. Race Mode asks the app to
+start minimized, then watches for up to 45 seconds and minimizes its window if it
+opens anyway. Nothing else waits for this.
+  - Not every app allows it. Some have no minimize button or restore themselves.
+    Look for a "start minimized" option inside that app.
+  - For an app running as administrator, use the app's own option.
+  - It applies only when Race Mode starts the app, not to one already open.
+  - After a desktop shortcut or closing the window, Race Mode may stay running
+    out of sight for up to 45 seconds to finish the job.
+
+
+NEW VERSIONS
+When it opens, Race Mode asks GitHub for the newest release. If there is one, a
+"Download" button appears at the top: click it and your browser downloads the new
+zip. Then follow UPDATING below. A desktop shortcut leaves the window open the
+first time a new version is found, so you can see it.
+Nothing about you or your PC is sent beyond what any web request includes, and
+without a connection nothing happens. To switch it off, untick "Check for new
+versions" at the bottom of Setup and press Save.
+
+
+DARK AND LIGHT
+Race Mode starts in dark mode. At the top of Setup:
+  Light mode      Tick for light colors.
+  Match Windows   Tick to switch light and dark automatically with Windows
+                  (Settings > Personalization > Colors).
+Press Save to keep your choice.
+
+
 THE SWITCHES IN SETUP
 Open in VR        Start this app in VR mode.
 Open on Monitor   Start this app in Monitor mode.
 Close on switch   Close this app when you change mode.
 Close All         Close this app with the Close All Apps button.
+Start minimized   Minimize this app when Race Mode starts it.
 
 
 GOOD TO KNOW
 - Apps are FORCE CLOSED. Save your work before switching.
   Chrome, Edge, Firefox and Brave are closed normally, like clicking X.
-- Race Mode does nothing if it sees a common sim running. Still, close your
-  game before switching: not every game can be detected.
+- If Race Mode sees a common sim running, it closes nothing and does not switch
+  modes (the Play button beside an app still works). Still, close your game
+  before switching: not every game can be detected.
 - Screen settings apply to your Windows MAIN display only.
+- The Race Mode window never fills the screen. On a low resolution or high Windows
+  scaling it draws itself smaller, leaving space around it, including right after
+  a mode switch changes the screen.
+- If Windows scaling changes while Race Mode is open, Windows may make its window
+  look a little soft. Close it and open it again to sharpen it.
 - Race Mode does not touch your graphics control panel or your power plan.
 - Race Mode cannot force an app that runs as administrator to close (SimHub is
   asked to close itself instead), and Windows may ask for permission when an app
@@ -142,6 +197,9 @@ UPDATING
 Close Race Mode, extract the new zip, and copy its files into Documents > RaceMode,
 choosing Replace. Your settings and desktop shortcuts keep working. Do not delete
 the old folder first, or your settings go with it.
+Coming from 2.0? Open Race Mode and press "Create desktop shortcuts" to get the
+new icons. Pinned to the taskbar? Unpin the old ones, then pin the new desktop
+shortcuts.
 
 
 UNINSTALL
