@@ -894,7 +894,7 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'The window fits every common resolution and scaling' {
-            $screens = @('1024x768@100', '1280x720@100', '1280x720@150', '1280x1024@125', '1366x768@100', '1366x768@125',
+            $stSizes = @('1024x768@100', '1280x720@100', '1280x720@150', '1280x1024@125', '1366x768@100', '1366x768@125',
                 '1600x900@125', '1920x1080@100', '1920x1080@125', '1920x1080@150', '1920x1080@175', '1920x1080@200',
                 '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
@@ -924,7 +924,7 @@ if ($stLoaded) {
             try {
                 $script:FitStamp = $null     # no refitting while other sizes are tried
                 Show-Update @{ Version = '3.1'; Link = "https://github.com/$AppRepo/releases/latest" }
-                foreach ($screen in $screens) {
+                foreach ($screen in $stSizes) {
                     $width, $height, $percent = $screen -split '[x@]'
                     $areaWidth = [double]$width * 100 / [double]$percent
                     $areaHeight = [double]$height * 100 / [double]$percent - 48     # the taskbar
