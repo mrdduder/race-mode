@@ -303,6 +303,20 @@ if ($stLoaded) {
 
         Invoke-Case 'This style is the one loaded, and all its pictures can be read' {
             Assert-That ($StyleName -ceq $stStyle) "Loaded $StyleName instead of $stStyle"
+            # A style with its own heading font must really be using it, not silently falling back.
+            if (Select-String -LiteralPath (Join-Path $StyleDir 'style.ps1') -SimpleMatch "Resources['HeadFont']" -Quiet) {
+                $title = @([System.Windows.LogicalTreeHelper]::GetChildren($script:Ui.TitleBar))
+                $queue = New-Object System.Collections.Queue
+                $title | ForEach-Object { $queue.Enqueue($_) }
+                $used = $false
+                while ($queue.Count) {
+                    $part = $queue.Dequeue()
+                    if ($part -isnot [System.Windows.DependencyObject]) { continue }
+                    if ($part -is [System.Windows.Controls.TextBlock] -and $part.FontFamily.Source -like './#*' -and $part.FontFamily.BaseUri) { $used = $true }
+                    foreach ($child in [System.Windows.LogicalTreeHelper]::GetChildren($part)) { $queue.Enqueue($child) }
+                }
+                Assert-That $used 'The heading font was not applied'
+            }
             foreach ($file in 'Card VR', 'Card VR Light', 'Card Monitor', 'Card Monitor Light', 'Card Close All', "Race Mode $IconTag") {
                 Assert-That (Get-Picture "$file.png") "The picture $file.png could not be read"
             }
