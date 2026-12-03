@@ -4,9 +4,12 @@
 # closes a harmless dummy program that it builds itself.
 # Results and pictures of the app are saved in the "results" folder next to this file.
 
+param([string]$StyleName = 'Minimalist')     # which style to test
+
 $ErrorActionPreference = 'Stop'
+$stStyle = $StyleName
 $stApp = Join-Path (Split-Path -Parent $PSScriptRoot) 'RaceMode.ps1'
-$stResults = Join-Path $PSScriptRoot 'results'
+$stResults = Join-Path $PSScriptRoot "results\$stStyle"
 $stTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('RaceModeSelfTest_' + [guid]::NewGuid().ToString('N'))
 $stDummy = Join-Path $stTemp 'dummy\RaceModeDummy.exe'
 [void](New-Item -ItemType Directory -Path $stResults -Force)
@@ -39,7 +42,7 @@ function Invoke-Case([string]$Title, $Body) {
 
 function Assert-That($Condition, [string]$Why) { if (-not $Condition) { throw $Why } }
 
-Write-Report "Race Mode self-test   $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+Write-Report "Race Mode self-test, $stStyle style   $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 Write-Report "Windows $([Environment]::OSVersion.Version)   PowerShell $($PSVersionTable.PSVersion)"
 Write-Report ''
 
@@ -47,13 +50,16 @@ $stLoaded = $false
 try {
     $stTokens = $null
     $stErrors = $null
-    [void][System.Management.Automation.Language.Parser]::ParseFile($stApp, [ref]$stTokens, [ref]$stErrors)
-    if ($stErrors) { throw (($stErrors | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ') }
+    $stFiles = @($stApp) + @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $stApp) 'Styles') -Recurse -Filter 'style.ps1' | ForEach-Object { $_.FullName })
+    foreach ($stFile in $stFiles) {
+        [void][System.Management.Automation.Language.Parser]::ParseFile($stFile, [ref]$stTokens, [ref]$stErrors)
+        if ($stErrors) { throw (($stErrors | ForEach-Object { "$stFile line $($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ') }
+    }
     $script:stPass++
     Write-Report 'PASS  No syntax errors' 'Green'
 
     # Dot-sourced here, at the top level, so the app's functions can be called below.
-    . $stApp -NoShow
+    . $stApp -NoShow -StyleName $stStyle
     $stLoaded = $true
     $script:stPass++
     Write-Report 'PASS  App loads (screen code compiles, window layout is valid)' 'Green'
@@ -112,7 +118,7 @@ if ($stLoaded) {
             Assert-That ($missing.Count -eq 0) "Missing controls: $($missing -join ', ')"
             foreach ($image in 'VrImage', 'MonitorImage', 'CloseImage') { Assert-That $script:Ui[$image].Source "$image has no picture" }
             foreach ($icon in 'Race Mode', 'VR Gaming', 'Monitor Gaming', 'Close All Apps') {
-                Assert-That (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $stApp) "Icons\$icon 3.1.ico")) "The $icon desktop icon is missing"
+                Assert-That (Test-Path -LiteralPath (Join-Path $StyleDir "Icons\$icon $IconTag.ico")) "The $icon desktop icon is missing"
             }
         }
 
@@ -276,7 +282,85 @@ if ($stLoaded) {
             Assert-That $script:Window.IsVisible 'The window is not visible'
             foreach ($name in 'VrCard', 'MonitorCard', 'CloseCard', 'SetupButton', 'CheckButton') {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
-                Assert-That $part.Tag.Face.Data "$name has no outline"
+                Assert-That $part "$name has no outline"
+            }
+        }
+
+        Invoke-Case 'The pinning steps show under the log and go when something new is logged' {
+            Set-HomeView 'Log'
+            Write-Log 'Four desktop shortcuts created. Keep the Race Mode folder where it is.'
+            Set-PinHelp $true
+            Assert-That ($script:Ui.PinHelp.Visibility -eq 'Visible') 'The steps did not show'
+            Save-Picture (Join-Path $stResults 'pinhelp.png')
+            Assert-That ($script:Ui.PinHelp.ActualHeight -gt 100) 'The steps have no room'
+            $bottom = $script:Ui.PinHelp.TranslatePoint((New-Object System.Windows.Point(0, $script:Ui.PinHelp.ActualHeight)), $script:Ui.LogCard).Y
+            Assert-That ($bottom -le $script:Ui.LogCard.ActualHeight) 'The steps are cut off'
+            Write-Log 'Something else.'
+            Assert-That ($script:Ui.PinHelp.Visibility -eq 'Collapsed') 'The steps stayed'
+            Set-HomeView 'Apps'
+            Assert-That ($script:Ui.LogCard.Visibility -eq 'Collapsed') 'The log panel stayed over the apps'
+        }
+
+        Invoke-Case 'This style is the one loaded, and all its pictures can be read' {
+            Assert-That ($StyleName -ceq $stStyle) "Loaded $StyleName instead of $stStyle"
+            foreach ($file in 'Card VR', 'Card VR Light', 'Card Monitor', 'Card Monitor Light', 'Card Close All', "Race Mode $IconTag") {
+                Assert-That (Get-Picture "$file.png") "The picture $file.png could not be read"
+            }
+        }
+
+        Invoke-Case 'Styles are listed with a picture each, the current one is marked, and a choice is remembered' {
+            $names = @(Get-StyleNames)
+            Assert-That ($names.Count -ge 10 -and $names[0] -eq 'Minimalist' -and $names[9] -eq 'Neon Night') "Styles: $($names -join ', ')"
+            Assert-That ("$($script:Ui.StylePick.Content)" -ceq $StyleName) 'The Style button shows the wrong style'
+            Open-StylePage
+            $script:Window.UpdateLayout()
+            Update-Ui
+            $items = @($script:Ui.StyleGrid.Children)
+            Assert-That ($items.Count -eq $names.Count) 'The style screen does not show every style'
+            foreach ($item in $items) { Assert-That ($item.FindName('Picture').Source) "$($item.Uid) has no preview picture" }
+            $marked = @($items | Where-Object { $_.Tag -eq 'On' })
+            Assert-That ($marked.Count -eq 1 -and $marked[0].Uid -ceq $StyleName) 'The current style is not marked'
+            $last = $items[$items.Count - 1]
+            $box = $last.TransformToAncestor($script:Window).TransformBounds((New-Object System.Windows.Rect(0, 0, $last.ActualWidth, $last.ActualHeight)))
+            Assert-That ($box.Right -le ($script:Window.ActualWidth + 2) -and $box.Bottom -le ($script:Window.ActualHeight + 2)) "The style screen is cut off ($box)"
+            Save-Picture (Join-Path $stResults 'styles.png')
+            Select-Style $StyleName
+            Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible' -and $script:Ui.StylePage.Visibility -eq 'Collapsed') 'Picking the current style did not go back'
+            foreach ($name in $names) {
+                Save-StyleChoice $name
+                Assert-That ((Read-StyleChoice) -ceq $name) "The choice of $name was not remembered"
+            }
+            Remove-Item -LiteralPath (Join-Path $SettingsDir 'style.txt') -Force
+        }
+
+        if ($stStyle -eq 'Minimalist') {
+            Invoke-Case 'The Minimalist style: rounded buttons and font' {
+                foreach ($name in 'SetupButton', 'CheckButton', 'AppsTab') {
+                    $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
+                    Assert-That ($part.CornerRadius.TopLeft -gt 10) "$name does not have round ends"
+                }
+                $faces = @([System.Windows.Media.Fonts]::GetFontFamilies((Join-Path $StyleDir 'Fonts\')))
+                Assert-That ($faces.Count -gt 0) 'The Roboto font files could not be read'
+                Write-Report "      font families found: $(($faces | ForEach-Object { $_.Source }) -join ', ')"
+            }
+        }
+
+        if ($stStyle -eq '80s Dash') {
+            Invoke-Case 'The 80s Dash style: rev lights follow the refresh rate' {
+                foreach ($case in @(@(0, 0), @(60, 6), @(120, 11), @(240, 22), @(360, 22))) {
+                    Set-Gauge 'Vr' $case[0]
+                    $lit = @($script:Window.FindName('VrBars').Children | Where-Object { $_.Opacity -eq 1 }).Count
+                    Assert-That ($lit -eq $case[1]) "$($case[0]) Hz lit $lit bars, expected $($case[1])"
+                }
+            }
+        }
+
+        if ($stStyle -eq 'Carbon') {
+            Invoke-Case 'The Carbon style: cut corners' {
+                foreach ($name in 'VrCard', 'SetupButton', 'AppsTab') {
+                    $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
+                    Assert-That $part.Tag.Face.Data "$name was not given its shape"
+                }
             }
         }
 
@@ -783,7 +867,9 @@ if ($stLoaded) {
                 Assert-That ((Get-LastMode) -eq 'VR') 'VR was not remembered'
                 Assert-That ($script:Ui.VrBadge.Visibility -eq 'Visible') 'VR badge is missing'
                 Assert-That ($script:Ui.VrCard.Tag -eq 'On') 'The VR card is not lit'
-                Assert-That ($script:Ui.Cards.ColumnDefinitions[0].Width.Value -eq 1.5) 'The VR card is not wider'
+                $wider = 1.5      # a style can say otherwise; 0 means its cards do not change width
+                if (Test-Path variable:LitWidth) { $wider = $LitWidth }
+                if ($wider) { Assert-That ($script:Ui.Cards.ColumnDefinitions[0].Width.Value -eq $wider) 'The VR card is not wider' }
 
                 Invoke-Click $script:Ui.VrCard
                 Assert-That ((Get-DummyId) -eq $first) 'Pressing the same mode restarted it'
@@ -800,7 +886,7 @@ if ($stLoaded) {
 
                 Invoke-Click $script:Ui.CloseCard
                 Assert-That (-not (Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue)) 'Close All Apps did not close it'
-                foreach ($column in 0, 1, 2) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' }
+                if ($wider) { foreach ($column in 0, 1, 2) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' } }
                 Assert-That ($script:Ui.VrCard.Tag -ne 'On' -and $script:Ui.MonitorCard.Tag -ne 'On') 'A card is still lit'
 
                 Invoke-Click $script:Ui.CheckButton
@@ -831,6 +917,7 @@ if ($stLoaded) {
                 $tile = $script:Ui.StatusList.Children[0]
                 Assert-That $tile.Tag.Running 'The dot did not light'
                 Assert-That ($script:Ui.AppsTab.Content -eq 'Apps  1/1') "Tab: $($script:Ui.AppsTab.Content)"
+                if ($stStyle -eq 'Minimalist') { Assert-That ($tile.CornerRadius.TopLeft -eq 24) 'The running tile did not change shape' }
                 Save-Picture (Join-Path $stResults 'status.png')
 
                 Invoke-Click $tile.FindName('Go')
@@ -899,7 +986,7 @@ if ($stLoaded) {
                 '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
-            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'VrCard', 'MonitorCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
+            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'VrCard', 'MonitorCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
             $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {

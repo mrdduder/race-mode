@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-3.0.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.1.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -23,9 +23,12 @@ Your settings stay.
 - **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
 - **Close All Apps** for the end of a session
 - The mode you last used shows as a wider, lit up card
-- **Running status** for each app, with start, restart and close buttons
+- **Running status** tile for each app, with start, restart and close buttons
 - **Start minimized** per app, where the app allows it
 - **New version notice** with a one-click download (can be switched off)
+- Ten **styles**, picked from pictures on the main screen: Minimalist, Lap Data, Dash, Telemetry, Carbon, Timing
+  Tower, 80s Dash, Flag Wave, Tachometer and Neon Night (fonts under the SIL Open Font License, in each
+  style's `Fonts` folder)
 - **Dark** and **light** mode, with an option to match Windows automatically
 - Closes SimHub even when it runs as administrator; for other administrator apps it explains what to do, with a one-click fix where Windows allows it
 - The window sizes itself for low resolutions and high Windows scaling, without filling the screen

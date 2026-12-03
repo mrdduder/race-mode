@@ -1,4 +1,4 @@
-RACE MODE 3.0
+RACE MODE 4.1
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -100,7 +100,7 @@ Setup
 
 RUNNING APPS
 The lower half of the main screen has two tabs.
-  Apps       A dot for each app: lit green when it is running, gray when it is not.
+  Apps       A tile for each app: filled green when it is running, plain when it is not.
              Play starts a closed app. The round arrow restarts a running app and
              the X closes it. The count on the tab shows how many are running.
   Activity   What Race Mode is doing. It comes up by itself if something needs a look.
@@ -193,13 +193,29 @@ If Windows will not let Race Mode save there, it uses "Race Mode Settings" in
 Documents (or, as a last resort, %APPDATA%\RaceMode) and says so on its main screen.
 
 
+STYLES
+Press the "Style" button at the top of the main screen to see a picture of every style,
+then click the one you want. Race Mode reopens in it. Every button does the same thing in
+all ten: Minimalist (the 4.0 look), Lap Data, Dash, Telemetry, Carbon (the 3.0 look),
+Timing Tower, 80s Dash, Flag Wave, Tachometer and Neon Night.
+Each style has its own desktop icons. Desktop shortcuts and pinned icons do not change by
+themselves: press "Create desktop shortcuts" to give them the new style, then unpin the old
+taskbar icons and pin the new ones.
+
+
 UPDATING
 Close Race Mode, extract the new zip, and copy its files into Documents > RaceMode,
-choosing Replace. Your settings and desktop shortcuts keep working. Do not delete
-the old folder first, or your settings go with it.
-Coming from 2.0? Open Race Mode and press "Create desktop shortcuts" to get the
-new icons. Pinned to the taskbar? Unpin the old ones, then pin the new desktop
-shortcuts.
+choosing Replace. Your settings stay. Do not delete the old folder first, or your
+settings go with it.
+Coming from an earlier version? Open Race Mode and press "Create desktop shortcuts"
+to get the new icons. Pinned to the taskbar? Unpin the old ones, then pin the new
+desktop shortcuts. The Activity screen shows the pinning steps after you press
+"Create desktop shortcuts".
+
+
+FONTS
+Some styles bring their own font in their Styles folder, with its license next to it (all
+under the SIL Open Font License). Nothing is installed in Windows.
 
 
 UNINSTALL

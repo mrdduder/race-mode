@@ -9,14 +9,18 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        style: ['Minimalist', 'Lap Data', 'Dash', 'Telemetry', 'Carbon', 'Timing Tower', '80s Dash', 'Flag Wave', 'Tachometer', 'Neon Night']
     steps:
       - uses: actions/checkout@v7
-      - name: Run the Race Mode self-test
+      - name: Self-test
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\SelfTest.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\SelfTest.ps1 -StyleName "${{ matrix.style }}"
       - name: Keep the report and pictures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: self-test-results
+          name: self-test-results-${{ matrix.style }}
           path: tests/results/
