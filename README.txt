@@ -1,4 +1,4 @@
-RACE MODE 4.1
+RACE MODE 4.2.5
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -19,6 +19,22 @@ GET STARTED
      - Check the apps it found, add any others with "Add app", and set the switches.
      - Press Save.
 6. Optional: press "Create desktop shortcuts" for one-click icons on your desktop.
+
+
+TWO OR MORE SCREENS (optional)
+These choices appear in Setup when Windows sees two or more screens.
+  - Screens: under each mode, click a screen to turn it on or off for that
+    mode. The main screen always stays on. Up to four screens can be switched.
+    Nothing is switched until you turn one off and press Save.
+  - Show screen numbers: puts a big number on every screen that is on.
+  - Opens on: pick the screen an app's window moves to when Race Mode opens it.
+    If that screen is off, the main screen is used. Apps that are already open
+    are not moved. Apps that start in the tray or run as administrator, and
+    overlays, cannot always be moved.
+  - NVIDIA Surround and AMD Eyefinity make several screens look like one to
+    Windows, so Race Mode cannot switch those off separately.
+  - Close All Apps leaves your screens as they are. If a screen stays off,
+    press a mode that has it on, or press Windows key + P and choose Extend.
 
 
 SIM AND APP PROFILES (optional)
@@ -85,6 +101,8 @@ Starting switches are chosen to be safe, and you can change every one:
 WHAT THE BUTTONS DO
 VR Gaming / Monitor Gaming
    Closes the apps ticked "Close on switch", sets the screen, then opens that mode's apps.
+   Right after the PC starts, nothing is closed: apps that are already open (SimHub starting
+   with Windows, for example) stay open. Closing only happens when you change mode.
    Pressing the mode you are already in only opens apps that are not running.
 Close All Apps
    Closes everything ticked "Close All". Your screen is left as it is.
@@ -185,6 +203,8 @@ SimHub suggests running as administrator if it does not detect a game.
 YOUR SETTINGS
 Saved in Documents > RaceMode > Settings, so everything stays together. That
 folder appears the first time you open Race Mode.
+What Race Mode did last time is kept in last-run-log.txt in that folder, in case the
+window closed before you could read it.
 
 To start fresh and see the first-time setup again: close Race Mode, delete the
 "Settings" folder, and open Race Mode.

@@ -93,7 +93,19 @@ if ($stLoaded) {
     }
 
     function Reset-Screens {
-        foreach ($mode in $ModeNames) { $Screens[$mode] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{} } }
+        foreach ($mode in $ModeNames) { $Screens[$mode] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
+        $script:ScreenControl = $false      # so no test ever switches a real screen
+        $script:ScreenOrder = @()
+    }
+
+    # Pretend screens, to try the choices without switching anything.
+    function New-FakeScreens([int]$Count) {
+        foreach ($n in 1..$Count) {
+            $label = "Screen $n"
+            if ($n -eq 1) { $label = 'Main' }
+            New-Object PSObject -Property @{ Id = "test-screen-$n"; Name = "Test $n"; Number = $n; Label = $label; Active = $true
+                Main = ($n -eq 1); Shared = $false; X = 0; Y = 0; Width = 1920; Height = 1080 }
+        }
     }
 
     function Select-NoScreenChange {
@@ -131,6 +143,28 @@ if ($stLoaded) {
             Write-Report "      now $(Format-Screen $now), $($list.Count) modes listed"
             if ($scale) { Write-Report "      scaling $scale%" }
             else { Write-Report 'WARN  Scaling could not be read on this PC' 'Yellow' }
+        }
+
+        Invoke-Case 'Activity is also written to a file' {
+            [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+            $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
+            Write-Log 'log file test line'
+            Assert-That ((Get-Content -LiteralPath $file -Raw) -like '*log file test line*') 'The log file did not get the line'
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+
+        Invoke-Case 'Connected screens can be listed (nothing is switched)' {
+            $found = $null
+            try { $found = @([RaceScreens]::List()) }
+            catch { Write-Report "WARN  Screens could not be listed here: $($_.Exception.Message)" 'Yellow' }
+            if ($found) {
+                $on = @($found | Where-Object { $_.Active })
+                if ($on.Count) { Assert-That (@($on | Where-Object { $_.Main }).Count -ge 1) 'No main screen was found' }
+                else { Write-Report 'WARN  No screen was reported as on' 'Yellow' }
+                foreach ($screen in $found) {
+                    Write-Report "      $($screen.Name) on=$($screen.Active) main=$($screen.Main) $($screen.Width)x$($screen.Height) at $($screen.X),$($screen.Y)" 'DarkGray'
+                }
+            }
         }
 
         Invoke-Case 'Name matching and safety rules' {
@@ -283,6 +317,59 @@ if ($stLoaded) {
             foreach ($name in 'VrCard', 'MonitorCard', 'CloseCard', 'SetupButton', 'CheckButton') {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
                 Assert-That $part "$name has no outline"
+            }
+        }
+
+        Invoke-Case 'The window stays in front while a mode is being set up' {
+            $script:stTop = $null
+            Invoke-Locked { $script:stTop = $script:Window.Topmost } 'Testing...'
+            Assert-That $script:stTop 'The window was not kept in front while working'
+            Assert-That (-not $script:Window.Topmost) 'The window stayed in front afterwards'
+        }
+
+        Invoke-Case 'Screen choices are saved, reloaded and kept' {
+            function Get-ScreenList { New-FakeScreens 4 }
+            try {
+                Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Open-Setup
+                Assert-That ($script:Ui.VrScreens.Children.Count -eq 4) 'There are not four screen buttons'
+                Assert-That ($script:Ui.NumbersButton.Visibility -eq 'Visible') 'Show screen numbers is missing'
+                Show-ScreenNumbers
+                Update-Ui
+                Assert-That (@($script:NumberWindows).Count -eq 4) 'The screen numbers did not appear'
+                Close-ScreenNumbers
+                Add-AppRow 'my_dummy' (New-CustomEntry 'Dummy' $stDummy)
+                Select-NoScreenChange
+                Save-Setup
+                Assert-That (-not $script:ScreenControl) 'Untouched screens should be left alone'
+
+                Open-Setup
+                Invoke-Click $script:Ui.VrScreens.Children[0].Children[0]
+                Assert-That $script:Ui.VrScreens.Children[0].Tag.On 'The main screen was switched off'
+                Invoke-Click $script:Ui.VrScreens.Children[1].Children[0]
+                Invoke-Click $script:Ui.VrScreens.Children[3].Children[0]
+                $script:Ui.AppList.Children[0].FindName('OpensOn').SelectedIndex = 3
+                Save-Setup
+                Assert-That $script:ScreenControl 'The screen choice was not kept'
+                Assert-That (($Screens['VR'].Off -join '|') -eq 'test-screen-2|test-screen-4') "VR: $($Screens['VR'].Off -join '|')"
+                Assert-That (@($Screens['Monitor'].Off).Count -eq 0) 'Monitor should keep every screen on'
+                Assert-That ($Apps['my_dummy'].Screen -eq 'test-screen-3') "Opens on: $($Apps['my_dummy'].Screen)"
+                $change = Get-ScreenChange @(New-FakeScreens 4) 'VR'
+                Assert-That (($change.Off -join '|') -eq 'test-screen-2|test-screen-4' -and $change.On.Count -eq 0) 'The wrong screens would change'
+
+                # With only one screen plugged in, the choices are hidden but not lost.
+                function Get-ScreenList { New-FakeScreens 1 }
+                Open-Setup
+                Assert-That ($script:Ui.NumbersButton.Visibility -eq 'Collapsed') 'One screen needs no screen numbers'
+                Assert-That ($script:Ui.AppList.Children[0].FindName('OpensOn').Visibility -eq 'Collapsed') 'Opens on should be hidden'
+                Save-Setup
+                Assert-That (($Screens['VR'].Off -join '|') -eq 'test-screen-2|test-screen-4') 'Screen choices were lost'
+                Assert-That ($Apps['my_dummy'].Screen -eq 'test-screen-3') 'Opens on was lost'
+            } finally {
+                Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Close-Setup
             }
         }
 
@@ -820,6 +907,38 @@ if ($stLoaded) {
             } finally { $script:Problems = 0 }
         }
 
+        Invoke-Case 'Right after the PC starts nothing is closed, only when changing mode' {
+            Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
+            Assert-That (Test-FreshStart) 'No saved mode should count as a fresh start'
+            $Apps.Clear()
+            $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
+            $Apps['my_dummy'].OnMonitor = $true
+            $Apps['my_dummy'].CloseSwitch = $true
+            $script:AppOrder = @('my_dummy')
+            Reset-Screens
+            $script:Configured = $true
+            $script:stClosed = $null
+            $script:stFresh = $true
+            function Get-RunningGame { return $null }
+            function Test-FreshStart { return $script:stFresh }
+            function Get-LastMode { return 'VR' }
+            function Set-LastMode([string]$Name) { }
+            function Find-AppTarget($App) { return $stDummy }
+            function Test-AppRunning($App, [string]$Target) { return $true }
+            function Stop-AppList($List) { $script:stClosed = @($List) }
+            function Set-RigScreens([string]$ModeName) { return $true }
+            function Set-RigDisplay($Want) { return $true }
+            function Open-RigApps($Keys, $Targets, $ModeName) { }
+            try {
+                Invoke-RigMode 'Monitor'
+                Assert-That ($null -eq $script:stClosed) 'Something was closed right after the PC started'
+
+                $script:stFresh = $false
+                Invoke-RigMode 'Monitor'
+                Assert-That (($script:stClosed -join ',') -eq 'my_dummy') 'Close on switch did nothing when changing mode'
+            } finally { $script:Problems = 0 }
+        }
+
         Invoke-Case 'Start minimized minimizes a real window' {
             $window = Join-Path $stTemp 'dummy\RaceModeDummyWin.exe'
             $code = 'public static class RaceModeDummyWin { [System.STAThread] public static void Main(string[] args) { try { System.IO.File.WriteAllLines(System.Reflection.Assembly.GetExecutingAssembly().Location + ".args", args); } catch { } var form = new System.Windows.Forms.Form(); form.Text = "Race Mode test window"; System.Windows.Forms.Application.Run(form); } }'
@@ -857,7 +976,45 @@ if ($stLoaded) {
                 Assert-That (Test-Minimized) 'It did not start minimized'
                 $got = @(Get-Content -LiteralPath "$window.args") -join '|'
                 Assert-That ($got -ceq '-silent') "The program received: $got"
+                Stop-TestWindow
+
+                # A screen picked for an app that is not there: the window is not minimized and nothing fails.
+                $Apps['my_window'].Minimized = $false
+                $Apps['my_window'].Screen = 'test-screen-missing'
+                Start-RigApp 'my_window' $window @{ Start = @(); Live = @(); Names = @(); Notes = @() }
+                Assert-That ($script:MinWatch.ContainsKey('my_window')) 'The window is not being watched'
+                for ($i = 0; $i -lt 200 -and $script:MinWatch.Count; $i++) { Update-MinimizeWatch; Start-Sleep -Milliseconds 100; Update-Ui }
+                $ids = [int[]]@(Get-Process -Name 'RaceModeDummyWin' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
+                Assert-That ($found.Count -and -not [RaceWindows]::IsMinimized($found[0])) 'The window should be open'
             } finally { Stop-TestWindow }
+        }
+
+        Invoke-Case 'Start minimized also works for a window that has a hidden owner' {
+            $owned = Join-Path $stTemp 'dummy\RaceModeDummyOwned.exe'
+            $code = 'public static class RaceModeDummyOwned { [System.STAThread] public static void Main(string[] args) { var owner = new System.Windows.Forms.Form(); var handle = owner.Handle; var form = new System.Windows.Forms.Form(); form.Text = "Race Mode owned test window"; form.Owner = owner; System.Windows.Forms.Application.Run(form); } }'
+            Add-Type -TypeDefinition $code -OutputAssembly $owned -OutputType WindowsApplication -ReferencedAssemblies 'System', 'System.Windows.Forms'
+            $Apps.Clear()
+            $Apps['my_owned'] = New-CustomEntry 'Owned' $owned
+            $Apps['my_owned'].Minimized = $true
+            try {
+                Start-Process -FilePath $owned
+                Add-MinimizeWatch 'my_owned' $owned
+                $minimized = $false
+                for ($i = 0; $i -lt 100 -and -not $minimized; $i++) {
+                    Update-MinimizeWatch
+                    $ids = [int[]]@(Get-Process -Name 'RaceModeDummyOwned' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                    $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
+                    if ($found.Count -and [RaceWindows]::IsMinimized($found[0])) { $minimized = $true }
+                    Start-Sleep -Milliseconds 100
+                    Update-Ui
+                }
+                Assert-That $minimized 'A window with a hidden owner was not minimized'
+            } finally {
+                Get-Process -Name 'RaceModeDummyOwned' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                $script:MinWatch.Clear()
+                Start-Sleep -Milliseconds 500
+            }
         }
 
         if (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue) {
@@ -995,13 +1152,14 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'The window fits every common resolution and scaling' {
+            function Get-ScreenList { New-FakeScreens 4 }
             $stSizes = @('1024x768@100', '1280x720@100', '1280x720@150', '1280x1024@125', '1366x768@100', '1366x768@125',
                 '1600x900@125', '1920x1080@100', '1920x1080@125', '1920x1080@150', '1920x1080@175', '1920x1080@200',
                 '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
             $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'VrCard', 'MonitorCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'CancelButton', 'SaveButton'
+            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'VrScreens', 'MonitorScreens', 'NumbersButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
@@ -1065,6 +1223,7 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'Pictures of the main screens' {
+            function Get-ScreenList { New-FakeScreens 4 }
             $Apps.Clear()
             $script:AppOrder = @('Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'Paints', 'Discord', 'Chrome')
             foreach ($key in $script:AppOrder) {

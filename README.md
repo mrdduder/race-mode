@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.1.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.2.5.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -36,6 +36,9 @@ Your settings stay.
 - **Can't find one?** shows where each app usually installs and browses straight there
 - Add any other app
 - Per mode: resolution, refresh rate, Windows scaling and **sim**
+- **Side screens** on or off per mode, for up to four screens
+- **Opens on**: pick the screen each app's window moves to
+- **Show screen numbers**, to see which screen is which
 - Pick a sim per mode (iRacing, LMU, Assetto Corsa titles, RaceRoom, AMS2, rFactor 2 and more)
   and CrewChief and SimHub start ready for it
 - **App profiles** per mode for CrewChief, VoiceAttack, OBS, Fan Control and MSI Afterburner

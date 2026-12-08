@@ -1,7 +1,7 @@
 # Race Mode style "Carbon": cut corners, carbon weave and italic lettering (the 3.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Carbon 4.1'          # ends the names of this style's desktop icons
+$IconTag = 'Carbon 4.2.5'          # ends the names of this style's desktop icons
 $PinLogHeight = 0
 
 $ThemeXaml = @{
@@ -415,7 +415,7 @@ $MainXaml = @'
           <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
             <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <TextBlock Text="4.1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
+          <TextBlock Text="4.2.5" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -560,41 +560,53 @@ $MainXaml = @'
           <TextBlock x:Name="SetupIntro" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" VerticalAlignment="Center"/>
         </DockPanel>
 
-        <Grid Grid.Row="1">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="14"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <Border x:Name="VrPanel" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
-              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="VrScreen" Grid.Row="1" Grid.Column="1"/>
-              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="VrScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="VrSim" Grid.Row="3" Grid.Column="1"/>
-              <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
-            </Grid>
+        <StackPanel Grid.Row="1">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="14"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="VrPanel" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+                <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="VrScreen" Grid.Row="1" Grid.Column="1"/>
+                <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="VrScale" Grid.Row="2" Grid.Column="1"/>
+                <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="VrSim" Grid.Row="3" Grid.Column="1"/>
+                <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
+                <TextBlock x:Name="VrScreensLabel" Text="Screens" Grid.Row="5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,3,0,0"/>
+                <UniformGrid x:Name="VrScreens" Grid.Row="5" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,0"/>
+              </Grid>
+            </Border>
+            <Border x:Name="MonitorPanel" Grid.Column="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+                <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="MonitorScreen" Grid.Row="1" Grid.Column="1"/>
+                <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="MonitorScale" Grid.Row="2" Grid.Column="1"/>
+                <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+                <ComboBox x:Name="MonitorSim" Grid.Row="3" Grid.Column="1"/>
+                <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
+                <TextBlock x:Name="MonitorScreensLabel" Text="Screens" Grid.Row="5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,3,0,0"/>
+                <UniformGrid x:Name="MonitorScreens" Grid.Row="5" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,0"/>
+              </Grid>
+            </Border>
+          </Grid>
+          <Border x:Name="ScreenNote" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,4,6,4" Margin="0,8,0,0" MinHeight="40">
+            <DockPanel>
+              <Button x:Name="NumbersButton" Style="{StaticResource Pill}" Content="Show screen numbers" DockPanel.Dock="Right" Height="30" FontSize="12.5" Padding="14,0" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="ScreenNoteText" Foreground="{DynamicResource Soft}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
           </Border>
-          <Border x:Name="MonitorPanel" Grid.Column="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Lime}" BorderThickness="5,0,0,0" Padding="14,10">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
-              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="MonitorScreen" Grid.Row="1" Grid.Column="1"/>
-              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="MonitorScale" Grid.Row="2" Grid.Column="1"/>
-              <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-              <ComboBox x:Name="MonitorSim" Grid.Row="3" Grid.Column="1"/>
-              <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="2,0,0,0"/>
-            </Grid>
-          </Border>
-        </Grid>
+        </StackPanel>
 
         <DockPanel Grid.Row="2" Margin="0,14,0,8" LastChildFill="False">
           <TextBlock Text="Your apps" FontSize="19" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
@@ -604,10 +616,10 @@ $MainXaml = @'
           <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Height="34" Margin="0,0,10,0" Visibility="Collapsed"/>
         </DockPanel>
 
-        <Grid Grid.Row="3" Margin="14,0,30,4">
+        <Grid x:Name="AppHead" Grid.Row="3" Margin="14,0,30,4">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
-            <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="32"/>
+            <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
           </Grid.ColumnDefinitions>
           <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
           <TextBlock Text="Open in VR" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
@@ -615,6 +627,7 @@ $MainXaml = @'
           <TextBlock Text="Close on switch" Grid.Column="3" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
           <TextBlock Text="Close All" Grid.Column="4" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
           <TextBlock Text="Start minimized" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="OpensHead" Text="Opens on" Grid.Column="6" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
         </Grid>
 
         <ScrollViewer x:Name="AppScroll" Grid.Row="4" VerticalScrollBarVisibility="Visible">
@@ -739,7 +752,7 @@ $RowXaml = @'
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
-      <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="32"/>
+      <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
     </Grid.ColumnDefinitions>
     <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}"
              FontSize="14" VerticalAlignment="Center" Margin="-2,0,8,0"/>
@@ -748,7 +761,9 @@ $RowXaml = @'
     <CheckBox x:Name="Switch" Grid.Column="3"/>
     <CheckBox x:Name="All" Grid.Column="4"/>
     <CheckBox x:Name="Min" Grid.Column="5" ToolTip="Minimize this app when Race Mode starts it. Some apps do not allow it."/>
-    <Button x:Name="Remove" Grid.Column="6" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
+    <ComboBox x:Name="OpensOn" Grid.Column="6" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"
+              ToolTip="Which screen this app&apos;s window moves to when Race Mode opens it. If that screen is off, the main screen is used."/>
+    <Button x:Name="Remove" Grid.Column="7" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
   </Grid>
 </Border>
 '@
@@ -905,6 +920,11 @@ function Set-TileLook($tile, [bool]$running) {
 }
 
 function Initialize-Row($row) { Set-AngleClip $row }
+
+# The two looks of a screen button: on ($yes) and off ($no).
+function Initialize-Chip($yes, $no) {
+    foreach ($button in $yes, $no) { Enable-Angle $button 8 }
+}
 
 function Initialize-FindRow($row, $browse) {
     $browse.Style = $script:Window.FindResource('Pill')

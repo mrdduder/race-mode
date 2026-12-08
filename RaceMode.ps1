@@ -1,4 +1,4 @@
-# Race Mode 4.1 - one click switches between VR and monitor sim racing.
+# Race Mode 4.2.5 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.1'
+$AppVersion = '4.2.5'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -183,6 +183,290 @@ public static class RaceScale
     }
 }
 
+// Turns screens on and off and moves windows between them, using the same Windows calls
+// as Settings > Display (QueryDisplayConfig and SetDisplayConfig).
+public static class RaceScreens
+{
+    public class Screen
+    {
+        public string Id = "";
+        public string Name = "";
+        public bool Active;
+        public bool Main;
+        public bool Shared;     // duplicated with another screen
+        public int X, Y, Width, Height;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct TargetName
+    {
+        public int type; public uint size; public uint adapterLow; public int adapterHigh; public uint id;
+        public uint flags; public uint outputTechnology; public ushort maker; public ushort product; public uint connector;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string friendly;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string path;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MonitorInfo { public int size; public Rect monitor; public Rect work; public uint flags; }
+
+    [DllImport("user32.dll")]
+    static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+    [DllImport("user32.dll")]
+    static extern int QueryDisplayConfig(uint flags, ref uint paths, [In, Out] byte[] pathArray, ref uint modes, [In, Out] byte[] modeArray, IntPtr topology);
+    [DllImport("user32.dll")]
+    static extern int SetDisplayConfig(uint paths, byte[] pathArray, uint modes, byte[] modeArray, uint flags);
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo", CharSet = CharSet.Unicode)]
+    static extern int GetTargetName(ref TargetName info);
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromPoint(Point point, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    const int PathSize = 72, ModeSize = 64;
+    const uint NoMode = 0xffffffff;
+
+    class Config
+    {
+        public byte[] Paths;
+        public byte[] Modes;
+        public int PathCount;
+        public int ModeCount;
+    }
+
+    // 1 = every possible path, 2 = only the screens that are on.
+    static Config Query(uint flags)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            uint paths, modes;
+            if (GetDisplayConfigBufferSizes(flags, out paths, out modes) != 0) break;
+            Config c = new Config();
+            c.Paths = new byte[paths * PathSize];
+            c.Modes = new byte[modes * ModeSize];
+            int result = QueryDisplayConfig(flags, ref paths, c.Paths, ref modes, c.Modes, IntPtr.Zero);
+            if (result == 122) continue;          // the screens changed while asking
+            if (result != 0) break;
+            c.PathCount = (int)paths;
+            c.ModeCount = (int)modes;
+            return c;
+        }
+        throw new Exception("Windows would not list the screens.");
+    }
+
+    static byte[] PathAt(Config c, int index)
+    {
+        byte[] path = new byte[PathSize];
+        Array.Copy(c.Paths, index * PathSize, path, 0, PathSize);
+        return path;
+    }
+
+    // Offsets in a path: source adapter 0, source id 8, source mode 12, target adapter 20,
+    // target id 28, target mode 32, target available 60, flags 68.
+    static string SourceKey(byte[] p) { return BitConverter.ToUInt32(p, 0) + "." + BitConverter.ToInt32(p, 4) + "." + BitConverter.ToUInt32(p, 8); }
+
+    static TargetName ReadName(byte[] path)
+    {
+        TargetName n = new TargetName();
+        n.type = 2;
+        n.size = (uint)Marshal.SizeOf(typeof(TargetName));
+        n.adapterLow = BitConverter.ToUInt32(path, 20);
+        n.adapterHigh = BitConverter.ToInt32(path, 24);
+        n.id = BitConverter.ToUInt32(path, 28);
+        if (GetTargetName(ref n) != 0) { n.path = ""; n.friendly = ""; }
+        return n;
+    }
+
+    // Every screen that is connected, whether it is on or not.
+    public static Screen[] List() { return Find(true); }
+
+    // Only the screens that are on. Quicker, for use while apps are opening.
+    public static Screen[] Live() { return Find(false); }
+
+    static Screen[] Find(bool everything)
+    {
+        var found = new System.Collections.Generic.List<Screen>();
+        var ids = new System.Collections.Generic.List<string>();
+        Config on = Query(2);
+        for (int i = 0; i < on.PathCount; i++)
+        {
+            byte[] p = PathAt(on, i);
+            TargetName name = ReadName(p);
+            if (String.IsNullOrEmpty(name.path) || ids.Contains(name.path)) continue;
+            Screen s = new Screen();
+            s.Id = name.path;
+            s.Name = name.friendly;
+            s.Active = true;
+            for (int j = 0; j < on.PathCount; j++)
+                if (j != i && SourceKey(PathAt(on, j)) == SourceKey(p)) s.Shared = true;
+            uint mode = BitConverter.ToUInt32(p, 12);
+            if (mode != NoMode && mode < on.ModeCount)
+            {
+                int at = (int)mode * ModeSize;
+                s.Width = (int)BitConverter.ToUInt32(on.Modes, at + 16);
+                s.Height = (int)BitConverter.ToUInt32(on.Modes, at + 20);
+                s.X = BitConverter.ToInt32(on.Modes, at + 28);
+                s.Y = BitConverter.ToInt32(on.Modes, at + 32);
+                s.Main = s.X == 0 && s.Y == 0;
+            }
+            found.Add(s);
+            ids.Add(s.Id);
+        }
+        if (!everything) return found.ToArray();
+        Config all = Query(1);
+        for (int i = 0; i < all.PathCount; i++)
+        {
+            byte[] p = PathAt(all, i);
+            if (BitConverter.ToInt32(p, 60) == 0) continue;      // nothing plugged in there
+            TargetName name = ReadName(p);
+            if (String.IsNullOrEmpty(name.path) || ids.Contains(name.path)) continue;
+            Screen s = new Screen();
+            s.Id = name.path;
+            s.Name = name.friendly;
+            found.Add(s);
+            ids.Add(s.Id);
+        }
+        return found.ToArray();
+    }
+
+    // Turns the screens in "off" off and those in "on" on. Others stay as they are, and the
+    // main screen is never turned off. Returns 0, or the Windows error code.
+    public static int Switch(string[] on, string[] off)
+    {
+        Config now = Query(2);
+        var keep = new System.Collections.Generic.List<byte[]>();
+        var kept = new System.Collections.Generic.List<string>();
+        var sources = new System.Collections.Generic.List<string>();
+        Screen[] screens = List();
+        for (int i = 0; i < now.PathCount; i++)
+        {
+            byte[] p = PathAt(now, i);
+            string id = ReadName(p).path;
+            bool main = false;
+            foreach (Screen s in screens) if (s.Id == id && s.Main) main = true;
+            if (!main && Array.IndexOf(off, id) >= 0) continue;
+            keep.Add(p);
+            kept.Add(id);
+            sources.Add(SourceKey(p));
+        }
+        int stayed = keep.Count;
+        Config all = Query(1);
+        foreach (string wanted in on)
+        {
+            if (kept.Contains(wanted)) continue;
+            for (int i = 0; i < all.PathCount; i++)
+            {
+                byte[] p = PathAt(all, i);
+                if (BitConverter.ToInt32(p, 60) == 0 || sources.Contains(SourceKey(p))) continue;
+                if (ReadName(p).path != wanted) continue;
+                keep.Add(p);
+                kept.Add(wanted);
+                sources.Add(SourceKey(p));
+                break;
+            }
+        }
+        if (stayed == 0) return -1;
+
+        // First choice: Windows' own remembered layout for exactly these screens.
+        byte[] paths = new byte[keep.Count * PathSize];
+        for (int i = 0; i < keep.Count; i++)
+        {
+            byte[] p = (byte[])keep[i].Clone();
+            BitConverter.GetBytes(NoMode).CopyTo(p, 12);
+            BitConverter.GetBytes(NoMode).CopyTo(p, 32);
+            BitConverter.GetBytes(BitConverter.ToUInt32(p, 68) | 1).CopyTo(p, 68);       // on
+            p.CopyTo(paths, i * PathSize);
+        }
+        // apply | topology supplied | allow path order changes
+        if (SetDisplayConfig((uint)keep.Count, paths, 0, null, 0x80 | 0x10 | 0x2000) == 0) return 0;
+
+        // No remembered layout: keep the settings of the screens already on, and let Windows
+        // choose them for the ones being added.
+        var modes = new System.Collections.Generic.List<byte>();
+        int count = 0;
+        for (int i = 0; i < stayed; i++)
+        {
+            foreach (int field in new int[] { 12, 32 })
+            {
+                uint mode = BitConverter.ToUInt32(keep[i], field);
+                if (mode == NoMode || mode >= now.ModeCount) continue;
+                for (int b = 0; b < ModeSize; b++) modes.Add(now.Modes[(int)mode * ModeSize + b]);
+                BitConverter.GetBytes((uint)count).CopyTo(paths, i * PathSize + field);
+                count++;
+            }
+        }
+        // apply | use supplied | save | allow changes
+        return SetDisplayConfig((uint)keep.Count, paths, (uint)count, modes.ToArray(), 0x80 | 0x20 | 0x200 | 0x400);
+    }
+
+    // Real pixels, whatever each screen's scaling is.
+    static IntPtr Aware()
+    {
+        try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+        catch (EntryPointNotFoundException) { return IntPtr.Zero; }
+    }
+
+    static void Restore(IntPtr before)
+    {
+        if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before);
+    }
+
+    // Moves a window to the screen whose top left corner and size are given.
+    // Returns 0 if it is already there, 1 if it was moved, -1 if Windows refused.
+    public static int MoveTo(long handle, int left, int top, int width, int height)
+    {
+        IntPtr before = Aware();
+        try
+        {
+            IntPtr window = new IntPtr(handle);
+            Point middle = new Point();
+            middle.X = left + width / 2;
+            middle.Y = top + height / 2;
+            IntPtr target = MonitorFromPoint(middle, 2);
+            if (MonitorFromWindow(window, 2) == target) return 0;
+            MonitorInfo info = new MonitorInfo();
+            info.size = Marshal.SizeOf(typeof(MonitorInfo));
+            Rect now;
+            if (!GetMonitorInfo(target, ref info) || !GetWindowRect(window, out now)) return -1;
+            bool large = IsZoomed(window);
+            if (large) ShowWindowAsync(window, 4);                   // normal size, without focus
+            int w = Math.Min(now.Right - now.Left, info.work.Right - info.work.Left);
+            int h = Math.Min(now.Bottom - now.Top, info.work.Bottom - info.work.Top);
+            int x = info.work.Left + (info.work.Right - info.work.Left - w) / 2;
+            int y = info.work.Top + (info.work.Bottom - info.work.Top - h) / 2;
+            // no z order change | no activate | do not wait for the app
+            bool moved = SetWindowPos(window, IntPtr.Zero, x, y, w, h, 0x4 | 0x10 | 0x4000);
+            if (large) ShowWindowAsync(window, 3);                   // maximized again
+            return moved ? 1 : -1;
+        }
+        finally { Restore(before); }
+    }
+
+    // Puts one of Race Mode's own windows in the middle of a screen.
+    public static void Center(IntPtr window, int left, int top, int width, int height, int size)
+    {
+        IntPtr before = Aware();
+        try { SetWindowPos(window, new IntPtr(-1), left + (width - size) / 2, top + (height - size) / 2, size, size, 0x10); }
+        finally { Restore(before); }
+    }
+}
+
 // Used for "Start minimized": finds an app's ordinary windows and minimizes them.
 public static class RaceWindows
 {
@@ -206,7 +490,8 @@ public static class RaceWindows
     static extern bool ShowWindowAsync(IntPtr window, int command);
 
     // Only windows with a minimize button. Overlays (always on top, click-through or tool
-    // windows), splash screens and pop-up questions are left alone.
+    // windows), splash screens and pop-up questions are left alone. A window owned by one you
+    // can see is a pop-up. Some apps (CrewChief) own their main window with a hidden one.
     public static long[] Find(int[] processIds)
     {
         var found = new System.Collections.Generic.List<long>();
@@ -215,7 +500,9 @@ public static class RaceWindows
             uint id;
             GetWindowThreadProcessId(window, out id);
             if (Array.IndexOf(processIds, (int)id) < 0) return true;
-            if (!IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero) return true;   // 4 = owner
+            if (!IsWindowVisible(window)) return true;
+            IntPtr owner = GetWindow(window, 4);                                                // 4 = owner
+            if (owner != IntPtr.Zero && IsWindowVisible(owner)) return true;
             if ((GetWindowLong(window, -16) & 0x00020000) == 0) return true;                    // minimize button
             if ((GetWindowLong(window, -20) & (0x08 | 0x20 | 0x80 | 0x08000000)) != 0) return true;
             if (GetWindowTextLengthW(window) == 0) return true;
@@ -223,6 +510,23 @@ public static class RaceWindows
             return true;
         }, IntPtr.Zero);
         return found.ToArray();
+    }
+
+    // What is known about every top-level window of these processes, for the log.
+    public static string[] Describe(int[] processIds)
+    {
+        var list = new System.Collections.Generic.List<string>();
+        EnumWindows(delegate(IntPtr window, IntPtr data)
+        {
+            uint id;
+            GetWindowThreadProcessId(window, out id);
+            if (Array.IndexOf(processIds, (int)id) < 0) return true;
+            list.Add(String.Format("title length {0}, visible {1}, has owner {2}, style {3:x}, extended style {4:x}",
+                GetWindowTextLengthW(window), IsWindowVisible(window), GetWindow(window, 4) != IntPtr.Zero,
+                GetWindowLong(window, -16), GetWindowLong(window, -20)));
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
     }
 
     public static bool IsMinimized(long window) { return IsIconic(new IntPtr(window)); }
@@ -436,6 +740,8 @@ function Update-Ui {
 }
 
 function Write-Log([string]$Text) {
+    # Also kept in a file, because the window closes by itself when a shortcut has finished.
+    try { Add-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value $Text -Encoding UTF8 } catch { }
     if ($script:Ui) {
         if ($script:Ui.PinHelp.Visibility -eq 'Visible') { Set-PinHelp $false }
         $script:Ui.LogBox.AppendText($Text + [Environment]::NewLine)
@@ -797,7 +1103,7 @@ function New-AppEntry([string]$Key, [string]$Path) {
     return @{
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
         Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
-        Minimized = $false; MinArg = $known.MinArg
+        Minimized = $false; MinArg = $known.MinArg; Screen = ''
         OnVR = $known.Start[0]; OnMonitor = $known.Start[1]; CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
@@ -806,7 +1112,7 @@ function New-CustomEntry([string]$Label, [string]$Path) {
     return @{
         Label = $Label; Processes = @([WildcardPattern]::Escape((Get-ExeName $Path))); CloseAlso = $null; Url = $null; Path = $Path
         Folder = $null; Graceful = $false; Custom = $true
-        Minimized = $false; MinArg = $null
+        Minimized = $false; MinArg = $null; Screen = ''
         OnVR = $true; OnMonitor = $true; CloseSwitch = $true; CloseAll = $true
     }
 }
@@ -882,7 +1188,9 @@ function Clear-Settings {
     $script:AppOrder = @()
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
-    foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{} } }
+    $script:ScreenControl = $false      # on once you have turned a screen off for a mode
+    $script:ScreenOrder = @()           # keeps each screen's number the same
+    foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
 }
 
 # A profile entry made safe to put on a command line, or '' if there is nothing usable.
@@ -913,6 +1221,8 @@ function Import-Settings {
             $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
+            $script:ScreenControl = [bool]$saved.screenControl
+            $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
             foreach ($name in $ModeNames) {
                 $from = $saved.modes.$name
                 $sim = "$($from.sim)"
@@ -922,7 +1232,8 @@ function Import-Settings {
                     $value = Format-ProfileValue $id "$($from.profiles.$id)"
                     if ($value) { $profiles[$id] = $value }
                 }
-                $Screens[$name] = @{ Screen = "$($from.screen)"; Scale = "$($from.scale)"; Sim = $sim; Profiles = $profiles }
+                $off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
+                $Screens[$name] = @{ Screen = "$($from.screen)"; Scale = "$($from.scale)"; Sim = $sim; Profiles = $profiles; Off = $off }
             }
             foreach ($row in @($saved.apps)) {
                 $key = "$($row.key)"
@@ -943,6 +1254,7 @@ function Import-Settings {
                 $entry.CloseSwitch = [bool]$row.closeOnSwitch
                 $entry.CloseAll    = [bool]$row.closeAll
                 $entry.Minimized   = [bool]$row.startMinimized
+                $entry.Screen      = "$($row.opensOn)"
                 $Apps[$key] = $entry
                 $script:AppOrder += $key
             }
@@ -1022,6 +1334,13 @@ function Save-Settings($Data) {
 
 function Get-LastMode {
     try { return "$(Get-Content -LiteralPath $StateFile -TotalCount 1)".Trim() } catch { return '' }
+}
+
+# $true if no mode has been chosen since the PC last started.
+function Test-FreshStart {
+    try { $file = Get-Item -LiteralPath $StateFile -ErrorAction Stop } catch { return $true }
+    try { $boot = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { return $false }
+    return $file.LastWriteTime -lt $boot
 }
 
 function Set-LastMode([string]$Name) {
@@ -1356,11 +1675,13 @@ function Start-RigApp([string]$Key, [string]$Target, $Choice) {
         $arguments = @($Choice.Start)
         if ($app.Minimized -and $app.MinArg) { $arguments += $app.MinArg }
         if ($arguments.Count) { $start.ArgumentList = $arguments -join ' ' }
-        if ($app.Minimized -and $Target -like '*.exe') { $start.WindowStyle = 'Minimized' }
+        # With a screen picked, the window has to be moved first and minimized afterwards.
+        if ($app.Minimized -and -not $app.Screen -and $Target -like '*.exe') { $start.WindowStyle = 'Minimized' }
         if (Test-StorePath $Target) { $start = @{ FilePath = 'explorer.exe'; ArgumentList = $Target } }
         Start-Process @start
-        # Many apps ignore the request above, so their window is also watched for.
-        if ($app.Minimized) { Add-MinimizeWatch $Key $Target }
+        # Many apps ignore the request above, so their window is also watched for. The same
+        # watch moves the window to the screen picked for it.
+        if ($app.Minimized -or $app.Screen) { Add-MinimizeWatch $Key $Target }
         $with = ''
         if ($Choice.Names.Count) { $with = " ($($Choice.Names -join ', '))" }
         Write-Log "  $($app.Label): started$with"
@@ -1392,7 +1713,7 @@ function Open-RigApps($Keys, $Targets, [string]$ModeName) {
     }
 }
 
-# ===================== START MINIMIZED =====================
+# ===================== START MINIMIZED AND OPENS ON =====================
 
 # The process names that mean an app is running.
 function Get-AppNames($App, [string]$Target) {
@@ -1404,12 +1725,13 @@ function Get-AppNames($App, [string]$Target) {
 # Nothing waits for this: the other apps keep opening while a timer looks for the window.
 function Add-MinimizeWatch([string]$Key, [string]$Target) {
     $script:MinWatch[$Key] = @{
-        Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false
+        Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
+        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
 
-# Each window is minimized once, so one you open again yourself stays open.
+# Each window is handled once, so one you open or move again yourself is left alone.
 function Update-MinimizeWatch {
     foreach ($key in @($script:MinWatch.Keys)) {
         $watch = $script:MinWatch[$key]
@@ -1419,25 +1741,47 @@ function Update-MinimizeWatch {
         if ($ids.Count) {
             foreach ($window in @([RaceWindows]::Find($ids))) {
                 if ($watch.Done -contains $window) { continue }
-                # Once the app has shown itself, only a little longer is needed.
+                # Once the app has shown itself, only a little longer is needed. Some apps show a
+                # small window first and their main one only after they have finished loading.
                 if (-not $watch.Found) {
                     $watch.Found = $true
-                    $soon = (Get-Date).AddSeconds(15)
+                    $soon = (Get-Date).AddSeconds(30)
                     if ($soon -lt $watch.Until) { $watch.Until = $soon }
                 }
-                if ([RaceWindows]::IsMinimized($window)) { continue }
+                if ([RaceWindows]::IsMinimized($window)) { $watch.Handled = $true; continue }
                 # Windows hides every program file of an app that runs as administrator.
                 if (-not @($running | Where-Object { Get-ProcessFile $_ }).Count) {
                     # Removed first: writing to the log lets the timer run again.
                     $script:MinWatch.Remove($key)
-                    Write-Log "  $($Apps[$key].Label): runs as administrator, so use its own start minimized setting."
+                    if ($watch.Minimize) { Write-Log "  $($Apps[$key].Label): runs as administrator, so use its own start minimized setting." }
+                    if ($watch.Screen) { Write-Log "  $($Apps[$key].Label): runs as administrator, so Race Mode cannot move its window." }
                     break
                 }
-                [RaceWindows]::Minimize($window)
-                $watch.Done += $window
+                if ($watch.Screen) { Move-AppWindow $watch.Screen $window }
+                # Some apps open their window again, or jump back to where it was, while they finish
+                # loading. So a window is minimized or moved again for a few seconds, then left alone.
+                $stay = 4
+                if ($watch.Minimize) { $stay = 12 }
+                if (-not $watch.Seen.ContainsKey($window)) { $watch.Seen[$window] = (Get-Date).AddSeconds($stay) }
+                elseif ((Get-Date) -ge $watch.Seen[$window]) { $watch.Done += $window; continue }
+                if ($watch.Minimize) { [RaceWindows]::Minimize($window) }
+                $watch.Handled = $true
             }
         }
-        if ((Get-Date) -ge $watch.Until) { $script:MinWatch.Remove($key) }
+        if ((Get-Date) -ge $watch.Until) {
+            # Removed first: writing to the log lets the timer run again.
+            $script:MinWatch.Remove($key)
+            if (-not $watch.Handled) {
+                Write-Log "  $($Apps[$key].Label): no window could be minimized or moved, so it was left as it is."
+                $ids = [int[]]@(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                if (-not $ids.Count) { Write-Log '    Its program was not running at the end.' }
+                else {
+                    $seen = @([RaceWindows]::Describe($ids))
+                    if (-not $seen.Count) { Write-Log '    It has no window, so it may be in the tray.' }
+                    foreach ($line in $seen) { Write-Log "    window: $line" }
+                }
+            }
+        }
     }
     if (-not $script:MinWatch.Count -and $script:MinTimer) { $script:MinTimer.Stop() }
 }
@@ -1537,6 +1881,126 @@ function Set-RigScale([int]$Percent) {
     return $false
 }
 
+# The connected screens in the order they are numbered, each with its number and label.
+function Get-ScreenList {
+    try { $found = @([RaceScreens]::List()) } catch { Write-Log "Screens: $($_.Exception.Message)"; return }
+    $ordered = @()
+    foreach ($id in $script:ScreenOrder) { $ordered += @($found | Where-Object { $_.Id -eq $id }) }
+    $ordered += @($found | Where-Object { $script:ScreenOrder -notcontains $_.Id } |
+        Sort-Object -Property @{ Expression = { -not $_.Main } }, @{ Expression = { -not $_.Active } }, X, Y)
+    $number = 0
+    foreach ($screen in $ordered) {
+        $number++
+        $label = "Screen $number"
+        if ($screen.Main) { $label = 'Main' }
+        New-Object PSObject -Property @{
+            Id = $screen.Id; Name = $screen.Name; Number = $number; Label = $label; Active = $screen.Active
+            Main = $screen.Main; Shared = $screen.Shared; X = $screen.X; Y = $screen.Y; Width = $screen.Width; Height = $screen.Height
+        }
+    }
+}
+
+# Which of these screens have to change for a mode. Only the first four are ever switched.
+function Get-ScreenChange($List, [string]$ModeName) {
+    $off = @($Screens[$ModeName].Off | Where-Object { $_ })
+    $shown = @($List | Select-Object -First 4)
+    return @{
+        Off = @($shown | Where-Object { $off -contains $_.Id -and $_.Active -and -not $_.Main } | ForEach-Object { $_.Id })
+        On  = @($shown | Where-Object { $off -notcontains $_.Id -and -not $_.Active } | ForEach-Object { $_.Id })
+    }
+}
+
+# $true if the screens that are on already match the mode.
+function Test-RigScreens([string]$ModeName) {
+    if (-not $script:ScreenControl) { return $true }
+    $list = @(Get-ScreenList)
+    if (@($list | Where-Object { $_.Shared }).Count) { return $true }
+    $change = Get-ScreenChange $list $ModeName
+    return ($change.Off.Count + $change.On.Count) -eq 0
+}
+
+# Turns screens on and off for a mode. Returns $true unless Windows would not do it.
+function Set-RigScreens([string]$ModeName) {
+    if (-not $script:ScreenControl) { return $true }
+    $list = @(Get-ScreenList)
+    if (@($list | Where-Object { $_.Shared }).Count) { Write-Log 'Side screens: your screens are duplicated, so none were switched.'; return $true }
+    $change = Get-ScreenChange $list $ModeName
+    if (($change.Off.Count + $change.On.Count) -eq 0) { Write-Log 'Side screens: already set'; return $true }
+    $names = { param($ids) (@($list | Where-Object { $ids -contains $_.Id } | ForEach-Object { $_.Number }) -join ', ') }
+    $what = @()
+    if ($change.Off.Count) { $what += "off: $(& $names $change.Off)" }
+    if ($change.On.Count) { $what += "on: $(& $names $change.On)" }
+    $what = $what -join '; '
+
+    # With the screen setting left as it is, the main screen should not change either.
+    $before = Get-CurrentScreen
+    try {
+        $result = [RaceScreens]::Switch([string[]]$change.On, [string[]]$change.Off)
+        if ($result -ne 0) { Write-Problem "Side screens: could NOT switch $what (code $result). Use Windows display settings."; return $false }
+        Wait-Seconds 4
+        $after = Get-ScreenChange @(Get-ScreenList) $ModeName
+        if ($after.Off.Count + $after.On.Count) { Write-Problem "Side screens: Windows did not switch every screen ($what)."; return $false }
+        Write-Log "Side screens: switched $what"
+        if (-not $Screens[$ModeName].Screen -and (Get-CurrentScreen) -ne $before) {
+            $w, $h, $hz = $before.Split(',')
+            if ([RaceDisplay]::SetMode([int]$w, [int]$h, [int]$hz) -eq 0) { Wait-Seconds 3 }
+        }
+        return $true
+    } catch {
+        Write-Problem "Side screens: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+# Moves an app's window to its screen, or to the main screen while that one is off.
+function Move-AppWindow([string]$ScreenId, [long]$Window) {
+    try {
+        $live = @([RaceScreens]::Live())
+        $target = @($live | Where-Object { $_.Id -eq $ScreenId })
+        if (-not $target.Count) { $target = @($live | Where-Object { $_.Main }) }
+        if (-not $target.Count) { return }
+        [void][RaceScreens]::MoveTo($Window, $target[0].X, $target[0].Y, $target[0].Width, $target[0].Height)
+    } catch { }
+}
+
+# Shows a big number on every screen that is on, for a few seconds.
+function Show-ScreenNumbers {
+    Close-ScreenNumbers
+    foreach ($screen in @(Get-ScreenList | Where-Object { $_.Active })) {
+        $box = [System.Windows.Markup.XamlReader]::Parse($NumberXaml)
+        $box.FindName('Number').Text = "$($screen.Number)"
+        if ($screen.Main) { $box.FindName('Caption').Text = 'Main' }
+        $box.Show()
+        $handle = (New-Object System.Windows.Interop.WindowInteropHelper($box)).Handle
+        [RaceScreens]::Center($handle, $screen.X, $screen.Y, $screen.Width, $screen.Height, 320)
+        $script:NumberWindows += $box
+    }
+    $script:NumberTimer.Stop()
+    $script:NumberTimer.Start()
+}
+
+function Close-ScreenNumbers {
+    foreach ($box in @($script:NumberWindows)) { try { $box.Close() } catch { } }
+    $script:NumberWindows = @()
+}
+
+$NumberXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Screen number" Width="240" Height="240" WindowStyle="None" ResizeMode="NoResize" Topmost="True"
+        ShowInTaskbar="False" ShowActivated="False" Background="#111111">
+  <Viewbox>
+    <Border Width="240" Height="240" BorderBrush="#FFFFFF" BorderThickness="6">
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="Number" FontFamily="Segoe UI" FontSize="140" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" Margin="0,-14,0,-10"/>
+        <TextBlock x:Name="Caption" FontFamily="Segoe UI" FontSize="24" Foreground="#FFFFFF" HorizontalAlignment="Center" Text=" "/>
+      </StackPanel>
+    </Border>
+  </Viewbox>
+</Window>
+'@
+$script:NumberWindows = @()
+
 # Returns $true if the main screen ends up as the mode asks.
 function Set-RigDisplay($Want) {
     if (-not $Want.Screen -and -not $Want.Scale) { Write-Log 'Screen: left as it is'; return $true }
@@ -1585,17 +2049,22 @@ function Invoke-RigMode([string]$ModeName) {
     foreach ($key in $keys) { $targets[$key] = Find-AppTarget $Apps[$key] }
 
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
-    if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen)) {
+    if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count -eq 0) { Write-Log "Already in $ModeName mode. Nothing to do."; return }
         Write-Log "Already in $ModeName mode. Opening only what is not running:"
         Open-RigApps $missing $targets $ModeName
         return
     }
+    # Right after the PC has started, whatever is open (SimHub starting with Windows, for example)
+    # was not opened by a mode, so nothing is closed. Closing is for changing mode.
+    $fresh = Test-FreshStart
     Set-LastMode ''
 
-    Stop-Apps 'CloseSwitch'
-    $screenOk = Set-RigDisplay $want
+    if ($fresh) { Write-Log 'Just started, so apps that are already open are left open.' }
+    else { Stop-Apps 'CloseSwitch' }
+    $sidesOk = Set-RigScreens $ModeName
+    $screenOk = (Set-RigDisplay $want) -and $sidesOk
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
 
     if ($keys.Count) { Write-Log 'Opening apps:' }
@@ -1644,6 +2113,14 @@ function Invoke-Check {
     $scale = Get-CurrentScale
     if ($scale) { $scale = "$scale%" } else { $scale = 'unknown' }
     Write-Log "Main screen: $(Format-Screen (Get-CurrentScreen)), scaling $scale"
+    $list = @(Get-ScreenList)
+    if ($list.Count -gt 1) {
+        foreach ($screen in $list) {
+            $state = 'off'
+            if ($screen.Active) { $state = "on, $($screen.Width) x $($screen.Height)" }
+            Write-Log "  Screen $($screen.Number) $($screen.Name): $state"
+        }
+    }
     foreach ($name in $ModeNames) {
         $sim = $Screens[$name].Sim
         if ($sim -and $Sims.Contains($sim)) { Write-Log "$name mode sim: $($Sims[$sim].Name)" }
@@ -1754,7 +2231,8 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
         'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
         'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
         'UpdateButton','UpdateBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
-        'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton')) {
+        'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton',
+        'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead')) {
     $script:Ui[$name] = $script:Window.FindName($name)
 }
 
@@ -2022,6 +2500,7 @@ function Invoke-Locked($Action, [string]$Doing) {
     $script:Busy = $true
     $script:Problems = 0
     $script:AdminBlocked = @()
+    $script:Window.Topmost = $true        # so the apps being opened do not cover it
     $script:Ui.Cards.IsEnabled = $false
     $script:Ui.Tools.IsEnabled = $false
     $script:Ui.StylePick.IsEnabled = $false
@@ -2039,6 +2518,7 @@ function Invoke-Locked($Action, [string]$Doing) {
         if ($owned) { $lock.ReleaseMutex() }
         $lock.Dispose()
         $script:Busy = $false
+        $script:Window.Topmost = $false
         $script:Ui.Cards.IsEnabled = $true
         $script:Ui.Tools.IsEnabled = $true
         $script:Ui.StylePick.IsEnabled = $true
@@ -2115,6 +2595,105 @@ function Repair-AdminApps {
 
 # ---------------- Setup page ----------------
 
+# With one screen the list looks as it always has. With more, there is room made for "Opens on".
+function Set-ColumnWidths($Grid) {
+    $widths = 90, 100, 100, 80, 100, 0
+    if ($script:MultiScreen) { $widths = 76, 102, 100, 64, 98, 112 }
+    for ($i = 0; $i -lt 6; $i++) { $Grid.ColumnDefinitions[$i + 1].Width = New-Object System.Windows.GridLength($widths[$i]) }
+}
+
+# One screen of one mode: two buttons on top of each other, one for on and one for off.
+function New-ScreenChip($Screen, [bool]$On) {
+    $holder = New-Object System.Windows.Controls.Grid
+    $holder.Margin = New-Object System.Windows.Thickness(0, 0, 5, 0)
+    $holder.Tag = @{ Id = $Screen.Id; On = $On; Start = $On; Main = $Screen.Main }
+    $short = "$($Screen.Number)"
+    if ($Screen.Main) { $short = 'Main' }
+    $yes = New-Object System.Windows.Controls.Button
+    $yes.Content = "$short $([char]0x2713)"
+    $no = New-Object System.Windows.Controls.Button
+    $no.Content = "$short  Off"
+    $yes.Style = $script:Window.FindResource('Primary')
+    $no.Style = $script:Window.FindResource('Pill')
+    $tip = "$($Screen.Label) $($Screen.Name)".Trim()
+    foreach ($button in $yes, $no) {
+        $button.Height = 28
+        $button.MinWidth = 0
+        $button.Width = [double]::NaN
+        $button.Padding = New-Object System.Windows.Thickness(0)
+        $button.FontSize = 12
+        $button.Tag = $holder
+        $button.ToolTip = "$tip. Click to turn it on or off in this mode."
+        if ($Screen.Main) { $button.ToolTip = 'The main screen always stays on.' }
+        [void]$holder.Children.Add($button)
+        $button.Add_Click({ $chip = $this.Tag; Invoke-Safely { Switch-ScreenChip $chip } })
+    }
+    Initialize-Chip $yes $no
+    Show-ScreenChip $holder
+    return $holder
+}
+
+function Show-ScreenChip($Holder) {
+    $on = $Holder.Tag.On
+    $Holder.Children[0].Visibility = $(if ($on) { 'Visible' } else { 'Hidden' })
+    $Holder.Children[1].Visibility = $(if ($on) { 'Hidden' } else { 'Visible' })
+}
+
+function Switch-ScreenChip($Holder) {
+    if ($Holder.Tag.Main) { return }
+    $Holder.Tag.On = -not $Holder.Tag.On
+    Show-ScreenChip $Holder
+}
+
+# Fills the screen buttons of both modes, and shows or hides what only matters with two or more screens.
+function Open-ScreenChoices {
+    $script:ScreenList = @(Get-ScreenList)
+    $shared = [bool]@($script:ScreenList | Where-Object { $_.Shared }).Count
+    $script:MultiScreen = $script:ScreenList.Count -gt 1 -and -not $shared
+    $show = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
+    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
+        $panel = $script:Ui["$($pair.Ui)Screens"]
+        $panel.Children.Clear()
+        $panel.Visibility = $show
+        $script:Ui["$($pair.Ui)ScreensLabel"].Visibility = $show
+        if (-not $script:MultiScreen) { continue }
+        $off = @($Screens[$pair.Mode].Off | Where-Object { $_ })
+        foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
+            # Before any choice is made, a screen you have switched off in Windows shows as off.
+            $on = $screen.Main -or $(if ($script:ScreenControl) { $off -notcontains $screen.Id } else { $screen.Active })
+            [void]$panel.Children.Add((New-ScreenChip $screen $on))
+        }
+    }
+    $script:Ui.NumbersButton.Visibility = $show
+    $script:Ui.OpensHead.Visibility = $show
+    if ($script:MultiScreen) {
+        $script:Ui.ScreenNoteText.Text = 'Using NVIDIA Surround or AMD Eyefinity? Windows sees those screens as one, so Race Mode can''t switch them off separately. Your main screen always stays on.'
+    } elseif ($shared) {
+        $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so Race Mode leaves them as they are.'
+    } else {
+        $script:Ui.ScreenNoteText.Text = 'Side screen options appear when Windows sees two or more screens. NVIDIA Surround and AMD Eyefinity count as one.'
+    }
+    Set-ColumnWidths $script:Ui.AppHead
+}
+
+# What the screen buttons say should be saved. Nothing is switched until you have changed one.
+function Get-ScreenSetting {
+    $result = @{ Control = $script:ScreenControl; VR = @($Screens['VR'].Off | Where-Object { $_ }); Monitor = @($Screens['Monitor'].Off | Where-Object { $_ }) }
+    if (-not $script:MultiScreen) { return $result }
+    $chips = @(@($script:Ui.VrScreens.Children) + @($script:Ui.MonitorScreens.Children))
+    if (-not $script:ScreenControl -and -not @($chips | Where-Object { $_.Tag.On -ne $_.Tag.Start }).Count) { return $result }
+    $result.Control = $true
+    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
+        $holders = @($script:Ui["$($pair.Ui)Screens"].Children)
+        $shown = @($holders | ForEach-Object { $_.Tag.Id })
+        # Choices for screens that are unplugged just now are kept.
+        $result[$pair.Mode] = @(@($result[$pair.Mode] | Where-Object { $shown -notcontains $_ }) +
+            @($holders | Where-Object { -not $_.Tag.On } | ForEach-Object { $_.Tag.Id }))
+    }
+    return $result
+}
+
+
 # Fills a drop-down. $Values runs alongside $Labels and is kept in the drop-down's Tag.
 function Set-Choices($Box, $Labels, $Values, [string]$Selected, [string]$UnknownLabel) {
     $Labels = @($Labels)
@@ -2137,7 +2716,7 @@ function Get-Choice($Box) {
 function Add-AppRow([string]$Key, $App) {
     $row = [System.Windows.Markup.XamlReader]::Parse($RowXaml)
     $row.Tag = @{
-        Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom
+        Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom; Screen = "$($App.Screen)"
         Names = @(@($App.Processes) + @($App.CloseAlso) | Where-Object { $_ })
     }
     $box = $row.FindName('AppName')
@@ -2154,6 +2733,12 @@ function Add-AppRow([string]$Key, $App) {
     $row.FindName('Switch').IsChecked = [bool]$App.CloseSwitch
     $row.FindName('All').IsChecked = [bool]$App.CloseAll
     $row.FindName('Min').IsChecked = [bool]$App.Minimized
+    $pick = $row.FindName('OpensOn')
+    $labels = @('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })
+    $values = @('') + @($script:ScreenList | ForEach-Object { $_.Id })
+    Set-Choices $pick $labels $values "$($App.Screen)" 'Unplugged'
+    if (-not $script:MultiScreen) { $pick.Visibility = 'Collapsed' }
+    Set-ColumnWidths $row.Child
     $remove = $row.FindName('Remove')
     $remove.Style = $script:Window.FindResource('Chrome')
     Initialize-Row $row
@@ -2198,6 +2783,8 @@ function Update-SetupHints {
 # ---------------- App profiles page ----------------
 
 $script:Draft = @{ VR = @{}; Monitor = @{} }   # profile entries while Setup is open
+$script:ScreenList = @()                       # connected screens while Setup is open
+$script:MultiScreen = $false
 
 function Open-ProfilePage {
     $script:Ui.ProfileList.Children.Clear()
@@ -2269,6 +2856,7 @@ function Open-Setup {
         Set-Choices $script:Ui["$($pair.Ui)Sim"] $simLabels $simValues $want.Sim $want.Sim
     }
 
+    Open-ScreenChoices
     foreach ($key in $script:AppOrder) { Add-AppRow $key $Apps[$key] }
     Update-SetupHints
 
@@ -2435,8 +3023,10 @@ function Save-Setup {
             vr = $vr; monitor = $monitor
             closeOnSwitch = [bool]$row.FindName('Switch').IsChecked; closeAll = [bool]$row.FindName('All').IsChecked
             startMinimized = [bool]$row.FindName('Min').IsChecked
+            opensOn = $(if ($script:MultiScreen) { Get-Choice $row.FindName('OpensOn') } else { "$($info.Screen)" })
         }
     }
+    $screenSet = Get-ScreenSetting
     $modes = [ordered]@{}
     foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
         $modes[$pair.Mode] = [ordered]@{
@@ -2444,6 +3034,7 @@ function Save-Setup {
             scale  = Get-Choice $script:Ui["$($pair.Ui)Scale"]
             sim    = Get-Choice $script:Ui["$($pair.Ui)Sim"]
             profiles = [ordered]@{}
+            screensOff = @($screenSet[$pair.Mode])
         }
         foreach ($id in $ProfileFields.Keys) {
             $value = "$($script:Draft[$pair.Mode][$id])"
@@ -2456,10 +3047,14 @@ function Save-Setup {
         $old = $Screens[$last]
         $new = $modes[$last]
         $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or
-            (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles))
+            (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles) -or
+            (@($old.Off | Where-Object { $_ }) -join '|') -ne (@($new.screensOff) -join '|'))
     }
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked })
+    $listed = @($script:ScreenList | ForEach-Object { $_.Id })
+    $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked
+        screenControl = [bool]$screenSet.Control; screenOrder = $order })
     Clear-LeftAdmin
     if ($changed) { Set-LastMode '' }
     Import-Settings
@@ -2590,10 +3185,16 @@ $script:StatusTimer.Add_Tick({ try {
 $script:MinTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:MinTimer.Interval = [TimeSpan]::FromMilliseconds(400)
 $script:MinTimer.Add_Tick({ try { Update-MinimizeWatch } catch { } })
+$script:NumberTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:NumberTimer.Interval = [TimeSpan]::FromSeconds(3)
+$script:NumberTimer.Add_Tick({ try { $script:NumberTimer.Stop(); Close-ScreenNumbers } catch { } })
 $script:UpdateTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:UpdateTimer.Interval = [TimeSpan]::FromMilliseconds(500)
 $script:UpdateTimer.Add_Tick({ try { Complete-UpdateCheck } catch { $script:UpdateTimer.Stop() } })
-$script:Window.Add_Closed({ foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:UpdateTimer) { $timer.Stop() } })
+$script:Window.Add_Closed({
+    foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
+    Close-ScreenNumbers
+})
 $windowIcon = Get-Picture "Race Mode $IconTag.png"
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
 
@@ -2627,6 +3228,7 @@ $script:Ui.AddButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.FindButton.Add_Click({ Invoke-Safely { Add-FoundApps } })
 $script:Ui.HelpButton.Add_Click({ Invoke-Safely { Open-FindPage } })
 $script:Ui.ProfilesButton.Add_Click({ Invoke-Safely { Open-ProfilePage } })
+$script:Ui.NumbersButton.Add_Click({ Invoke-Safely { Show-ScreenNumbers } })
 $script:Ui.AdminLeaveButton.Add_Click({ Invoke-Safely { Skip-AdminFix } })
 $script:Ui.AdminCloseButton.Add_Click({ Invoke-Safely { Close-AdminPage } })
 $script:Ui.AdminFixButton.Add_Click({ Invoke-Safely { Repair-AdminApps } })
@@ -2658,7 +3260,11 @@ $script:Window.Add_ContentRendered({
         $script:Ui.StatusText.Text = 'Looking for your apps on every drive...'
         $script:Ui.HomePage.IsEnabled = $false   # no clicks until the apps are known
         Update-Ui
-        try { Initialize-SettingsFolder; Import-Settings }
+        try {
+            Initialize-SettingsFolder
+            try { Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value "Race Mode $AppVersion, $(Get-Date)" -Encoding UTF8 } catch { }
+            Import-Settings
+        }
         finally { $script:Ui.HomePage.IsEnabled = $true; $script:Ui.StylePick.IsEnabled = $true }
         Reset-Look
         $script:ThemeTimer.Start()
