@@ -1,4 +1,4 @@
-# Race Mode 4.2.5 - one click switches between VR and monitor sim racing.
+# Race Mode 4.2.6 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.2.5'
+$AppVersion = '4.2.6'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -487,7 +487,7 @@ public static class RaceWindows
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetWindowTextLengthW(IntPtr window);
     [DllImport("user32.dll")]
-    static extern bool ShowWindowAsync(IntPtr window, int command);
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     // Only windows with a minimize button. Overlays (always on top, click-through or tool
     // windows), splash screens and pop-up questions are left alone. A window owned by one you
@@ -521,9 +521,9 @@ public static class RaceWindows
             uint id;
             GetWindowThreadProcessId(window, out id);
             if (Array.IndexOf(processIds, (int)id) < 0) return true;
-            list.Add(String.Format("title length {0}, visible {1}, has owner {2}, style {3:x}, extended style {4:x}",
+            list.Add(String.Format("title length {0}, visible {1}, minimized {5}, has owner {2}, style {3:x}, extended style {4:x}",
                 GetWindowTextLengthW(window), IsWindowVisible(window), GetWindow(window, 4) != IntPtr.Zero,
-                GetWindowLong(window, -16), GetWindowLong(window, -20)));
+                GetWindowLong(window, -16), GetWindowLong(window, -20), IsIconic(window)));
             return true;
         }, IntPtr.Zero);
         return list.ToArray();
@@ -531,8 +531,9 @@ public static class RaceWindows
 
     public static bool IsMinimized(long window) { return IsIconic(new IntPtr(window)); }
 
-    // 7 = minimize without taking the focus.
-    public static void Minimize(long window) { ShowWindowAsync(new IntPtr(window), 7); }
+    // Asks the window to minimize exactly as a click on its minimize button does (WM_SYSCOMMAND,
+    // SC_MINIMIZE), so apps that tidy themselves into the tray when minimized do it their own way.
+    public static void Minimize(long window) { PostMessage(new IntPtr(window), 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
 }
 '@
 
@@ -1726,7 +1727,7 @@ function Get-AppNames($App, [string]$Target) {
 function Add-MinimizeWatch([string]$Key, [string]$Target) {
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
-        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}
+        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
@@ -1764,13 +1765,23 @@ function Update-MinimizeWatch {
                 if ($watch.Minimize) { $stay = 12 }
                 if (-not $watch.Seen.ContainsKey($window)) { $watch.Seen[$window] = (Get-Date).AddSeconds($stay) }
                 elseif ((Get-Date) -ge $watch.Seen[$window]) { $watch.Done += $window; continue }
-                if ($watch.Minimize) { [RaceWindows]::Minimize($window) }
+                # Asked once, then given a few seconds to answer: a busy app that is still loading would
+                # otherwise get the request over and over, and act on every one of them late.
+                if ($watch.Minimize -and (-not $watch.Tried.ContainsKey($window) -or (Get-Date) -ge $watch.Tried[$window])) {
+                    [RaceWindows]::Minimize($window)
+                    $watch.Tried[$window] = (Get-Date).AddSeconds(3)
+                }
                 $watch.Handled = $true
             }
         }
         if ((Get-Date) -ge $watch.Until) {
             # Removed first: writing to the log lets the timer run again.
             $script:MinWatch.Remove($key)
+            if ($watch.Minimize -and $watch.Handled) {
+                # For the log: how the app's windows look once it has been minimized.
+                $left = [int[]]@(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                if ($left.Count) { foreach ($line in @([RaceWindows]::Describe($left))) { Write-Log "    $($Apps[$key].Label) window at the end: $line" } }
+            }
             if (-not $watch.Handled) {
                 Write-Log "  $($Apps[$key].Label): no window could be minimized or moved, so it was left as it is."
                 $ids = [int[]]@(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })

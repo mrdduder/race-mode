@@ -1,7 +1,7 @@
 # Race Mode style "Carbon": cut corners, carbon weave and italic lettering (the 3.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Carbon 4.2.5'          # ends the names of this style's desktop icons
+$IconTag = 'Carbon 4.2.6'          # ends the names of this style's desktop icons
 $PinLogHeight = 0
 
 $ThemeXaml = @{
@@ -415,7 +415,7 @@ $MainXaml = @'
           <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
             <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <TextBlock Text="4.2.5" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
+          <TextBlock Text="4.2.6" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>

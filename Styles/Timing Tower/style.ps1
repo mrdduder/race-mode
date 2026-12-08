@@ -1,7 +1,7 @@
 # Race Mode style "Timing Tower": television timing graphics, with a position tower beside three stacked cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Timing Tower 4.2.5'   # ends the names of this style's desktop icons
+$IconTag = 'Timing Tower 4.2.6'   # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Lit'              # picture for the lit card in light mode
@@ -508,7 +508,7 @@ $MainXaml = @'
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Border Background="{DynamicResource Fill}" Padding="11,3" Margin="6,0,18,0" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform><TextBlock Text="LIVE" FontSize="11" FontWeight="Black" Foreground="{DynamicResource Ink}"/></Border>
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold" FontStyle="Italic"/>
-          <TextBlock Text="4.2.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.2.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">

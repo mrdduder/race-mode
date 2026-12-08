@@ -1,7 +1,7 @@
 # Race Mode style "Neon Night": an 80s night drive, with glowing outlines over a neon road grid.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Neon Night 4.2.5'     # ends the names of this style's desktop icons
+$IconTag = 'Neon Night 4.2.6'     # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 1.4                 # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -514,7 +514,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="68" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="29" FontWeight="ExtraBold" FontStyle="Italic" Foreground="{DynamicResource Head}" VerticalAlignment="Center"><TextBlock.Effect><DropShadowEffect Color="#FFFF2BD6" ShadowDepth="0" BlurRadius="16" Opacity="0.9"/></TextBlock.Effect></TextBlock>
-          <TextBlock Text="4.2.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.2.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">

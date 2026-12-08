@@ -1,7 +1,7 @@
 # Race Mode style "Flag Wave": a waving checkered flag behind the title and cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Flag Wave 4.2.5'      # ends the names of this style's desktop icons
+$IconTag = 'Flag Wave 4.2.6'      # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 1.4                 # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ''                  # picture for the lit card in light mode
@@ -514,7 +514,7 @@ $MainXaml = @'
 
       <Grid x:Name="TitleBar" Background="Transparent" Height="72" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
-          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.2.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
+          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.2.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
         </StackPanel>
         <Border Background="{DynamicResource Extra2}" CornerRadius="8" Padding="8,5" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">

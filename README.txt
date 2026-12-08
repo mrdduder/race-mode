@@ -1,4 +1,4 @@
-RACE MODE 4.2.5
+RACE MODE 4.2.6
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
