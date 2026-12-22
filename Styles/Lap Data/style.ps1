@@ -1,7 +1,7 @@
 # Race Mode style "Lap Data": live telemetry traces under three lap-data rows.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Lap Data 4.2.6'       # ends the names of this style's desktop icons
+$IconTag = 'Lap Data 4.4'       # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -509,7 +509,7 @@ $MainXaml = @'
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Lime}" VerticalAlignment="Center" Margin="0,2,12,0"/>
           <TextBlock Text="R&#x2009;A&#x2009;C&#x2009;E&#x2009;&#x2002;M&#x2009;O&#x2009;D&#x2009;E" FontFamily="{DynamicResource HeadFont}" FontSize="24" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
-          <TextBlock Text="4.2.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.4" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -740,12 +740,14 @@ $MainXaml = @'
           <StackPanel x:Name="AppList"/>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="False">
-          <TextBlock Text="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="True">
           <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save" Width="130" DockPanel.Dock="Right"/>
           <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Height="44" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,10,0"/>
           <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
                     ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
+          <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+                    ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio when you switch mode or press Close All Apps"/>
+          <TextBlock Text="Closed apps are force closed. Save first." TextTrimming="CharacterEllipsis" ToolTip="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </DockPanel>
       </Grid>
 

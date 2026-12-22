@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 4.2.6'          # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 4.4'          # ends the names of this style's desktop icons
 $PinLogHeight = 110
 
 $ThemeXaml = @{
@@ -389,7 +389,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="4.2.6" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="4.4" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -614,12 +614,14 @@ $MainXaml = @'
           <StackPanel x:Name="AppList"/>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="False">
-          <TextBlock Text="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="True">
           <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save" Width="130" DockPanel.Dock="Right"/>
           <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Height="44" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,10,0"/>
           <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
                     ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
+          <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+                    ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio when you switch mode or press Close All Apps"/>
+          <TextBlock Text="Closed apps are force closed. Save first." TextTrimming="CharacterEllipsis" ToolTip="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </DockPanel>
       </Grid>
 

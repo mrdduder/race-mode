@@ -1,4 +1,4 @@
-# Race Mode 4.2.6 - one click switches between VR and monitor sim racing.
+# Race Mode 4.4 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.2.6'
+$AppVersion = '4.4'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -666,6 +666,42 @@ $GameProcesses = @('iRacingSim64DX11','Le Mans Ultimate','acs','acs_x86','AC2-Wi
 # Never added to the list: closing these could upset Windows or Race Mode itself.
 $BlockedNames = @('explorer','cmd','powershell','powershell_ise','pwsh','conhost','svchost','wscript','cscript','rundll32','msiexec','taskmgr','dwm','csrss','winlogon','lsass','services')
 
+# AI assistants and local AI programs. They use memory and processor time, and the local ones
+# (Ollama, LM Studio) also fill the graphics card, so they are closed along with your other apps
+# when you switch mode or press Close All Apps. Switch this off with "Close AI apps" in Setup.
+# Names = program names (wildcards allowed). Where = a pattern the program's file path must match.
+# Store apps are matched by their package folder, which ends in the publisher's ID, so every
+# helper program inside them is found too: Anthropic = pzs8sxrjxfjjc, OpenAI = 2p2nqsd0c76g0.
+# Where is used for names that other software also uses. A program whose file cannot be read (it
+# runs as administrator) is left alone. Claude Code, Codex in a terminal and other command line
+# tools are not listed, and a chat open in a web browser is closed with the browser.
+# Usual places (checked online, Dec 2026):
+#   Claude     Store: C:\Program Files\WindowsApps\Claude_<version>_x64__pzs8sxrjxfjjc\app\Claude.exe
+#              older installer: %LOCALAPPDATA%\AnthropicClaude\app-<version>\claude.exe
+#              (Claude Code itself is %USERPROFILE%\.local\bin\claude.exe, which is never matched)
+#   ChatGPT    Store only: ...\WindowsApps\OpenAI.Codex_<version>_x64__2p2nqsd0c76g0\ (the new app)
+#              or ...\WindowsApps\OpenAI.ChatGPT-Desktop_<version>_x64__2p2nqsd0c76g0\ (Classic)
+#   Copilot    Store: ...\WindowsApps\Microsoft.Copilot_...\ (Copilot.exe or mscopilot.exe) and
+#              ...\WindowsApps\Microsoft.MicrosoftOfficeHub_...\ (M365Copilot.exe)
+#   Gemini     GeminiSetup.exe from gemini.google/desktop, a normal per-user program (not in the Store)
+#   Perplexity Store, or %LOCALAPPDATA%\Programs\Perplexity\Perplexity.exe
+#   Ollama     %LOCALAPPDATA%\Programs\Ollama\ollama app.exe and ollama.exe (or the folder chosen with /DIR)
+#   LM Studio  %LOCALAPPDATA%\Programs\LM Studio\LM Studio.exe (all users: C:\Program Files\LM Studio)
+#   Jan        %LOCALAPPDATA%\Programs\Jan\Jan.exe
+$AiApps = @(
+    @{ Label = 'Claude';     Names = @('*');                      Where = '\\WindowsApps\\Claude_[^\\]*__pzs8sxrjxfjjc\\' }
+    @{ Label = 'Claude';     Names = @('Claude');                 Where = '\\AnthropicClaude\\' }
+    @{ Label = 'ChatGPT';    Names = @('*');                      Where = '\\WindowsApps\\OpenAI\.[^\\]*__2p2nqsd0c76g0\\' }
+    @{ Label = 'ChatGPT';    Names = @('ChatGPT');                Where = '' }
+    @{ Label = 'Gemini';     Names = @('Gemini');                 Where = '' }
+    @{ Label = 'Copilot';    Names = @('Copilot','mscopilot','M365Copilot','MS365Copilot'); Where = '\\WindowsApps\\Microsoft\.(Copilot|MicrosoftOfficeHub)_|\\Microsoft\\Copilot\\' }
+    @{ Label = 'Perplexity'; Names = @('Perplexity');             Where = '' }
+    @{ Label = 'Ollama';     Names = @('ollama','ollama app','ollama_llama_server','ollama-runner*'); Where = '' }
+    @{ Label = 'LM Studio';  Names = @('LM Studio');              Where = '' }
+    @{ Label = 'LM Studio';  Names = @('lms','llmster*');         Where = '\\\.lmstudio\\' }
+    @{ Label = 'Jan';        Names = @('Jan');                    Where = '\\Programs\\Jan\\|\\AppData\\Local\\Jan\\' }
+)
+
 # ===================== SIMS AND PROFILES =====================
 
 # The sim picked for a mode, and what each helper app calls it.
@@ -726,6 +762,7 @@ $script:Configured = $false
 $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:CheckUpdates = $true
+$script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
 $script:Update = $null      # the newer release, once one has been found
 $script:UpdateTask = $null
 $script:MinWatch = @{}      # apps just started that still need minimizing
@@ -1189,6 +1226,7 @@ function Clear-Settings {
     $script:AppOrder = @()
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
+    $script:CloseAi = $true
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
     foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
@@ -1222,6 +1260,7 @@ function Import-Settings {
             $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
+            $script:CloseAi = ($saved.closeAi -ne $false)
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
             foreach ($name in $ModeNames) {
@@ -1482,6 +1521,52 @@ function Stop-AppList($List) {
             Add-AdminBlocked $key
         }
     }
+}
+
+# ===================== AI APPS =====================
+
+# The $AiApps entry a running program belongs to, or $null. Never Windows, a game or Race Mode itself.
+function Get-AiMatch($Proc) {
+    if ($Proc.Id -eq $PID -or $GameProcesses -contains $Proc.ProcessName -or $BlockedNames -contains $Proc.ProcessName) { return $null }
+    $path = $null
+    $read = $false
+    foreach ($ai in $AiApps) {
+        if (-not (Test-NameMatch $Proc.ProcessName $ai.Names)) { continue }
+        if (-not $read) { $path = Get-ProcessFile $Proc; $read = $true }
+        # No readable file: an administrator program, which cannot be closed from here anyway.
+        if (-not $path) { return $null }
+        if ($path.StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase)) { return $null }
+        if ((-not $ai.Where) -or ($path -match $ai.Where)) { return $ai }
+    }
+    return $null
+}
+
+# The running AI apps.
+function Get-AiProcesses {
+    Get-Process | Where-Object { [bool](Get-AiMatch $_) }
+}
+
+# Which AI app a process belongs to, for the log.
+function Get-AiLabel($Process) {
+    $ai = Get-AiMatch $Process
+    if ($ai) { return $ai.Label }
+    return $Process.ProcessName
+}
+
+# Closes the AI apps that are running. They are force closed like the other apps, because most
+# of them only hide in the tray when their window is closed.
+function Stop-AiApps {
+    if (-not $script:CloseAi) { return }
+    $found = @(Get-AiProcesses)
+    if ($found.Count -eq 0) { return }
+    Write-Log "Closing AI apps: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
+    for ($try = 1; $try -le 3; $try++) {
+        Stop-Process -Id @($found.Id) -Force -ErrorAction SilentlyContinue
+        Wait-Seconds 1
+        $found = @(Get-AiProcesses)
+        if ($found.Count -eq 0) { Write-Log 'AI apps closed.'; return }
+    }
+    Write-Problem "Could NOT close the AI app: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
 }
 
 # ===================== ADMINISTRATOR APPS =====================
@@ -2074,6 +2159,8 @@ function Invoke-RigMode([string]$ModeName) {
 
     if ($fresh) { Write-Log 'Just started, so apps that are already open are left open.' }
     else { Stop-Apps 'CloseSwitch' }
+    # AI apps are not part of the rig, so these are closed even right after the PC has started.
+    Stop-AiApps
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
@@ -2092,6 +2179,7 @@ function Invoke-CloseAll {
     Write-Log '--- Close all apps ---'
     Set-LastMode ''
     Stop-Apps 'CloseAll'
+    Stop-AiApps
 }
 
 # The buttons beside one app: 'Start', 'Restart' or 'Close'. Starting is allowed while a game
@@ -2145,6 +2233,10 @@ function Invoke-Check {
     $script:Closing = @($script:AppOrder | Where-Object { $Apps[$_].CloseSwitch })
     $running = @(Get-RigProcesses)
     if ($running.Count) { Write-Log "Running now and closed on a switch: $(($running.ProcessName | Sort-Object -Unique) -join ', ')" }
+    if ($script:CloseAi) {
+        $ai = @(Get-AiProcesses)
+        if ($ai.Count) { Write-Log "AI apps running now, closed on a switch and on Close All: $((@($ai | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')" }
+    }
     $left = @(Get-LeftAdmin)
     foreach ($key in $script:AppOrder) {
         $app = $Apps[$key]
@@ -2241,7 +2333,7 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
         'ProfilesButton','ProfilePage','ProfileList','ProfileDoneButton','HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
         'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
         'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
-        'UpdateButton','UpdateBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
+        'UpdateButton','UpdateBox','AiBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
         'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton',
         'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead')) {
     $script:Ui[$name] = $script:Window.FindName($name)
@@ -2876,6 +2968,7 @@ function Open-Setup {
     $script:Ui.MatchBox.IsChecked = $script:Look.Match
     $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
     $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
+    $script:Ui.AiBox.IsChecked = $script:CloseAi
 
     if ($script:Configured) {
         $script:Ui.SetupIntro.Text = 'Change anything below, then press Save.'
@@ -3064,7 +3157,7 @@ function Save-Setup {
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
     $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = $order })
     Clear-LeftAdmin
     if ($changed) { Set-LastMode '' }

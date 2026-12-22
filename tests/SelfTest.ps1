@@ -71,6 +71,12 @@ try {
 }
 
 if ($stLoaded) {
+    # The test must never close the AI apps on the PC it runs on, so the real closer is put
+    # aside and replaced by one that only counts. The AI test below uses the real one on stand-ins.
+    $stRealStopAi = ${function:Stop-AiApps}
+    $script:stAiCalls = 0
+    function Stop-AiApps { $script:stAiCalls++ }
+
     # Everything from here uses a temporary settings folder, never your real one.
     $stDefaultDir = $SettingsDir
     $OtherSettingsDirs = @((Join-Path $stTemp 'old-documents'), (Join-Path $stTemp 'old-appdata'))
@@ -842,6 +848,90 @@ if ($stLoaded) {
             Assert-That $script:CheckUpdates 'Updates could not be switched on again'
         }
 
+        Invoke-Case 'AI apps: only the real apps are found, and they are closed' {
+            # Dry run on this PC: never Windows, a game or Race Mode itself.
+            foreach ($proc in @(Get-AiProcesses)) {
+                Assert-That ($proc.Id -ne $PID) 'The AI list includes Race Mode itself'
+                Assert-That ($GameProcesses -notcontains $proc.ProcessName) "The AI list includes a game: $($proc.ProcessName)"
+                $file = $null
+                try { $file = $proc.Path } catch { }
+                Assert-That (-not ($file -and $file.StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase))) "The AI list includes a Windows program: $file"
+            }
+            # Stand-ins in folders like the real apps use. They are the dummy program under other names.
+            $aiBase = Join-Path $stTemp 'ai'
+            $files = [ordered]@{
+                chat    = 'chat\ChatGPT.exe'                                                       # found by its name
+                squirrel = 'AnthropicClaude\app-1.0\Claude.exe'                                    # Claude, older installer
+                msix    = 'WindowsApps\Claude_1.0.0.0_x64__pzs8sxrjxfjjc\app\ClaudeHelper.exe'     # Claude, Store package (any program in it)
+                openai  = 'WindowsApps\OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0\app\AnyName.exe'    # OpenAI, Store package
+                copilot = 'WindowsApps\Microsoft.Copilot_1.0.0.0_x64__8wekyb3d8bbwe\Copilot.exe'
+                cli     = 'cli\Claude.exe'                                                         # like Claude Code: must NOT be closed
+                fake    = 'WindowsApps\Claude_1.0.0.0_x64__someoneelse\app\Fake.exe'               # another publisher: must NOT be closed
+                plain   = 'plain\Notes.exe'                                                        # ordinary: must NOT be closed
+            }
+            $procs = @{}
+            try {
+                foreach ($name in @($files.Keys)) {
+                    $full = Join-Path $aiBase $files[$name]
+                    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force)
+                    Copy-Item -LiteralPath $stDummy -Destination $full
+                    $procs[$name] = Start-Process -FilePath $full -PassThru
+                }
+                Start-Sleep -Milliseconds 1500
+                $ids = @($procs.Values | ForEach-Object { $_.Id })
+                $got = @(Get-AiProcesses | Where-Object { $ids -contains $_.Id } | ForEach-Object { $_.Id })
+                foreach ($name in 'chat', 'squirrel', 'msix', 'openai', 'copilot') {
+                    Assert-That ($got -contains $procs[$name].Id) "$name was not found as an AI app"
+                }
+                foreach ($name in 'cli', 'fake', 'plain') {
+                    Assert-That ($got -notcontains $procs[$name].Id) "$name was matched, but is not an AI app"
+                }
+                Assert-That ((Get-AiLabel $procs['msix']) -eq 'Claude') "Wrong label: $(Get-AiLabel $procs['msix'])"
+                Assert-That ((Get-AiLabel $procs['openai']) -eq 'ChatGPT') "Wrong label: $(Get-AiLabel $procs['openai'])"
+                Assert-That ((Get-AiLabel $procs['copilot']) -eq 'Copilot') "Wrong label: $(Get-AiLabel $procs['copilot'])"
+                # Close them, but only these stand-ins: the search is narrowed to them.
+                $mine = @($procs.Values | ForEach-Object { $_.Id })
+                $realGet = ${function:Get-AiProcesses}
+                & {
+                    function Get-AiProcesses { @(& $realGet | Where-Object { $mine -contains $_.Id }) }
+                    $script:CloseAi = $false
+                    & $stRealStopAi
+                    $procs['chat'].Refresh()
+                    Assert-That (-not $procs['chat'].HasExited) 'AI apps were closed with the choice switched off'
+                    $script:CloseAi = $true
+                    & $stRealStopAi
+                }
+                foreach ($name in @($procs.Keys)) { $procs[$name].Refresh() }
+                foreach ($name in 'chat', 'squirrel', 'msix', 'openai', 'copilot') {
+                    Assert-That $procs[$name].HasExited "$name was not closed"
+                }
+                foreach ($name in 'cli', 'fake', 'plain') {
+                    Assert-That (-not $procs[$name].HasExited) "$name was closed, but is not an AI app"
+                }
+            } finally {
+                foreach ($name in @($procs.Keys)) { try { Stop-Process -Id $procs[$name].Id -Force -ErrorAction SilentlyContinue } catch { } }
+                $script:CloseAi = $true
+            }
+        }
+
+        Invoke-Case 'The AI apps choice is saved and reloaded' {
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Assert-That $script:CloseAi 'Earlier settings should close AI apps'
+            Open-Setup
+            Assert-That $script:Ui.AiBox.IsChecked 'The box was not shown ticked'
+            $script:Ui.AiBox.IsChecked = $false
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (-not $script:CloseAi) 'The choice was lost'
+            Open-Setup
+            Assert-That (-not $script:Ui.AiBox.IsChecked) 'The box was not shown empty'
+            $script:Ui.AiBox.IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $script:CloseAi 'AI apps could not be switched on again'
+        }
+
         Invoke-Case 'Only a newer release counts, and downloads only come from this project' {
             $from = "https://github.com/$AppRepo/releases"
             function New-Release($Tag, $Url) {
@@ -930,8 +1020,10 @@ if ($stLoaded) {
             function Set-RigDisplay($Want) { return $true }
             function Open-RigApps($Keys, $Targets, $ModeName) { }
             try {
+                $script:stAiCalls = 0
                 Invoke-RigMode 'Monitor'
                 Assert-That ($null -eq $script:stClosed) 'Something was closed right after the PC started'
+                Assert-That ($script:stAiCalls -eq 1) 'AI apps were not closed right after the PC started'
 
                 $script:stFresh = $false
                 Invoke-RigMode 'Monitor'

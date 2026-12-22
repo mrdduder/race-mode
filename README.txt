@@ -1,4 +1,4 @@
-RACE MODE 4.2.6
+RACE MODE 4.4
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -35,6 +35,21 @@ These choices appear in Setup when Windows sees two or more screens.
     Windows, so Race Mode cannot switch those off separately.
   - Close All Apps leaves your screens as they are. If a screen stays off,
     press a mode that has it on, or press Windows key + P and choose Extend.
+
+
+AI APPS (Claude, ChatGPT, Gemini and more)
+AI assistants and local AI programs use memory and processor time, and local ones
+such as Ollama and LM Studio also fill the graphics card. By default Race Mode
+closes them along with your racing apps whenever you press VR Gaming, Monitor
+Gaming or Close All Apps, even right after the PC has started.
+  - Closed: the desktop apps for Claude, ChatGPT, Gemini, Copilot and Perplexity,
+    and the local AI programs Ollama, LM Studio and Jan.
+  - Not closed: Claude Code, Codex and other tools you run from a terminal, and a
+    chat open in a web browser (it closes with the browser, if the browser is set
+    to close).
+  - Like your other apps they are force closed, so save your work first. Race Mode
+    lists what it closed in the Activity log.
+  - To keep them open, untick "Close AI apps" at the bottom of Setup and press Save.
 
 
 SIM AND APP PROFILES (optional)

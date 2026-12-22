@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.2.6.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.4.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -22,6 +22,7 @@ Your settings stay.
 
 - **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
 - **Close All Apps** for the end of a session
+- **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup)
 - The mode you last used shows as a wider, lit up card
 - **Running status** tile for each app, with start, restart and close buttons
 - **Start minimized** per app, where the app allows it
