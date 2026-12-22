@@ -1862,11 +1862,6 @@ function Update-MinimizeWatch {
         if ((Get-Date) -ge $watch.Until) {
             # Removed first: writing to the log lets the timer run again.
             $script:MinWatch.Remove($key)
-            if ($watch.Minimize -and $watch.Handled) {
-                # For the log: how the app's windows look once it has been minimized.
-                $left = [int[]]@(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-                if ($left.Count) { foreach ($line in @([RaceWindows]::Describe($left))) { Write-Log "    $($Apps[$key].Label) window at the end: $line" } }
-            }
             if (-not $watch.Handled) {
                 Write-Log "  $($Apps[$key].Label): no window could be minimized or moved, so it was left as it is."
                 $ids = [int[]]@(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -2347,7 +2342,11 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
 $DesignWidth = 880
 $DesignHeight = 700
 $ScreenShare = 0.9           # the most of the width or height the window may take
+$MinScale = 0.6              # the smallest you can drag it to, on a screen with room for that
+$MaxScale = 2.0
 $script:FitStamp = $null
+$script:UserScale = $null    # the size you dragged the window to, as a share of the design size
+$script:Drag = $null
 
 function Get-FitScale([double]$Width, [double]$Height) {
     $wide = $Width * $ScreenShare / $DesignWidth
@@ -2355,9 +2354,46 @@ function Get-FitScale([double]$Width, [double]$Height) {
     return [math]::Min(1.0, [math]::Min($wide, $high))
 }
 
+# The most the window may be drawn at on a work area of this size.
+function Get-MaxScale([double]$Width, [double]$Height) {
+    $wide = $Width * $ScreenShare / $DesignWidth
+    $high = $Height * $ScreenShare / $DesignHeight
+    return [math]::Min($MaxScale, [math]::Min($wide, $high))
+}
+
+# The size you dragged the window to is kept in the Settings folder.
+function Read-WindowScale {
+    $file = Join-Path $SettingsDir 'window-size.txt'
+    try {
+        if (Test-Path -LiteralPath $file) {
+            $text = "$(Get-Content -LiteralPath $file -TotalCount 1)".Trim()
+            $value = [double]::Parse($text, [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($value -ge 0.3 -and $value -le $MaxScale) { return $value }
+        }
+    } catch { }
+    return $null
+}
+
+function Save-WindowScale($Scale) {
+    $file = Join-Path $SettingsDir 'window-size.txt'
+    try {
+        if ($null -eq $Scale) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
+        else {
+            [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+            Set-Content -LiteralPath $file -Value ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $Scale)) -Encoding UTF8
+        }
+    } catch { }
+}
+
 # Sizes the window for a work area of this size. Returns the scale used.
 function Set-WindowSize([double]$Width, [double]$Height) {
     $scale = Get-FitScale $Width $Height
+    if ($null -ne $script:UserScale) {
+        # Your size, kept within what this screen has room for.
+        $most = Get-MaxScale $Width $Height
+        $least = [math]::Min($MinScale, $most)
+        $scale = [math]::Max($least, [math]::Min($most, $script:UserScale))
+    }
     $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
     $script:Window.Width = [math]::Floor($DesignWidth * $scale)
     $script:Window.Height = [math]::Floor($DesignHeight * $scale)
@@ -2410,7 +2446,122 @@ function Update-WindowFit {
     elseif ($stamp.Here -ne $script:FitStamp.Here) { Set-WindowFit }
 }
 
+# ---------------- dragging the edges ----------------
+
+# The window has no frame of its own, so thin invisible strips along its edges and corners
+# take the drag. The whole window keeps its shape and everything in it grows or shrinks
+# together, as it already does on a small screen.
+function Start-ResizeDrag([string]$Direction) {
+    $handle = Get-WindowHandle
+    $source = [System.Windows.PresentationSource]::FromVisual($script:Window)
+    if ($handle -eq [IntPtr]::Zero -or -not $source -or $script:Window.WindowState -ne 'Normal') { return $false }
+    $dpi = $source.CompositionTarget.TransformToDevice.M11
+    $area = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+    $mouse = [System.Windows.Forms.Control]::MousePosition
+    $most = Get-MaxScale ($area.Width / $dpi) ($area.Height / $dpi)
+    $script:Drag = @{
+        Direction = $Direction; Dpi = $dpi; X = $mouse.X / $dpi; Y = $mouse.Y / $dpi
+        Left = $script:Window.Left; Top = $script:Window.Top; Width = $script:Window.Width; Height = $script:Window.Height
+        Most = $most; Least = [math]::Min($MinScale, $most)
+    }
+    return $true
+}
+
+function Update-ResizeDrag {
+    $drag = $script:Drag
+    if (-not $drag) { return }
+    $mouse = [System.Windows.Forms.Control]::MousePosition
+    $moveX = $mouse.X / $drag.Dpi - $drag.X
+    $moveY = $mouse.Y / $drag.Dpi - $drag.Y
+    $byWidth = $null
+    $byHeight = $null
+    if ($drag.Direction.Contains('R')) { $byWidth = ($drag.Width + $moveX) / $DesignWidth }
+    elseif ($drag.Direction.Contains('L')) { $byWidth = ($drag.Width - $moveX) / $DesignWidth }
+    if ($drag.Direction.Contains('B')) { $byHeight = ($drag.Height + $moveY) / $DesignHeight }
+    elseif ($drag.Direction.Contains('T')) { $byHeight = ($drag.Height - $moveY) / $DesignHeight }
+    if ($null -ne $byWidth -and $null -ne $byHeight) { $scale = ($byWidth + $byHeight) / 2 }
+    elseif ($null -ne $byWidth) { $scale = $byWidth }
+    else { $scale = $byHeight }
+    $scale = [math]::Max($drag.Least, [math]::Min($drag.Most, $scale))
+    $width = [math]::Floor($DesignWidth * $scale)
+    $height = [math]::Floor($DesignHeight * $scale)
+    $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
+    $script:Window.Width = $width
+    $script:Window.Height = $height
+    # Dragging the left or top edge keeps the opposite edge where it is.
+    if ($drag.Direction.Contains('L')) { $script:Window.Left = $drag.Left + $drag.Width - $width }
+    if ($drag.Direction.Contains('T')) { $script:Window.Top = $drag.Top + $drag.Height - $height }
+    $script:UserScale = $scale
+}
+
+function Stop-ResizeDrag {
+    if (-not $script:Drag) { return }
+    $script:Drag = $null
+    Save-WindowScale $script:UserScale
+}
+
+# Double-click an edge to go back to the usual size.
+function Reset-WindowSize {
+    $script:Drag = $null
+    $script:UserScale = $null
+    Save-WindowScale $null
+    Set-WindowFit
+}
+
+function Add-ResizeHandles {
+    $inner = $script:Window.Content
+    if (-not $inner) { return }
+    $script:Window.Content = $null
+    $wrap = New-Object System.Windows.Controls.Grid
+    [void]$wrap.Children.Add($inner)
+    # Almost, but not quite, see-through: a fully clear strip would let clicks fall through.
+    $glass = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(1, 0, 0, 0))
+    $edge = 6
+    $corner = 16
+    $L = [System.Windows.HorizontalAlignment]::Left; $R = [System.Windows.HorizontalAlignment]::Right; $HS = [System.Windows.HorizontalAlignment]::Stretch
+    $T = [System.Windows.VerticalAlignment]::Top; $B = [System.Windows.VerticalAlignment]::Bottom; $VS = [System.Windows.VerticalAlignment]::Stretch
+    $cursors = [System.Windows.Input.Cursors]
+    $parts = @(
+        @{ Direction = 'L';  H = $L;  V = $VS; W = $edge;   Ht = [double]::NaN; M = @(0, $corner, 0, $corner); C = $cursors::SizeWE },
+        @{ Direction = 'R';  H = $R;  V = $VS; W = $edge;   Ht = [double]::NaN; M = @(0, $corner, 0, $corner); C = $cursors::SizeWE },
+        @{ Direction = 'T';  H = $HS; V = $T;  W = [double]::NaN; Ht = $edge;   M = @($corner, 0, $corner, 0); C = $cursors::SizeNS },
+        @{ Direction = 'B';  H = $HS; V = $B;  W = [double]::NaN; Ht = $edge;   M = @($corner, 0, $corner, 0); C = $cursors::SizeNS },
+        @{ Direction = 'TL'; H = $L;  V = $T;  W = $corner; Ht = $corner; M = @(0, 0, 0, 0); C = $cursors::SizeNWSE },
+        @{ Direction = 'BR'; H = $R;  V = $B;  W = $corner; Ht = $corner; M = @(0, 0, 0, 0); C = $cursors::SizeNWSE },
+        @{ Direction = 'TR'; H = $R;  V = $T;  W = $corner; Ht = $corner; M = @(0, 0, 0, 0); C = $cursors::SizeNESW },
+        @{ Direction = 'BL'; H = $L;  V = $B;  W = $corner; Ht = $corner; M = @(0, 0, 0, 0); C = $cursors::SizeNESW }
+    )
+    foreach ($part in $parts) {
+        $strip = New-Object System.Windows.Controls.Border
+        $strip.Background = $glass
+        $strip.Tag = $part.Direction
+        $strip.HorizontalAlignment = $part.H
+        $strip.VerticalAlignment = $part.V
+        $strip.Width = $part.W
+        $strip.Height = $part.Ht
+        $strip.Margin = New-Object System.Windows.Thickness($part.M[0], $part.M[1], $part.M[2], $part.M[3])
+        $strip.Cursor = $part.C
+        $strip.Add_MouseLeftButtonDown({ param($sender, $evt) try {
+            if ($script:Busy) { return }
+            if ($evt.ClickCount -ge 2) { Reset-WindowSize; $evt.Handled = $true; return }
+            if (Start-ResizeDrag "$($sender.Tag)") { [void]$sender.CaptureMouse(); $evt.Handled = $true }
+        } catch { $script:Drag = $null } })
+        $strip.Add_MouseMove({ param($sender, $evt) try {
+            if ($script:Drag -and $sender.IsMouseCaptured) { Update-ResizeDrag }
+        } catch { $script:Drag = $null } })
+        $strip.Add_MouseLeftButtonUp({ param($sender, $evt) try {
+            $sender.ReleaseMouseCapture()
+            Stop-ResizeDrag
+        } catch { $script:Drag = $null } })
+        $strip.Add_LostMouseCapture({ param($sender, $evt) try { Stop-ResizeDrag } catch { $script:Drag = $null } })
+        [void]$wrap.Children.Add($strip)
+    }
+    $script:Window.Content = $wrap
+}
+Add-ResizeHandles
+
 # The right size before the window first shows.
+$script:UserScale = Read-WindowScale
 $space = [System.Windows.SystemParameters]::WorkArea
 [void](Set-WindowSize $space.Width $space.Height)
 

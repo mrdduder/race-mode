@@ -28,6 +28,8 @@ These choices appear in Setup when Windows sees two or more screens.
     Nothing is switched until you turn one off and press Save.
   - Show screen numbers: puts a big number on every screen that is on.
   - Opens on: pick the screen an app's window moves to when Race Mode opens it.
+  - Resize the window by dragging any edge or corner. Everything scales with it, and Race Mode
+    remembers the size. Double-click an edge to go back to the usual size.
     If that screen is off, the main screen is used. Apps that are already open
     are not moved. Apps that start in the tray or run as administrator, and
     overlays, cannot always be moved.
