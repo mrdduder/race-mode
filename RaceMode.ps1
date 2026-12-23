@@ -2576,7 +2576,8 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
         'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
         'UpdateButton','UpdateBox','AiBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
         'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton',
-        'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead')) {
+        'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead',
+        'LmuBox','ReportButton')) {
     $script:Ui[$name] = $script:Window.FindName($name)
 }
 
