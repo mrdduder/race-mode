@@ -1,7 +1,7 @@
 # Race Mode style "Carbon": cut corners, carbon weave and italic lettering (the 3.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Carbon 4.4.1'          # ends the names of this style's desktop icons
+$IconTag = 'Carbon 4.5'          # ends the names of this style's desktop icons
 $PinLogHeight = 0
 
 $ThemeXaml = @{
@@ -415,7 +415,7 @@ $MainXaml = @'
           <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
             <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <TextBlock Text="4.4.1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
+          <TextBlock Text="4.5" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -537,6 +537,7 @@ $MainXaml = @'
           <Button x:Name="SetupButton" Style="{StaticResource Primary}" Content="Setup" Width="160"/>
           <Button x:Name="ShortcutButton" Style="{StaticResource Pill}" Content="Create desktop shortcuts" DockPanel.Dock="Right"/>
           <Button x:Name="CheckButton" Style="{StaticResource Pill}" Content="Check apps" DockPanel.Dock="Right" Margin="0,0,10,0"/>
+          <Button x:Name="ReportButton" Style="{StaticResource Pill}" Content="Report a problem" DockPanel.Dock="Right" Margin="0,0,10,0"/>
         </DockPanel>
       </Grid>
 
@@ -639,8 +640,12 @@ $MainXaml = @'
           <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" DockPanel.Dock="Right" Margin="0,0,10,0"/>
           <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
                     ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
-          <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+          <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
+            <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
                     ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
+            <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
+                      ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
+          </StackPanel>
           <TextBlock Text="Closed apps are force closed. Save first." TextTrimming="CharacterEllipsis" ToolTip="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
         </DockPanel>
       </Grid>

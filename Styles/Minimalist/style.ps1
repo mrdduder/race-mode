@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 4.4.1'          # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 4.5'          # ends the names of this style's desktop icons
 $PinLogHeight = 110
 
 $ThemeXaml = @{
@@ -389,7 +389,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="4.4.1" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="4.5" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -511,6 +511,7 @@ $MainXaml = @'
               <TextBlock Text="Create desktop shortcuts" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
+          <Button x:Name="ReportButton" Style="{StaticResource Pill}" Height="52" Padding="22,0" Margin="8,0,0,0" Content="Report a problem"/>
           <Button x:Name="SetupButton" Style="{StaticResource Primary}" Height="52" Width="170" FontSize="16" DockPanel.Dock="Right">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,9,0"/>
@@ -619,8 +620,12 @@ $MainXaml = @'
           <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Height="44" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,10,0"/>
           <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
                     ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
-          <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+          <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
+            <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
                     ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
+            <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
+                      ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
+          </StackPanel>
           <TextBlock Text="Closed apps are force closed. Save first." TextTrimming="CharacterEllipsis" ToolTip="Apps set to close are force closed. Save your work first." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </DockPanel>
       </Grid>

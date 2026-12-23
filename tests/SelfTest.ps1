@@ -932,6 +932,84 @@ if ($stLoaded) {
             Assert-That $script:CloseAi 'AI apps could not be switched on again'
         }
 
+        Invoke-Case 'LMU graphics: each mode keeps its own, on a pretend LMU folder' {
+            $lmu = Join-Path $stTemp 'lmu'
+            $file = [System.IO.Path]::Combine($lmu, 'UserData', 'player', 'Settings.JSON')
+            $log = [System.IO.Path]::Combine($lmu, 'UserData', 'Log', 'trace.txt')
+            [void](New-Item -ItemType Directory -Path (Split-Path -Parent $file), (Split-Path -Parent $log) -Force)
+            $start = "{`r`n  `"Other`":{ `"Shadows`":9 },`r`n  `"Graphic Options`":{`r`n    `"Shadows`":3,`r`n    `"Shadows#`":`"0=Off {a} 4=Ultra`",`r`n    `"Motion blur`":1,`r`n    `"HUD`":2`r`n  }`r`n}`r`n"
+            function Set-Text([string]$Text) { [System.IO.File]::WriteAllBytes($file, $LmuEncoding.GetBytes($Text)) }
+            function Get-Text { return $LmuEncoding.GetString([System.IO.File]::ReadAllBytes($file)) }
+            function Set-LmuRan([string]$Flag) {
+                Start-Sleep -Milliseconds 100
+                Set-Content -LiteralPath $log -Value "start`r`nCommand line: LMU.exe $Flag"
+            }
+            Set-Text $start
+            try {
+                $script:LmuFolderOverride = $lmu
+                $script:LmuSwap = $false
+                Switch-LmuGraphics 'VR'
+                Assert-That ((Get-Text) -ceq $start -and -not (Test-Path -LiteralPath (Get-LmuStoreFile))) 'Something happened with the box off'
+                $script:LmuSwap = $true
+                Switch-LmuGraphics 'Monitor'
+                Assert-That ((Get-Text) -ceq $start) 'The first time should change nothing'
+                Switch-LmuGraphics 'VR'
+                Set-Text ($start.Replace('"Shadows":3', '"Shadows":1'))      # changed in the game, in VR
+                Set-LmuRan '+VR'
+                Switch-LmuGraphics 'Monitor'
+                Assert-That ((Get-Text) -ceq $start) "Monitor did not get its own graphics back: $(Get-Text)"
+                Switch-LmuGraphics 'VR'
+                Assert-That ((Get-Text) -ceq $start.Replace('"Shadows":3', '"Shadows":1')) 'The VR change was lost, or another part of the file changed'
+                Set-LmuRan ''                                               # run on the monitor while VR was in
+                Set-Text ($start.Replace('"Shadows":3', '"Shadows":2'))
+                Switch-LmuGraphics 'Monitor'
+                Switch-LmuGraphics 'VR'
+                Assert-That ((Get-Text) -match '"Shadows":1,') 'A monitor run overwrote the VR graphics'
+                Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir 'LMU backups')).Count -ge 1) 'No backup was made'
+                Set-Text '{ "nothing": 1 }'
+                $before = $script:Problems
+                Switch-LmuGraphics 'Monitor'
+                Assert-That ((Get-Text) -ceq '{ "nothing": 1 }' -and $script:Problems -gt $before) 'A file without graphics was changed or not reported'
+                $script:Problems = $before
+                $stNotes.Clear()
+            } finally {
+                $script:LmuSwap = $false
+                $script:LmuFolderOverride = ''
+                Remove-Item -LiteralPath (Get-LmuStoreFile) -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Invoke-Case 'The LMU choice is saved and reloaded' {
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Assert-That (-not $script:LmuSwap) 'It should be off until ticked'
+            Open-Setup
+            $script:Ui.LmuBox.IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $script:LmuSwap 'The choice was lost'
+            Open-Setup
+            Assert-That $script:Ui.LmuBox.IsChecked 'The box was not shown ticked'
+            $script:Ui.LmuBox.IsChecked = $false
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (-not $script:LmuSwap) 'It could not be switched off'
+        }
+
+        Invoke-Case 'A problem report holds no user name' {
+            $script:ReportFolder = $stTemp
+            try {
+                Set-Content -LiteralPath (Join-Path $SettingsDir 'last-run-log.txt') -Value "Found $env:USERPROFILE\Documents\x.exe on $env:COMPUTERNAME"
+                $zip = New-ProblemReport
+                Assert-That (Test-Path -LiteralPath $zip) 'No zip was made'
+                $out = Join-Path $stTemp 'report-open'
+                Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
+                $all = (Get-ChildItem -LiteralPath $out -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join ' '
+                Assert-That ($all -notlike "*$env:USERPROFILE*") 'The user folder is in the report'
+                Assert-That (Test-Path -LiteralPath (Join-Path $out 'pc.txt')) 'No PC details'
+            } finally { $script:ReportFolder = '' }
+        }
+
         Invoke-Case 'Only a newer release counts, and downloads only come from this project' {
             $from = "https://github.com/$AppRepo/releases"
             function New-Release($Tag, $Url) {

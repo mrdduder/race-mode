@@ -1,4 +1,4 @@
-# Race Mode 4.4.1 - one click switches between VR and monitor sim racing.
+# Race Mode 4.5 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.4.1'
+$AppVersion = '4.5'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -763,6 +763,9 @@ $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:CheckUpdates = $true
 $script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
+$script:LmuSwap = $false      # keep separate LMU graphics for VR and Monitor
+$script:LmuFolderOverride = ''   # used by the self-test
+$script:ReportFolder = ''         # where reports go; the Desktop unless the self-test says otherwise
 $script:Update = $null      # the newer release, once one has been found
 $script:UpdateTask = $null
 $script:MinWatch = @{}      # apps just started that still need minimizing
@@ -1227,6 +1230,7 @@ function Clear-Settings {
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
     $script:CloseAi = $true
+    $script:LmuSwap = $false
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
     foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
@@ -1261,6 +1265,7 @@ function Import-Settings {
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
             $script:CloseAi = ($saved.closeAi -ne $false)
+            $script:LmuSwap = ($saved.lmuSwap -eq $true)
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
             foreach ($name in $ModeNames) {
@@ -2115,6 +2120,238 @@ function Set-RigDisplay($Want) {
     return $true
 }
 
+# ===================== LMU GRAPHICS =====================
+
+# Le Mans Ultimate keeps one set of graphics settings for both VR and the monitor. With the
+# box in Setup ticked, Race Mode keeps a copy for each mode and puts the right one in when you
+# switch. Only the settings named here are changed. Everything else in the file stays as it was.
+$LmuKeys = @('Shadows', 'Shadow Blur', 'Screen Space Ambient Occlusion', 'Headlights On Cars', 'Max Visible Vehicles',
+    'Opponent Detail', 'Player Detail', 'Pitcrew Detail Level', 'Live TV Displays', 'Track Detail', 'Special FX', 'Soft Particles',
+    'Environment Reflections', 'Road Reflections', 'Rain FX Quality', 'Transparency AA', 'Motion blur', 'Wind and Crowd Motion',
+    'Texture Detail', 'Texture Filter', 'Max Framerate')
+$LmuValue = 'true|false|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?'
+# One byte per character, so the parts that are not changed are written back exactly.
+$LmuEncoding = [System.Text.Encoding]::GetEncoding(28591)
+
+# The folder LMU is installed in, or $null. Steam's own list covers every library drive.
+function Find-LmuFolder {
+    if ($script:LmuFolderOverride) { $roots = @(); $folders = @($script:LmuFolderOverride) }
+    else {
+        $roots = @()
+        try { $roots += "$((Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath)".Replace('/', '\') } catch { }
+        if ($Apps['Steam'] -and $Apps['Steam'].Path -like '*.exe') { $roots += Split-Path -Parent $Apps['Steam'].Path }
+        $libraries = @()
+        foreach ($root in @($roots | Where-Object { $_ })) {
+            $libraries += $root
+            $list = [System.IO.Path]::Combine($root, 'steamapps', 'libraryfolders.vdf')
+            if (-not (Test-Path -LiteralPath $list)) { continue }
+            foreach ($match in [regex]::Matches((Get-Content -LiteralPath $list -Raw -Encoding UTF8), '"path"\s+"([^"]+)"')) {
+                $libraries += $match.Groups[1].Value.Replace('\\', '\')
+            }
+        }
+        $folders = @($libraries | ForEach-Object { [System.IO.Path]::Combine($_, 'steamapps', 'common', 'Le Mans Ultimate') })
+    }
+    foreach ($folder in $folders) {
+        if (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, 'UserData', 'player', 'Settings.JSON'))) { return $folder }
+    }
+    return $null
+}
+
+# Where the "Graphic Options" block starts and ends. Brackets inside quoted text do not count.
+function Get-LmuBlock([string]$Text) {
+    $found = [regex]::Matches($Text, '"Graphic Options"\s*:\s*\{')
+    if ($found.Count -ne 1) { throw 'The graphics section of Settings.JSON was not found, or is there twice.' }
+    $start = $found[0].Index + $found[0].Length - 1
+    $depth = 0
+    foreach ($match in [regex]::Matches($Text.Substring($start), '"(?:[^"\\]|\\.)*"|\{|\}')) {
+        if ($match.Value -eq '{') { $depth++ }
+        elseif ($match.Value -eq '}') {
+            $depth--
+            if ($depth -eq 0) { return @{ Start = $start; Length = $match.Index + 1 } }
+        }
+    }
+    throw 'The graphics section of Settings.JSON is not complete.'
+}
+
+function Get-LmuPattern([string]$Key) { return '"' + [regex]::Escape($Key) + '"\s*:\s*(?<v>' + $LmuValue + ')' }
+
+# The graphics settings as they are in the file now.
+function Read-LmuValues([string]$Text) {
+    $at = Get-LmuBlock $Text
+    $block = $Text.Substring($at.Start, $at.Length)
+    $values = [ordered]@{}
+    foreach ($key in $LmuKeys) {
+        $match = [regex]::Match($block, (Get-LmuPattern $key))
+        if ($match.Success) { $values[$key] = $match.Groups['v'].Value }
+    }
+    return $values
+}
+
+# The file's text with a saved set put in. A setting the file does not have is not added.
+function Set-LmuValues([string]$Text, $Values) {
+    $at = Get-LmuBlock $Text
+    $block = $Text.Substring($at.Start, $at.Length)
+    foreach ($key in $LmuKeys) {
+        $value = "$($Values[$key])"
+        if (-not $value -or $value -notmatch "^(?:$LmuValue)$") { continue }
+        $match = [regex]::Match($block, (Get-LmuPattern $key))
+        if (-not $match.Success) { continue }
+        $part = $match.Groups['v']
+        $block = $block.Substring(0, $part.Index) + $value + $block.Substring($part.Index + $part.Length)
+    }
+    return $Text.Substring(0, $at.Start) + $block + $Text.Substring($at.Start + $at.Length)
+}
+
+# 'VR' or 'Monitor': how LMU was started the last time it ran after $Since, from its own log.
+# '' if it has not run since then, or the log does not say.
+function Get-LmuLastRun([string]$Folder, [datetime]$Since) {
+    try {
+        $logs = [System.IO.Path]::Combine($Folder, 'UserData', 'Log')
+        if (-not (Test-Path -LiteralPath $logs)) { return '' }
+        $log = Get-ChildItem -LiteralPath $logs -Filter 'trace*.txt' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if (-not $log -or $log.LastWriteTimeUtc -le $Since) { return '' }
+        $line = Get-Content -LiteralPath $log.FullName -TotalCount 80 | Where-Object { $_ -match 'Command line:' } | Select-Object -First 1
+        if (-not $line) { return '' }
+        if ($line -match '\+(VR|XR)\b') { return 'VR' }
+        return 'Monitor'
+    } catch { return '' }
+}
+
+function Get-LmuStoreFile { return [System.IO.Path]::Combine($SettingsDir, 'lmu-graphics.json') }
+
+function Read-LmuStore {
+    $store = @{ InPlace = ''; Switched = [datetime]::MinValue; VR = $null; Monitor = $null }
+    $file = Get-LmuStoreFile
+    if (-not (Test-Path -LiteralPath $file)) { return $store }
+    $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+    $store.InPlace = "$($saved.inPlace)"
+    if ($saved.switched) { $store.Switched = New-Object DateTime ([long]$saved.switched), ([DateTimeKind]::Utc) }
+    foreach ($name in $ModeNames) {
+        if (-not $saved.$name) { continue }
+        $values = [ordered]@{}
+        foreach ($item in $saved.$name.PSObject.Properties) { $values[$item.Name] = "$($item.Value)" }
+        $store[$name] = $values
+    }
+    return $store
+}
+
+function Save-LmuStore($Store) {
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $data = [ordered]@{ inPlace = $Store.InPlace; switched = "$($Store.Switched.Ticks)"; VR = $Store.VR; Monitor = $Store.Monitor }
+    $file = Get-LmuStoreFile
+    Set-Content -LiteralPath "$file.tmp" -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8
+    Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+}
+
+# The ten newest copies of LMU's file are kept.
+function Backup-LmuFile([string]$File) {
+    $folder = [System.IO.Path]::Combine($SettingsDir, 'LMU backups')
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    Copy-Item -LiteralPath $File -Destination ([System.IO.Path]::Combine($folder, "Settings-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').JSON"))
+    Get-ChildItem -LiteralPath $folder -Filter 'Settings-*.JSON' | Sort-Object Name -Descending | Select-Object -Skip 10 |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
+function Test-LmuJson([string]$Text) {
+    try {
+        $bytes = $LmuEncoding.GetBytes($Text)
+        [void]([System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json)
+        return $true
+    } catch { return $false }
+}
+
+# Puts this mode's LMU graphics in. What you changed in the game is saved to the set it
+# belongs to first. Only reached when no game is running (LMU rewrites the file as it closes).
+function Switch-LmuGraphics([string]$ModeName) {
+    if (-not $script:LmuSwap) { return }
+    try {
+        $folder = Find-LmuFolder
+        if (-not $folder) { Write-Problem 'LMU graphics: Le Mans Ultimate was not found. Start it once, then try again.'; return }
+        $file = [System.IO.Path]::Combine($folder, 'UserData', 'player', 'Settings.JSON')
+        $text = $LmuEncoding.GetString([System.IO.File]::ReadAllBytes($file))
+        $live = Read-LmuValues $text
+        if (-not $live.Count) { Write-Problem 'LMU graphics: none of the graphics settings were found, so nothing was changed.'; return }
+        $store = Read-LmuStore
+        if (-not $store.VR -or -not $store.Monitor) {
+            # First time: both sets start as what you have now.
+            if (-not $store.VR) { $store.VR = $live }
+            if (-not $store.Monitor) { $store.Monitor = $live }
+            $store.InPlace = $ModeName
+            $store.Switched = [datetime]::UtcNow
+            Save-LmuStore $store
+            Write-Log "LMU graphics: saved what you have now for both modes. Change them in the game and each mode keeps its own."
+            return
+        }
+        if ($store.InPlace -eq $ModeName) { return }
+        # Saved back only if LMU was really last run in the mode whose set is in.
+        $ran = Get-LmuLastRun $folder $store.Switched
+        if ($ran -and ($ran -eq $store.InPlace -or -not $store.InPlace)) { $store[$ran] = $live }
+        elseif ($ran) { Write-Log "LMU graphics: LMU was last run in $ran while the $($store.InPlace) graphics were in, so nothing was saved from it." }
+        $next = Set-LmuValues $text $store[$ModeName]
+        if ($next -cne $text) {
+            if ((Test-LmuJson $text) -and -not (Test-LmuJson $next)) { throw 'The change would have damaged Settings.JSON.' }
+            Backup-LmuFile $file
+            [System.IO.File]::WriteAllBytes("$file.racemode", $LmuEncoding.GetBytes($next))
+            Move-Item -LiteralPath "$file.racemode" -Destination $file -Force
+        }
+        $store.InPlace = $ModeName
+        $store.Switched = [datetime]::UtcNow
+        Save-LmuStore $store
+        Write-Log "LMU graphics: $ModeName settings are in."
+    } catch { Write-Problem "LMU graphics were not changed: $($_.Exception.Message)" }
+}
+
+# Switched off in Setup: which set is in is no longer known, but both saved sets are kept.
+function Reset-LmuInPlace {
+    try {
+        if (-not (Test-Path -LiteralPath (Get-LmuStoreFile))) { return }
+        $store = Read-LmuStore
+        $store.InPlace = ''
+        Save-LmuStore $store
+    } catch { Write-Log "Could not update the saved LMU graphics: $($_.Exception.Message)" }
+}
+
+# ===================== PROBLEM REPORT =====================
+
+# Takes your Windows user name and PC name out of text that will be shared.
+function Hide-Personal([string]$Text) {
+    if ($env:USERPROFILE) {
+        $Text = $Text -ireplace [regex]::Escape($env:USERPROFILE.Replace('\', '\\')), 'C:\\Users\\USER'
+        $Text = $Text -ireplace [regex]::Escape($env:USERPROFILE), 'C:\Users\USER'
+    }
+    foreach ($pair in @(@($env:USERNAME, 'USER'), @($env:COMPUTERNAME, 'PC'))) {
+        if ($pair[0] -and $pair[0].Length -ge 3) { $Text = $Text -ireplace "(?<![A-Za-z0-9])$([regex]::Escape($pair[0]))(?![A-Za-z0-9])", $pair[1] }
+    }
+    return $Text
+}
+
+# Puts a zip on the Desktop with what is needed to help: nothing is sent anywhere.
+function New-ProblemReport {
+    $info = @("Race Mode $AppVersion, $StyleName style, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "Windows $([Environment]::OSVersion.Version)")
+    try { $info += "Processor: $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)" } catch { }
+    try { $info += @(Get-CimInstance Win32_VideoController | ForEach-Object { "Graphics: $($_.Name), driver $($_.DriverVersion)" }) } catch { }
+    try { $info += "Memory: $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB" } catch { }
+    try { $info += "Main screen: $(Format-Screen (Get-CurrentScreen)), scaling $(Get-CurrentScale)%" } catch { }
+    $info += "Last mode: $(Get-LastMode)"
+    $where = $script:ReportFolder
+    if (-not $where) { $where = [Environment]::GetFolderPath('Desktop') }
+    $work = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "RaceModeReport-$([guid]::NewGuid().ToString('N'))")
+    $zip = [System.IO.Path]::Combine($where, "RaceMode-report-$(Get-Date -Format 'yyyyMMdd-HHmmss').zip")
+    try {
+        [void][System.IO.Directory]::CreateDirectory($work)
+        Set-Content -LiteralPath ([System.IO.Path]::Combine($work, 'pc.txt')) -Value (Hide-Personal ($info -join [Environment]::NewLine)) -Encoding UTF8
+        foreach ($name in 'last-run-log.txt', 'settings.json') {
+            $from = [System.IO.Path]::Combine($SettingsDir, $name)
+            if (-not (Test-Path -LiteralPath $from)) { continue }
+            Set-Content -LiteralPath ([System.IO.Path]::Combine($work, $name)) -Value (Hide-Personal (Get-Content -LiteralPath $from -Raw -Encoding UTF8)) -Encoding UTF8
+        }
+        Compress-Archive -Path ([System.IO.Path]::Combine($work, '*')) -DestinationPath $zip -Force
+    } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Log "Report saved: $(Split-Path -Leaf $zip)"
+    Write-Log 'Nothing was sent. Look through it, then attach it to your post in the Race Mode Discord.'
+    return $zip
+}
+
 # ===================== ACTIONS =====================
 
 function Get-RunningGame { return (Get-Process -Name $GameProcesses -ErrorAction SilentlyContinue | Select-Object -First 1) }
@@ -2141,6 +2378,7 @@ function Invoke-RigMode([string]$ModeName) {
 
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
+        Switch-LmuGraphics $ModeName
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count -eq 0) { Write-Log "Already in $ModeName mode. Nothing to do."; return }
         Write-Log "Already in $ModeName mode. Opening only what is not running:"
@@ -2156,6 +2394,7 @@ function Invoke-RigMode([string]$ModeName) {
     else { Stop-Apps 'CloseSwitch' }
     # AI apps are not part of the rig, so these are closed even right after the PC has started.
     Stop-AiApps
+    Switch-LmuGraphics $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
@@ -2231,6 +2470,13 @@ function Invoke-Check {
     if ($script:CloseAi) {
         $ai = @(Get-AiProcesses)
         if ($ai.Count) { Write-Log "AI apps running now, closed on a switch and on Close All: $((@($ai | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')" }
+    }
+    if ($script:LmuSwap) {
+        if (Find-LmuFolder) {
+            $in = ''
+            try { $in = (Read-LmuStore).InPlace } catch { }
+            if ($in) { Write-Log "LMU graphics: found. The $in settings are in." } else { Write-Log 'LMU graphics: found. They are saved on your next mode switch.' }
+        } else { Write-Log 'LMU graphics: Le Mans Ultimate was NOT FOUND.' }
     }
     $left = @(Get-LeftAdmin)
     foreach ($key in $script:AppOrder) {
@@ -3120,6 +3366,7 @@ function Open-Setup {
     $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
     $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
     $script:Ui.AiBox.IsChecked = $script:CloseAi
+    $script:Ui.LmuBox.IsChecked = $script:LmuSwap
 
     if ($script:Configured) {
         $script:Ui.SetupIntro.Text = 'Change anything below, then press Save.'
@@ -3308,9 +3555,10 @@ function Save-Setup {
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
     $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = $order })
     Clear-LeftAdmin
+    if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
     if ($changed) { Set-LastMode '' }
     Import-Settings
     Close-Setup
@@ -3476,6 +3724,10 @@ $script:Ui.MonitorCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Inv
 $script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-CloseAll } 'Closing apps...' } else { Open-Setup } } })
 $script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
 $script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
+$script:Ui.ReportButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked {
+    $zip = New-ProblemReport
+    Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$zip`""
+} 'Saving a report...' } })
 $script:Ui.SetupButton.Add_Click({ Invoke-Safely { Open-Setup } })
 $script:Ui.CancelButton.Add_Click({ Invoke-Safely { Close-Setup } })
 $script:Ui.SaveButton.Add_Click({ Invoke-Safely { Save-Setup } })

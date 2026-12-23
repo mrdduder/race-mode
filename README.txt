@@ -1,4 +1,4 @@
-RACE MODE 4.4.1
+RACE MODE 4.5
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -37,6 +37,24 @@ These choices appear in Setup when Windows sees two or more screens.
     Windows, so Race Mode cannot switch those off separately.
   - Close All Apps leaves your screens as they are. If a screen stays off,
     press a mode that has it on, or press Windows key + P and choose Extend.
+
+
+LE MANS ULTIMATE GRAPHICS (optional)
+LMU uses one set of graphics settings for VR and monitor. Tick "Separate LMU
+graphics per mode" in Setup and press Save, and each mode keeps its own.
+  - Your first switch saves what you have now for both. Nothing changes yet.
+  - Then tune each mode in the game as usual. Race Mode keeps the changes.
+  - It swaps only graphics such as shadows, reflections, visible cars, textures
+    and the frame cap. HUD, FOV and controls are never touched.
+  - Close LMU before switching. A copy of the file is kept each time in
+    Settings > LMU backups (the newest ten).
+  - If another app also swaps LMU's graphics, use only one of them.
+
+
+REPORT A PROBLEM
+The button on the main screen puts a zip on your Desktop with your PC's main
+parts, your last activity log and your Race Mode settings, with your user name
+and PC name taken out. Nothing is sent. Look through it, then attach it in Discord.
 
 
 AI APPS (Claude, ChatGPT, Gemini and more)
