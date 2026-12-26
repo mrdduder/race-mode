@@ -1095,10 +1095,66 @@ if ($stLoaded) {
                     $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
                     $stream = [System.IO.File]::Create((Join-Path $stResults 'close-all-question.png'))
                     try { $png.Save($stream) } finally { $stream.Dispose() }
+                    # Every button must show as a button: its face has to differ from the box behind it.
+                    foreach ($name in 'BothButton', 'OnlyButton') {
+                        $part = $ask.Window.FindName($name)
+                        $colours = foreach ($y in ($part.ActualHeight / 2), -5) {
+                            $at = $part.TranslatePoint((New-Object System.Windows.Point(18, $y)), $visual)
+                            $pixel = New-Object byte[] 4
+                            $bitmap.CopyPixels((New-Object System.Windows.Int32Rect([int]$at.X, [int]$at.Y, 1, 1)), $pixel, 4, 0)
+                            ,$pixel
+                        }
+                        $apart = 0
+                        foreach ($i in 0, 1, 2) { $apart += [math]::Abs([int]$colours[0][$i] - [int]$colours[1][$i]) }
+                        $least = $(if ($name -eq 'BothButton') { 60 } else { 6 })
+                        Assert-That ($apart -ge $least) "$name cannot be seen (colour difference $apart)"
+                    }
                 }
                 Invoke-Click $button
                 Assert-That ($ask.Pick.Value -eq $pair[1]) "$($pair[0]) answered '$($ask.Pick.Value)'"
             }
+        }
+
+        Invoke-Case 'No text on the four cards is cut off, with the longest names' {
+            function Get-ScreenList { New-FakeScreens 4 }
+            function Find-Text($Node) {
+                if ($Node -is [System.Windows.Controls.TextBlock]) { if ($Node.IsVisible -and $Node.Text) { $Node }; return }
+                for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Node); $i++) {
+                    Find-Text ([System.Windows.Media.VisualTreeHelper]::GetChild($Node, $i))
+                }
+            }
+            $cut = New-Object System.Collections.Generic.List[string]
+            try {
+                $script:Configured = $true
+                foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Sim = 'LMU'; $Screens[$mode].Screen = '3840,2160,144' }
+                Set-HomeView 'Apps'
+                foreach ($last in '', 'VR', 'Monitor') {
+                    Set-LastMode $last
+                    Update-Cards
+                    $script:Window.UpdateLayout()
+                    Update-Ui
+                    foreach ($name in 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard') {
+                        foreach ($text in @(Find-Text $script:Ui[$name])) {
+                            $face = New-Object System.Windows.Media.Typeface($text.FontFamily, $text.FontStyle, $text.FontWeight, $text.FontStretch)
+                            $full = New-Object System.Windows.Media.FormattedText($text.Text, [System.Globalization.CultureInfo]::CurrentUICulture, [System.Windows.FlowDirection]::LeftToRight, $face, $text.FontSize, [System.Windows.Media.Brushes]::Black)
+                            $short = $false
+                            if ($text.TextWrapping -eq 'NoWrap') { $short = ($full.Width -gt $text.ActualWidth + 1.5) }
+                            else {
+                                $full.MaxTextWidth = $text.ActualWidth + 1
+                                $short = ($full.Height -gt $text.ActualHeight + 3)
+                            }
+                            $part = $text
+                            while ($part -and $part -ne $script:Ui[$name] -and -not $short) {
+                                if (-not $part.ClipToBounds -and [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($part)) { $short = $true }
+                                $part = [System.Windows.Media.VisualTreeHelper]::GetParent($part)
+                            }
+                            if ($short) { $cut.Add("$name '$($text.Text -replace '\s+', ' ')' (last mode '$last')") }
+                        }
+                    }
+                    Save-Picture (Join-Path $stResults "long-names-$(if ($last) { $last } else { 'none' }).png")
+                }
+            } finally { Reset-Screens; Set-LastMode ''; Update-Cards }
+            Assert-That ($cut.Count -eq 0) "Cut off: $(($cut | Select-Object -Unique) -join '; ')"
         }
 
         Invoke-Case 'LMU graphics: each mode keeps its own, on a pretend LMU folder' {

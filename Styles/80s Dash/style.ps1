@@ -1111,6 +1111,8 @@ function Set-TileLook($tile, [bool]$running) {
 function Initialize-Row($row) { }
 
 # The two looks of a screen button: on ($yes) and off ($no). This style needs nothing extra.
+function Initialize-Dialog($buttons) { }
+
 function Initialize-Chip($yes, $no) { }
 
 function Initialize-FindRow($row, $browse) {

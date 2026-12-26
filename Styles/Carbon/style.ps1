@@ -944,6 +944,11 @@ function Set-TileLook($tile, [bool]$running) {
 function Initialize-Row($row) { Set-AngleClip $row }
 
 # The two looks of a screen button: on ($yes) and off ($no).
+# The buttons of the Close All question get the same cut corners.
+function Initialize-Dialog($buttons) {
+    foreach ($button in $buttons) { Enable-Angle $button 10 }
+}
+
 function Initialize-Chip($yes, $no) {
     foreach ($button in $yes, $no) { Enable-Angle $button 8 }
 }

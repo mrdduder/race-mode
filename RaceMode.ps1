@@ -2597,6 +2597,7 @@ function New-CloseBox {
     $box.FindName('BothButton').Add_Click({ $pick.Value = 'Switch'; $box.Close() }.GetNewClosure())
     $box.FindName('OnlyButton').Add_Click({ $pick.Value = 'Close'; $box.Close() }.GetNewClosure())
     $box.FindName('NoButton').Add_Click({ $box.Close() }.GetNewClosure())
+    Initialize-Dialog @('BothButton', 'OnlyButton', 'NoButton' | ForEach-Object { $box.FindName($_) })
     return @{ Window = $box; Pick = $pick }
 }
 
