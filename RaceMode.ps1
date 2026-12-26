@@ -1,4 +1,4 @@
-# Race Mode 4.6 - one click switches between VR and monitor sim racing.
+# Race Mode 4.6.1 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.6'
+$AppVersion = '4.6.1'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -1634,7 +1634,7 @@ function Get-VrMatch($Proc) {
 
 # The running VR headset programs, leaving out any that belong to the apps in $Keep.
 function Get-VrProcesses($Keep) {
-    $names = @(foreach ($key in $Keep) { if ($Apps[$key]) { $Apps[$key].Processes; $Apps[$key].CloseAlso } })
+    $names = @(foreach ($key in $Keep) { if ($key -and $Apps[$key]) { $Apps[$key].Processes; $Apps[$key].CloseAlso } })
     Get-Process | Where-Object { [bool](Get-VrMatch $_) -and -not (Test-NameMatch $_.ProcessName $names) }
 }
 
@@ -1650,7 +1650,8 @@ function Get-VrLabel($Process) {
 # the new mode is about to use.
 function Stop-VrApps([string]$Column, $Open) {
     if (-not $script:CloseVr) { return }
-    $keep = @($Open) + @($script:AppOrder | Where-Object { -not $Apps[$_].$Column })
+    # Close All passes no $Open, so empty entries are dropped before they are used as app names.
+    $keep = @(@($Open) + @($script:AppOrder | Where-Object { -not $Apps[$_].$Column }) | Where-Object { $_ })
     $found = @(Get-VrProcesses $keep)
     if ($found.Count -eq 0) { return }
     Write-Log "Closing VR apps: $((@($found | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')"

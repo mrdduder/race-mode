@@ -27,9 +27,11 @@ function Write-Report([string]$Line, [string]$Color = 'Gray') {
 
 function Invoke-Case([string]$Title, $Body) {
     $stNotes.Clear()
+    $script:stCrashes = @()
     try {
         & $Body
         if ($stNotes.Count) { throw "The app showed a message: $($stNotes -join ' | ')" }
+        if ($script:stCrashes.Count) { throw "The app hit an error: $($script:stCrashes -join ' | ')" }
         $script:stPass++
         Write-Report "PASS  $Title" 'Green'
     } catch {
@@ -79,6 +81,7 @@ if ($stLoaded) {
     # The question Close All asks would stop the test, so it is answered from here.
     $script:stAsked = 0
     $script:stChoice = 'Close'
+    $stRealChoice = ${function:Read-CloseChoice}
     function Read-CloseChoice { $script:stAsked++; return $script:stChoice }
     $stRealStopVr = ${function:Stop-VrApps}
     $script:stVrCalls = New-Object System.Collections.Generic.List[string]
@@ -93,6 +96,12 @@ if ($stLoaded) {
 
     # Message boxes would stop the test, so they are collected instead.
     function Show-Note([string]$Text) { $stNotes.Add($Text) }
+    # The app catches its own errors and only logs them, so they are noted here for Invoke-Case.
+    $stRealProblem = ${function:Write-Problem}
+    function Write-Problem([string]$Text) {
+        if ($Text -like 'ERROR:*') { $script:stCrashes += $Text }
+        & $stRealProblem $Text
+    }
 
     function Invoke-Click($Button) {
         $Button.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
@@ -1112,6 +1121,131 @@ if ($stLoaded) {
                 }
                 Invoke-Click $button
                 Assert-That ($ask.Pick.Value -eq $pair[1]) "$($pair[0]) answered '$($ask.Pick.Value)'"
+            }
+        }
+
+        # The cases above swap out the question and both closers to test one thing at a time. This one
+        # presses the real cards with all three in place. The two searches are only narrowed to
+        # stand-ins, so no real app on this PC is ever closed, and no screen is ever switched.
+        Invoke-Case 'The real cards: Close All asks, then closes apps, headset apps and AI apps' {
+            $realBase = Join-Path $stTemp 'real'
+            $files = [ordered]@{
+                beyond = 'beyond\BeyondHID.exe'
+                folder = 'steamapps\common\Bigscreen Beyond Driver\bin\AnyHelper.exe'
+                claude = 'AnthropicClaude\app-1.0\Claude.exe'
+            }
+            $script:stProcs = @{}
+            $script:stMine = @()
+            function Start-StandIns {
+                foreach ($name in @($files.Keys)) {
+                    if ($script:stProcs[$name]) { $script:stProcs[$name].Refresh(); if (-not $script:stProcs[$name].HasExited) { continue } }
+                    $full = Join-Path $realBase $files[$name]
+                    if (-not (Test-Path -LiteralPath $full)) {
+                        [void](New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force)
+                        Copy-Item -LiteralPath $stDummy -Destination $full
+                    }
+                    $script:stProcs[$name] = Start-Process -FilePath $full -PassThru
+                    $script:stMine += $script:stProcs[$name].Id
+                }
+                Start-Sleep -Milliseconds 1500
+            }
+            function Assert-StandIns([string[]]$Gone, [string[]]$Left, [string]$Why) {
+                foreach ($name in $Gone) { $script:stProcs[$name].Refresh(); Assert-That $script:stProcs[$name].HasExited "$Why : $name was not closed" }
+                foreach ($name in $Left) { $script:stProcs[$name].Refresh(); Assert-That (-not $script:stProcs[$name].HasExited) "$Why : $name was closed" }
+            }
+
+            $keep = @{}
+            foreach ($name in 'Get-VrProcesses', 'Get-AiProcesses', 'Stop-VrApps', 'Stop-AiApps', 'Read-CloseChoice', 'New-CloseBox', 'Set-RigDisplay', 'Set-RigScreens') {
+                $keep[$name] = (Get-Item "function:$name").ScriptBlock
+            }
+            $script:stGetVr = $keep['Get-VrProcesses']
+            $script:stGetAi = $keep['Get-AiProcesses']
+            $script:stMakeBox = $keep['New-CloseBox']
+            $script:stWanted = @()
+            $script:stBox = $null
+            $script:stPress = ''
+            $script:stShown = 0
+            $script:stTicks = 0
+            $timer = New-Object System.Windows.Threading.DispatcherTimer
+            $timer.Interval = [TimeSpan]::FromMilliseconds(300)
+            $timer.Add_Tick({
+                if (-not $script:stBox -or -not $script:stBox.Window.IsVisible) { return }
+                $box = $script:stBox
+                $script:stBox = $null
+                $script:stShown++
+                $box.Window.FindName($script:stPress).RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+                if ($box.Window.IsVisible) { $box.Window.Close() }
+            })
+            try {
+                Set-Item function:script:Get-VrProcesses { param($Keep) @(& $script:stGetVr $Keep | Where-Object { $script:stMine -contains $_.Id }) }
+                Set-Item function:script:Get-AiProcesses { @(& $script:stGetAi | Where-Object { $script:stMine -contains $_.Id }) }
+                Set-Item function:script:Stop-VrApps $stRealStopVr
+                Set-Item function:script:Stop-AiApps $stRealStopAi
+                Set-Item function:script:Read-CloseChoice $stRealChoice
+                Set-Item function:script:New-CloseBox { $script:stBox = & $script:stMakeBox; return $script:stBox }
+                Set-Item function:script:Set-RigDisplay { param($Want) $script:stWanted += [string]$Want.Screen; return $true }
+                Set-Item function:script:Set-RigScreens { param($ModeName) return $true }
+
+                $Apps.Clear()
+                $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
+                $script:AppOrder = @('my_dummy')
+                Reset-Screens
+                $Screens['VR'].Screen = '800,600,60'
+                $Screens['Monitor'].Screen = '640,480,60'
+                $script:Configured = $true
+                $script:CloseVr = $true
+                $script:CloseAi = $true
+                $others = @(Get-RigProcesses | Where-Object { $_.ProcessName -ne 'RaceModeDummy' })
+                Assert-That ($others.Count -eq 0) 'Stopped for safety: other programs matched the dummy'
+                $timer.Start()
+
+                foreach ($answer in @(
+                    @{ Press = 'BothButton'; Closes = $true;  Screen = $true },
+                    @{ Press = 'OnlyButton'; Closes = $true;  Screen = $false },
+                    @{ Press = 'NoButton';   Closes = $false; Screen = $false })) {
+                    $press = $answer.Press
+                    Set-LastMode ''
+                    Invoke-Click $script:Ui.VrCard
+                    Assert-That (Get-DummyId) "$press : VR Gaming did not open the app"
+                    Start-StandIns
+                    $script:Ui.LogBox.Clear()
+                    $script:stWanted = @()
+                    $script:stShown = 0
+                    $script:stPress = $press
+                    $script:Problems = 0
+                    Invoke-Click $script:Ui.CloseCard
+                    Assert-That ($script:stShown -eq 1) "$press : the question was shown $($script:stShown) time(s)"
+                    Assert-That ($script:Problems -eq 0) "$press : a problem was reported: $($script:Ui.LogBox.Text)"
+                    if ($answer.Closes) {
+                        Assert-StandIns @('beyond', 'folder', 'claude') @() $press
+                        Assert-That (-not (Get-DummyId)) "$press : the listed app was not closed"
+                        foreach ($line in 'All closed.', 'VR apps closed.', 'AI apps closed.') {
+                            Assert-That ($script:Ui.LogBox.Text.Contains($line)) "$press : the log does not say '$line'"
+                        }
+                    } else {
+                        Assert-StandIns @() @('beyond', 'folder', 'claude') $press
+                        Assert-That (Get-DummyId) 'Cancel closed the listed app'
+                    }
+                    $switched = $script:stWanted -contains '640,480,60'
+                    Assert-That ($switched -eq $answer.Screen) "$press : screen switched = $switched"
+                }
+
+                # Monitor Gaming closes them too.
+                Start-StandIns
+                $script:Problems = 0
+                Invoke-Click $script:Ui.MonitorCard
+                Assert-That ($script:Problems -eq 0) "Monitor Gaming reported a problem: $($script:Ui.LogBox.Text)"
+                Assert-StandIns @('beyond', 'folder', 'claude') @() 'Monitor Gaming'
+            } finally {
+                $timer.Stop()
+                foreach ($name in @($keep.Keys)) { Set-Item "function:script:$name" $keep[$name] }
+                foreach ($id in $script:stMine) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+                Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+                Set-LastMode ''
+                $script:Problems = 0
+                $Apps.Clear()
+                $script:AppOrder = @()
             }
         }
 
