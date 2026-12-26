@@ -450,7 +450,7 @@ $MainXaml = @'
                 <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
                   <TextBlock x:Name="VrTitle" Text="VR Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
                 </Viewbox>
-                <TextBlock x:Name="VrSimName" Height="20" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="VrSimName" MinHeight="20" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="VrDetail" Foreground="{DynamicResource DetailText}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
             </Grid>
@@ -468,7 +468,7 @@ $MainXaml = @'
                 <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
                   <TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
                 </Viewbox>
-                <TextBlock x:Name="MonitorSimName" Height="20" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="MonitorSimName" MinHeight="20" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="MonitorDetail" Foreground="{DynamicResource DetailText}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
             </Grid>

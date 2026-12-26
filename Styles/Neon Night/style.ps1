@@ -539,7 +539,7 @@ $MainXaml = @'
               <Image x:Name="VrImage" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock x:Name="VrTitle" Text="VR Gaming" FontSize="17" FontWeight="Bold"/></Viewbox>
-<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="20"><TextBlock x:Name="VrSimName" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource VrAccent}" Height="20"/></Viewbox>
+<TextBlock x:Name="VrSimName" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource VrAccent}" MinHeight="20" TextWrapping="Wrap"/>
 <TextBlock x:Name="VrDetail" Foreground="{DynamicResource DetailText}" FontSize="11" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
               </StackPanel>
               <Border CornerRadius="3" Background="{DynamicResource BadgeBg}" Padding="7,2" Visibility="{Binding Visibility, ElementName=VrBadge}" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,11,11,0"><TextBlock x:Name="VrBadge" Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BadgeText}" Visibility="Hidden"/></Border>
@@ -551,7 +551,7 @@ $MainXaml = @'
               <Image x:Name="MonitorImage" Width="38" Height="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontSize="17" FontWeight="Bold"/></Viewbox>
-<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="20"><TextBlock x:Name="MonitorSimName" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource MonAccent}" Height="20"/></Viewbox>
+<TextBlock x:Name="MonitorSimName" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource MonAccent}" MinHeight="20" TextWrapping="Wrap"/>
 <TextBlock x:Name="MonitorDetail" Foreground="{DynamicResource DetailText}" FontSize="11" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
               </StackPanel>
               <Border CornerRadius="3" Background="{DynamicResource BadgeBg}" Padding="7,2" Visibility="{Binding Visibility, ElementName=MonitorBadge}" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,11,11,0"><TextBlock x:Name="MonitorBadge" Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BadgeText}" Visibility="Hidden"/></Border>

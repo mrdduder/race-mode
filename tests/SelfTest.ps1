@@ -1126,9 +1126,13 @@ if ($stLoaded) {
             $cut = New-Object System.Collections.Generic.List[string]
             try {
                 $script:Configured = $true
-                foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Sim = 'LMU'; $Screens[$mode].Screen = '3840,2160,144' }
+                foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Screen = '3840,2160,144' }
                 Set-HomeView 'Apps'
-                foreach ($last in '', 'VR', 'Monitor') {
+                # Le Mans Ultimate and the longest sim name there is.
+                $longest = $Sims.Keys | Sort-Object { $Sims[$_].Name.Length } | Select-Object -Last 1
+                foreach ($round in @(foreach ($sim in 'LMU', $longest) { foreach ($last in '', 'VR', 'Monitor') { ,@($sim, $last) } })) {
+                    $sim, $last = $round
+                    foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Sim = $sim }
                     Set-LastMode $last
                     Update-Cards
                     $script:Window.UpdateLayout()
@@ -1148,10 +1152,10 @@ if ($stLoaded) {
                                 if ($part -is [System.Windows.FrameworkElement] -and -not $part.ClipToBounds -and [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($part)) { $short = $true }
                                 $part = [System.Windows.Media.VisualTreeHelper]::GetParent($part)
                             }
-                            if ($short) { $cut.Add("$name '$($text.Text -replace '\s+', ' ')' (last mode '$last')") }
+                            if ($short) { $cut.Add("$name '$($text.Text -replace '\s+', ' ')' (sim $sim, last mode '$last')") }
                         }
                     }
-                    Save-Picture (Join-Path $stResults "long-names-$(if ($last) { $last } else { 'none' }).png")
+                    Save-Picture (Join-Path $stResults "long-names-$sim-$(if ($last) { $last } else { 'none' }).png")
                 }
             } finally { Reset-Screens; Set-LastMode ''; Update-Cards }
             Assert-That ($cut.Count -eq 0) "Cut off: $(($cut | Select-Object -Unique) -join '; ')"
