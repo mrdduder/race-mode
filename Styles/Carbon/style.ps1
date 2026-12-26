@@ -439,14 +439,14 @@ $MainXaml = @'
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Button x:Name="VrCard" Grid.Column="0" Style="{StaticResource Card}">
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="124"/></Grid.RowDefinitions>
               <Border x:Name="VrBadge" Background="{DynamicResource Bright}" Padding="14,2" Margin="0,10,18,0"
                       HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Hidden">
                 <Border.RenderTransform><SkewTransform AngleX="-14"/></Border.RenderTransform>
                 <TextBlock Text="LAST USED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
               </Border>
               <Image x:Name="VrImage" Grid.Row="1" MaxHeight="172" Margin="18,2"/>
-              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+              <StackPanel Grid.Row="2" Margin="20,16,10,0">
                 <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
                   <TextBlock x:Name="VrTitle" Text="VR Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
                 </Viewbox>
@@ -457,14 +457,14 @@ $MainXaml = @'
           </Button>
           <Button x:Name="MonitorCard" Grid.Column="1" Style="{StaticResource Card}">
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="124"/></Grid.RowDefinitions>
               <Border x:Name="MonitorBadge" Background="{DynamicResource Bright}" Padding="14,2" Margin="0,10,18,0"
                       HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Hidden">
                 <Border.RenderTransform><SkewTransform AngleX="-14"/></Border.RenderTransform>
                 <TextBlock Text="LAST USED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
               </Border>
               <Image x:Name="MonitorImage" Grid.Row="1" MaxHeight="172" Margin="18,2"/>
-              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+              <StackPanel Grid.Row="2" Margin="20,16,10,0">
                 <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
                   <TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
                 </Viewbox>
@@ -475,7 +475,7 @@ $MainXaml = @'
           </Button>
           <Button x:Name="SwitchCard" Grid.Column="2" Style="{StaticResource Card}" ToolTip="Set your Monitor screen settings. No apps are opened or closed.">
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="124"/></Grid.RowDefinitions>
               <Viewbox Grid.Row="1" StretchDirection="DownOnly" Margin="18,6"><Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="2.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="92" Height="92" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/></Viewbox>
               <StackPanel Grid.Row="2" Margin="18,14,10,0">
                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="48">
@@ -487,9 +487,9 @@ $MainXaml = @'
           </Button>
           <Button x:Name="CloseCard" Grid.Column="3" Style="{StaticResource CloseCard}">
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="108"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="124"/></Grid.RowDefinitions>
               <Image x:Name="CloseImage" Grid.Row="1" MaxHeight="112" MaxWidth="112" Margin="18,6"/>
-              <StackPanel Grid.Row="2" Margin="20,22,10,0">
+              <StackPanel Grid.Row="2" Margin="20,16,10,0">
                 <Viewbox Height="42" StretchDirection="DownOnly" HorizontalAlignment="Left">
                   <TextBlock Text="Close All Apps" FontSize="24" FontWeight="Bold" FontStyle="Italic" Padding="0,0,4,0"/>
                 </Viewbox>
@@ -888,9 +888,9 @@ function Set-AngleClip($Element) {
 
 # Run once, when the window has been made.
 function Initialize-StyleWindow {
-    foreach ($name in 'VrCard', 'MonitorCard') { Enable-Angle $script:Ui[$name] 30 108 }
-    Enable-Angle $script:Ui.CloseCard 30 108
-    Enable-Angle $script:Ui.SwitchCard 30 108
+    foreach ($name in 'VrCard', 'MonitorCard') { Enable-Angle $script:Ui[$name] 30 124 }
+    Enable-Angle $script:Ui.CloseCard 30 124
+    Enable-Angle $script:Ui.SwitchCard 30 124
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'SaveButton', 'CancelButton', 'AddButton', 'FindButton',
             'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton',
             'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
