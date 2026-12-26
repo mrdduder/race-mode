@@ -1145,7 +1145,7 @@ if ($stLoaded) {
                             }
                             $part = $text
                             while ($part -and $part -ne $script:Ui[$name] -and -not $short) {
-                                if (-not $part.ClipToBounds -and [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($part)) { $short = $true }
+                                if ($part -is [System.Windows.FrameworkElement] -and -not $part.ClipToBounds -and [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($part)) { $short = $true }
                                 $part = [System.Windows.Media.VisualTreeHelper]::GetParent($part)
                             }
                             if ($short) { $cut.Add("$name '$($text.Text -replace '\s+', ' ')' (last mode '$last')") }
@@ -1672,6 +1672,19 @@ if ($stLoaded) {
             Set-LastMode ''
             Update-Cards
             Save-Picture (Join-Path $stResults 'main-no-mode.png')
+            # The picture the Style screen shows: sample screens, with a few apps running.
+            & {
+                function Get-Process { foreach ($key in 'Steam', 'SteamVR', 'SimHub', 'Chief', 'Paints') { New-Object psobject -Property @{ ProcessName = @($Apps[$key].Processes)[0] } } }
+                $Screens['VR'].Screen = '3840,2160,60'
+                $Screens['Monitor'].Screen = '7680,2160,240'
+                Set-LastMode 'VR'
+                Update-Cards
+                Save-Picture (Join-Path $stResults 'preview.png')
+            }
+            $Screens['VR'].Screen = ''
+            $Screens['Monitor'].Screen = Get-CurrentScreen
+            Set-LastMode ''
+            Update-Cards
             $script:Look = @{ Light = $true; Match = $false }
             Reset-Look
             Set-LastMode 'Monitor'
