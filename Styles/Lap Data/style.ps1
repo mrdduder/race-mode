@@ -1,7 +1,7 @@
 # Race Mode style "Lap Data": live telemetry traces under three lap-data rows.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Lap Data 4.5'       # ends the names of this style's desktop icons
+$IconTag = 'Lap Data 4.6'       # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -509,7 +509,7 @@ $MainXaml = @'
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Lime}" VerticalAlignment="Center" Margin="0,2,12,0"/>
           <TextBlock Text="R&#x2009;A&#x2009;C&#x2009;E&#x2009;&#x2002;M&#x2009;O&#x2009;D&#x2009;E" FontFamily="{DynamicResource HeadFont}" FontSize="24" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
-          <TextBlock Text="4.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -534,7 +534,7 @@ $MainXaml = @'
           </Grid>
         </DockPanel>
         <Grid x:Name="Cards" Grid.Row="1" >
-          <Grid.RowDefinitions><RowDefinition Height="97"/><RowDefinition Height="97"/><RowDefinition Height="97"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="97"/><RowDefinition Height="58"/><RowDefinition Height="97"/><RowDefinition Height="58"/><RowDefinition Height="97"/></Grid.RowDefinitions>
           <Button x:Name="VrCard" Grid.Row="0" Style="{StaticResource Card}">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -567,7 +567,18 @@ $MainXaml = @'
               <Canvas Grid.Column="1" Width="534" Height="88" HorizontalAlignment="Left" ClipToBounds="True" IsHitTestVisible="False"><Path Data="M0,0 V88" Stroke="{DynamicResource Line}" StrokeThickness="1"/><Path Data="M0,22 H534 M0,50 H534 M0,78 H534" Stroke="{DynamicResource Line}" StrokeThickness="1" Opacity="0.5"/><Path Data="M0.0,60.0 L0.4,49.8 L10.7,45.3 L20.9,41.4 L31.1,37.9 L41.3,34.6 L51.6,31.6 L61.8,28.7 L80.0,70.0 L86.0,66.0 L97.6,55.3 L109.1,49.8 L120.7,45.3 L132.2,41.4 L143.8,37.9 L155.3,34.6 L166.9,31.6 L178.4,28.7 L198.0,70.0 L204.0,66.0 L213.6,55.3 L223.1,49.8 L232.7,45.3 L242.2,41.4 L251.8,37.9 L261.3,34.6 L270.9,31.6 L280.4,28.7 L298.0,70.0 L304.0,66.0 L316.2,55.3 L328.4,49.8 L340.7,45.3 L352.9,41.4 L365.1,37.9 L377.3,34.6 L389.6,31.6 L401.8,28.7 L422.0,70.0 L428.0,66.0 L438.7,55.3 L449.3,49.8 L460.0,45.3 L470.7,41.4 L481.3,37.9 L492.0,34.6 L502.7,31.6 L513.3,28.7 L532.0,70.0 L534,84 L0,84 Z" Fill="{DynamicResource MonAccent}" Opacity="0.16"/><Path Data="M0.0,60.0 L7.4,49.8 L17.7,45.3 L27.9,41.4 L38.1,37.9 L48.3,34.6 L58.6,31.6 L68.8,28.7 L87.0,70.0 L93.0,66.0 L104.6,55.3 L116.1,49.8 L127.7,45.3 L139.2,41.4 L150.8,37.9 L162.3,34.6 L173.9,31.6 L185.4,28.7 L205.0,70.0 L211.0,66.0 L220.6,55.3 L230.1,49.8 L239.7,45.3 L249.2,41.4 L258.8,37.9 L268.3,34.6 L277.9,31.6 L287.4,28.7 L305.0,70.0 L311.0,66.0 L323.2,55.3 L335.4,49.8 L347.7,45.3 L359.9,41.4 L372.1,37.9 L384.3,34.6 L396.6,31.6 L408.8,28.7 L429.0,70.0 L435.0,66.0 L445.7,55.3 L456.3,49.8 L467.0,45.3 L477.7,41.4 L488.3,37.9 L499.0,34.6 L509.7,31.6 L520.3,28.7 L534.0,70.0" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="3,3"/><Path Data="M0.0,60.0 L0.4,49.8 L10.7,45.3 L20.9,41.4 L31.1,37.9 L41.3,34.6 L51.6,31.6 L61.8,28.7 L80.0,70.0 L86.0,66.0 L97.6,55.3 L109.1,49.8 L120.7,45.3 L132.2,41.4 L143.8,37.9 L155.3,34.6 L166.9,31.6 L178.4,28.7 L198.0,70.0 L204.0,66.0 L213.6,55.3 L223.1,49.8 L232.7,45.3 L242.2,41.4 L251.8,37.9 L261.3,34.6 L270.9,31.6 L280.4,28.7 L298.0,70.0 L304.0,66.0 L316.2,55.3 L328.4,49.8 L340.7,45.3 L352.9,41.4 L365.1,37.9 L377.3,34.6 L389.6,31.6 L401.8,28.7 L422.0,70.0 L428.0,66.0 L438.7,55.3 L449.3,49.8 L460.0,45.3 L470.7,41.4 L481.3,37.9 L492.0,34.6 L502.7,31.6 L513.3,28.7 L532.0,70.0" Stroke="{DynamicResource MonAccent}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M336,2 V86" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="4,3"/><Ellipse Canvas.Left="331" Canvas.Top="42.0" Width="10" Height="10" Fill="{DynamicResource MonAccent}" Stroke="{DynamicResource Text}" StrokeThickness="1.5"/><Border Canvas.Left="346" Canvas.Top="8" Background="{DynamicResource Back}" CornerRadius="5" Padding="7,2"><TextBlock x:Name="MonitorChip" Text="-- Hz" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource MonAccent}"/></Border><TextBlock Canvas.Left="7" Canvas.Top="3" Text="SPEED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MonAccent}"/></Canvas>
             </Grid>
           </Button>
-          <Button x:Name="CloseCard" Grid.Row="2" Style="{StaticResource CloseCard}">
+          <Button x:Name="SwitchCard" Grid.Row="2" Style="{StaticResource Card}" ToolTip="Set your Monitor screen settings. No apps are opened or closed.">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="234"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="30" Height="30" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Grid Grid.Column="1"><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="48"><TextBlock Text="Switch VR to Monitor" FontSize="18" TextAlignment="Left" Foreground="{DynamicResource Lime}" FontFamily="{DynamicResource HeadFont}" VerticalAlignment="Center"/></Viewbox></Grid>
+              <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="14,0,8,0">
+<TextBlock Text="Screen settings only" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap"/>
+<TextBlock Text="Doesn't open or close any apps" FontSize="12" Opacity="0.75" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" Margin="0,1,0,0"/>
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="CloseCard" Grid.Row="3" Style="{StaticResource CloseCard}">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Grid>
@@ -749,6 +760,8 @@ $MainXaml = @'
           <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
             <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
                     ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
+            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps on Monitor and Close All" Margin="0,4,0,0"
+                    ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR when you press Monitor Gaming or Close All Apps"/>
             <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
                       ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
           </StackPanel>

@@ -76,6 +76,13 @@ if ($stLoaded) {
     $stRealStopAi = ${function:Stop-AiApps}
     $script:stAiCalls = 0
     function Stop-AiApps { $script:stAiCalls++ }
+    # The question Close All asks would stop the test, so it is answered from here.
+    $script:stAsked = 0
+    $script:stChoice = 'Close'
+    function Read-CloseChoice { $script:stAsked++; return $script:stChoice }
+    $stRealStopVr = ${function:Stop-VrApps}
+    $script:stVrCalls = New-Object System.Collections.Generic.List[string]
+    function Stop-VrApps([string]$Column, $Open) { $script:stVrCalls.Add($Column) }
 
     # Everything from here uses a temporary settings folder, never your real one.
     $stDefaultDir = $SettingsDir
@@ -135,7 +142,7 @@ if ($stLoaded) {
             $missing = @($script:Ui.Keys | Where-Object { $null -eq $script:Ui[$_] })
             Assert-That ($missing.Count -eq 0) "Missing controls: $($missing -join ', ')"
             foreach ($image in 'VrImage', 'MonitorImage', 'CloseImage') { Assert-That $script:Ui[$image].Source "$image has no picture" }
-            foreach ($icon in 'Race Mode', 'VR Gaming', 'Monitor Gaming', 'Close All Apps') {
+            foreach ($icon in 'Race Mode', 'VR Gaming', 'Monitor Gaming', 'Switch VR to Monitor', 'Close All Apps') {
                 Assert-That (Test-Path -LiteralPath (Join-Path $StyleDir "Icons\$icon $IconTag.ico")) "The $icon desktop icon is missing"
             }
         }
@@ -320,7 +327,7 @@ if ($stLoaded) {
             $script:Window.Show()
             Update-Ui
             Assert-That $script:Window.IsVisible 'The window is not visible'
-            foreach ($name in 'VrCard', 'MonitorCard', 'CloseCard', 'SetupButton', 'CheckButton') {
+            foreach ($name in 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard', 'SetupButton', 'CheckButton') {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
                 Assert-That $part "$name has no outline"
             }
@@ -381,7 +388,7 @@ if ($stLoaded) {
 
         Invoke-Case 'The pinning steps show under the log and go when something new is logged' {
             Set-HomeView 'Log'
-            Write-Log 'Four desktop shortcuts created. Keep the Race Mode folder where it is.'
+            Write-Log 'Five desktop shortcuts created. Keep the Race Mode folder where it is.'
             Set-PinHelp $true
             Assert-That ($script:Ui.PinHelp.Visibility -eq 'Visible') 'The steps did not show'
             Save-Picture (Join-Path $stResults 'pinhelp.png')
@@ -932,6 +939,164 @@ if ($stLoaded) {
             Assert-That $script:CloseAi 'AI apps could not be switched on again'
         }
 
+        Invoke-Case 'VR headset apps: found by name or folder, closed, and ticked choices respected' {
+            foreach ($proc in @(Get-VrProcesses @())) {
+                Assert-That ($proc.Id -ne $PID) 'The VR list includes Race Mode itself'
+                Assert-That ($GameProcesses -notcontains $proc.ProcessName) "The VR list includes a game: $($proc.ProcessName)"
+            }
+            # Stand-ins: the dummy program under the real program names.
+            $vrBase = Join-Path $stTemp 'vr'
+            $files = [ordered]@{
+                beyond = 'beyond\BeyondHID.exe'                                              # found by its name
+                folder = 'steamapps\common\Bigscreen Beyond Driver\bin\AnyHelper.exe'        # anything in the Beyond folder
+                steam  = 'steam\vrmonitor.exe'
+                meta   = 'meta\OculusClient.exe'
+                pimax  = 'Pimax\Runtime\pi_server.exe'
+                other  = 'plain\pi_server.exe'                                               # same name elsewhere: must NOT be closed
+                plain  = 'plain\Notes.exe'                                                   # ordinary: must NOT be closed
+            }
+            $procs = @{}
+            try {
+                foreach ($name in @($files.Keys)) {
+                    $full = Join-Path $vrBase $files[$name]
+                    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force)
+                    Copy-Item -LiteralPath $stDummy -Destination $full
+                    $procs[$name] = Start-Process -FilePath $full -PassThru
+                }
+                Start-Sleep -Milliseconds 1500
+                $mine = @($procs.Values | ForEach-Object { $_.Id })
+                $got = @(Get-VrProcesses @() | Where-Object { $mine -contains $_.Id } | ForEach-Object { $_.Id })
+                foreach ($name in 'beyond', 'folder', 'steam', 'meta', 'pimax') {
+                    Assert-That ($got -contains $procs[$name].Id) "$name was not found as a VR app"
+                }
+                foreach ($name in 'other', 'plain') {
+                    Assert-That ($got -notcontains $procs[$name].Id) "$name was matched, but is not a VR app"
+                }
+                Assert-That ((Get-VrLabel $procs['folder']) -eq 'Bigscreen Beyond') "Wrong label: $(Get-VrLabel $procs['folder'])"
+
+                # Meta is on the list here, ticked for Close All but not for a mode switch.
+                $Apps.Clear()
+                $Apps['my_meta'] = New-CustomEntry 'Meta' (Join-Path $vrBase $files['meta'])
+                $Apps['my_meta'].CloseSwitch = $false
+                $Apps['my_meta'].CloseAll = $true
+                $script:AppOrder = @('my_meta')
+                $realGet = ${function:Get-VrProcesses}
+                & {
+                    function Get-VrProcesses($Keep) { @(& $realGet $Keep | Where-Object { $mine -contains $_.Id }) }
+                    $script:CloseVr = $false
+                    & $stRealStopVr 'CloseAll' @()
+                    $procs['beyond'].Refresh()
+                    Assert-That (-not $procs['beyond'].HasExited) 'VR apps were closed with the choice switched off'
+                    $script:CloseVr = $true
+                    & $stRealStopVr 'CloseSwitch' @()
+                    foreach ($name in @($procs.Keys)) { $procs[$name].Refresh() }
+                    foreach ($name in 'beyond', 'folder', 'steam', 'pimax') {
+                        Assert-That $procs[$name].HasExited "$name was not closed"
+                    }
+                    Assert-That (-not $procs['meta'].HasExited) 'An app not ticked for a mode switch was closed'
+                    & $stRealStopVr 'CloseAll' @()
+                    $procs['meta'].Refresh()
+                    Assert-That $procs['meta'].HasExited 'Close All did not close the ticked VR app'
+                }
+                foreach ($name in 'other', 'plain') {
+                    $procs[$name].Refresh()
+                    Assert-That (-not $procs[$name].HasExited) "$name was closed, but is not a VR app"
+                }
+                Assert-That ($script:Problems -eq 0) 'Closing VR apps reported a problem'
+            } finally {
+                foreach ($name in @($procs.Keys)) { try { Stop-Process -Id $procs[$name].Id -Force -ErrorAction SilentlyContinue } catch { } }
+                $script:CloseVr = $true
+                $script:Problems = 0
+                $Apps.Clear()
+                $script:AppOrder = @()
+            }
+        }
+
+        Invoke-Case 'The VR apps choice is saved and reloaded' {
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Assert-That $script:CloseVr 'Earlier settings should close VR apps'
+            Open-Setup
+            Assert-That $script:Ui.VrBox.IsChecked 'The box was not shown ticked'
+            $script:Ui.VrBox.IsChecked = $false
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (-not $script:CloseVr) 'The choice was lost'
+            Open-Setup
+            Assert-That (-not $script:Ui.VrBox.IsChecked) 'The box was not shown empty'
+            $script:Ui.VrBox.IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That $script:CloseVr 'VR apps could not be switched on again'
+        }
+
+        Invoke-Case 'Close All Apps asks about the screen only in VR' {
+            $done = New-Object System.Collections.Generic.List[string]
+            try {
+                & {
+                    function Invoke-CloseAll { $done.Add('close') }
+                    function Invoke-SwitchScreen { $done.Add('screen') }
+                    function Get-RunningGame { return $null }
+                    function Get-LastMode { return $script:stMode }
+                    function Test-ScreenOnly { return $script:stOnly }
+                    function Get-CurrentScreen { return $script:stNow }
+                    function Test-Close([int]$Asks, [string]$Steps, [string]$Why) {
+                        $done.Clear(); $script:stAsked = 0
+                        [void](Start-CloseAll)
+                        Assert-That ($script:stAsked -eq $Asks) "$Why : asked $($script:stAsked) time(s)"
+                        Assert-That (($done -join ',') -eq $Steps) "$Why : did '$($done -join ',')'"
+                    }
+                    Reset-Screens
+                    $script:ScreenControl = $false
+                    $script:stChoice = 'Switch'
+                    $script:stOnly = $false
+                    $script:stMode = 'VR'
+                    $script:stNow = '800,600,60'
+                    Test-Close 0 'close' 'No Monitor screen settings saved'
+                    $Screens['VR'].Screen = '800,600,60'
+                    $Screens['Monitor'].Screen = '640,480,60'
+                    Test-Close 1 'close,screen' 'In VR, both chosen'
+                    $script:stChoice = 'Close'
+                    Test-Close 1 'close' 'In VR, just close chosen'
+                    $script:stChoice = ''
+                    Test-Close 1 '' 'In VR, cancelled'
+                    $script:stChoice = 'Switch'
+                    $script:stMode = 'Monitor'
+                    Test-Close 0 'close' 'In Monitor mode'
+                    $script:stMode = 'VR'
+                    $script:stOnly = $true
+                    Test-Close 0 'close' 'Already switched to the Monitor screen'
+                    $script:stOnly = $false
+                    $script:stMode = ''
+                    Test-Close 1 'close,screen' 'No mode remembered, screen still set for VR'
+                    $script:stNow = '640,480,60'
+                    Test-Close 0 'close' 'No mode remembered, screen set for the monitor'
+                }
+            } finally { Reset-Screens; $script:stChoice = 'Close' }
+        }
+
+        Invoke-Case 'The Close All question: each button gives its answer, in this style' {
+            foreach ($pair in @(@('BothButton', 'Switch'), @('OnlyButton', 'Close'), @('NoButton', ''))) {
+                $ask = New-CloseBox
+                $ask.Window.Show()
+                $ask.Window.UpdateLayout()
+                Update-Ui
+                $button = $ask.Window.FindName($pair[0])
+                Assert-That ($button.ActualWidth -ge 300 -and $button.ActualHeight -ge 30) "$($pair[0]) is squashed"
+                if ($pair[0] -eq 'BothButton') {
+                    $visual = $ask.Window.Content
+                    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$visual.ActualWidth, [int]$visual.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                    $bitmap.Render($visual)
+                    $png = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                    $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+                    $stream = [System.IO.File]::Create((Join-Path $stResults 'close-all-question.png'))
+                    try { $png.Save($stream) } finally { $stream.Dispose() }
+                }
+                Invoke-Click $button
+                Assert-That ($ask.Pick.Value -eq $pair[1]) "$($pair[0]) answered '$($ask.Pick.Value)'"
+            }
+        }
+
         Invoke-Case 'LMU graphics: each mode keeps its own, on a pretend LMU folder' {
             $lmu = Join-Path $stTemp 'lmu'
             $file = [System.IO.Path]::Combine($lmu, 'UserData', 'player', 'Settings.JSON')
@@ -1215,10 +1380,39 @@ if ($stLoaded) {
                 Invoke-Click $script:Ui.VrCard
                 Assert-That ((Get-DummyId) -eq $first) 'Pressing the same mode restarted it'
 
+                # Switch VR to Monitor changes the screen and nothing else. The screen calls are
+                # stand-ins: the real screen is never switched here.
+                $script:stVrCalls.Clear()
+                $stWanted = New-Object System.Collections.Generic.List[string]
+                try {
+                    & {
+                        function Set-RigDisplay($Want) { $stWanted.Add([string]$Want.Screen); return $true }
+                        function Set-RigScreens([string]$ModeName) { return $true }
+                        Invoke-SwitchScreen
+                        Assert-That ($script:Problems -eq 1) 'With no Monitor screen settings it should say so'
+                        Assert-That ($stWanted.Count -eq 0) 'The screen was changed with nothing saved'
+                        $script:Problems = 0
+                        $Screens['VR'].Screen = '800,600,60'
+                        $Screens['Monitor'].Screen = '640,480,60'
+                        Invoke-SwitchScreen
+                        Assert-That ($script:Problems -eq 0) 'Switch VR to Monitor reported a problem'
+                        Assert-That ($stWanted[$stWanted.Count - 1] -eq '640,480,60') 'The Monitor screen settings were not used'
+                        Assert-That ((Get-DummyId) -eq $first) 'Switch VR to Monitor opened or closed an app'
+                        Assert-That ((Get-LastMode) -eq 'VR') 'The apps should still count as VR apps'
+                        Assert-That (Test-ScreenOnly) 'The screen-only switch was not remembered'
+                        Invoke-RigMode 'VR'
+                        Assert-That ($stWanted[$stWanted.Count - 1] -eq '800,600,60') 'VR Gaming did not bring the VR screen back'
+                        Assert-That ((Get-DummyId) -eq $first) 'Going back to VR restarted the app'
+                        Assert-That (-not (Test-ScreenOnly)) 'The screen-only switch was not forgotten'
+                        Assert-That ($script:stVrCalls.Count -eq 0) 'VR apps were closed by a screen switch or by VR Gaming'
+                    }
+                } finally { Reset-Screens }
+
                 Invoke-Click $script:Ui.MonitorCard
                 $second = Get-DummyId
                 Assert-That $second 'Monitor Gaming did not reopen it'
                 Assert-That ($second -ne $first) 'Monitor Gaming did not close it first'
+                Assert-That ($script:stVrCalls -contains 'CloseSwitch') 'Monitor Gaming did not close VR apps'
 
                 Stop-Process -Id $second -Force
                 Wait-Seconds 1
@@ -1227,7 +1421,8 @@ if ($stLoaded) {
 
                 Invoke-Click $script:Ui.CloseCard
                 Assert-That (-not (Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue)) 'Close All Apps did not close it'
-                if ($wider) { foreach ($column in 0, 1, 2) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' } }
+                Assert-That ($script:stVrCalls -contains 'CloseAll') 'Close All Apps did not close VR apps'
+                if ($wider) { foreach ($column in 0, 1, 2, 3) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' } }
                 Assert-That ($script:Ui.VrCard.Tag -ne 'On' -and $script:Ui.MonitorCard.Tag -ne 'On') 'A card is still lit'
 
                 Invoke-Click $script:Ui.CheckButton
@@ -1328,8 +1523,8 @@ if ($stLoaded) {
                 '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
-            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'VrCard', 'MonitorCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'VrScreens', 'MonitorScreens', 'NumbersButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'CancelButton', 'SaveButton'
+            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
+            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'VrScreens', 'MonitorScreens', 'NumbersButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]

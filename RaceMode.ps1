@@ -1,4 +1,4 @@
-# Race Mode 4.5 - one click switches between VR and monitor sim racing.
+# Race Mode 4.6 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.5'
+$AppVersion = '4.6'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -763,6 +763,7 @@ $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:CheckUpdates = $true
 $script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
+$script:CloseVr = $true       # close VR headset apps on Close All and when switching to Monitor
 $script:LmuSwap = $false      # keep separate LMU graphics for VR and Monitor
 $script:LmuFolderOverride = ''   # used by the self-test
 $script:ReportFolder = ''         # where reports go; the Desktop unless the self-test says otherwise
@@ -1230,6 +1231,7 @@ function Clear-Settings {
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
     $script:CloseAi = $true
+    $script:CloseVr = $true
     $script:LmuSwap = $false
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
@@ -1265,6 +1267,7 @@ function Import-Settings {
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
             $script:CloseAi = ($saved.closeAi -ne $false)
+            $script:CloseVr = ($saved.closeVr -ne $false)
             $script:LmuSwap = ($saved.lmuSwap -eq $true)
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
@@ -1392,7 +1395,19 @@ function Set-LastMode([string]$Name) {
     try {
         [void][System.IO.Directory]::CreateDirectory($SettingsDir)
         Set-Content -LiteralPath $StateFile -Value $Name
+        Remove-Item -LiteralPath (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
     } catch { Write-Log "Could not save the current mode: $($_.Exception.Message)" }
+}
+
+# "Switch VR to Monitor" changes the screen and leaves the apps as they are. This note says so,
+# so going back to the mode those apps belong to does not close and reopen them.
+function Get-ScreenOnlyFile { return [System.IO.Path]::Combine($SettingsDir, 'screenonly.txt') }
+function Test-ScreenOnly { return (Test-Path -LiteralPath (Get-ScreenOnlyFile)) }
+function Set-ScreenOnly {
+    try {
+        [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+        Set-Content -LiteralPath (Get-ScreenOnlyFile) -Value 'screen'
+    } catch { Write-Log "Could not remember the screen switch: $($_.Exception.Message)" }
 }
 
 # ===================== CLOSING =====================
@@ -1572,6 +1587,93 @@ function Stop-AiApps {
         if ($found.Count -eq 0) { Write-Log 'AI apps closed.'; return }
     }
     Write-Problem "Could NOT close the AI app: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
+}
+
+# ===================== VR HEADSET APPS =====================
+
+# VR headset software, closed on Close All Apps and when you switch to Monitor Gaming, whether or
+# not it is on your list. Never by VR Gaming or by "Switch VR to Monitor". Switch this off with
+# "Close VR apps" in Setup. Many of these only hide in the tray when their window is closed, so
+# they are ended. Windows services are left alone: they need an administrator and start again.
+# Names = program names (wildcards allowed). Where = a pattern the program's file path must match.
+# Program names (checked Dec 2026):
+#   Bigscreen Beyond  Steam tool: ...\steamapps\common\Bigscreen Beyond Driver\bin\BeyondHID.exe
+#                     and spatial\BeyondSpatial.exe, eyetracking\...\ETCalOverlay.exe
+#   Pimax             PimaxClient.exe (Pimax Play) and pi_server.exe
+#   Meta              OculusClient.exe, MetaQuestLink, OculusDash.exe
+#   Others            VirtualDesktop.Streamer, PICO Connect, VIVE Hub, Varjo Base, ALVR
+$VrApps = @(
+    @{ Label = 'Bigscreen Beyond';     Names = @('BeyondHID','BeyondSpatial','ETCalOverlay'); Where = '' }
+    @{ Label = 'Bigscreen Beyond';     Names = @('*');                              Where = '\\steamapps\\common\\Bigscreen Beyond[^\\]*\\' }
+    @{ Label = 'SteamVR';              Names = @('vrmonitor','vrserver','vrcompositor','vrdashboard','vrwebhelper','vrstartup'); Where = '' }
+    @{ Label = 'Pimax Play';           Names = @('PimaxClient','Pimax Play','PimaxPlay'); Where = '' }
+    @{ Label = 'Pimax Play';           Names = @('pi_server');                      Where = '\\Pimax\\' }
+    @{ Label = 'Meta Quest Link';      Names = @('OculusClient','MetaQuestLink','OculusDash'); Where = '' }
+    @{ Label = 'Virtual Desktop';      Names = @('VirtualDesktop.Streamer');        Where = '' }
+    @{ Label = 'PICO Connect';         Names = @('PICO Connect');                   Where = '' }
+    @{ Label = 'PICO Connect';         Names = @('ps_server');                      Where = '\\(PICO Connect|Streaming Service)\\' }
+    @{ Label = 'VIVE';                 Names = @('RRConsole','RRServer','VHConsole','ViveHubServer'); Where = 'VIVE' }
+    @{ Label = 'Varjo Base';           Names = @('VarjoBase');                      Where = '' }
+    @{ Label = 'ALVR';                 Names = @('ALVR Dashboard','alvr_dashboard'); Where = '' }
+    @{ Label = 'Mixed Reality Portal'; Names = @('MixedRealityPortal');             Where = '' }
+)
+
+# The $VrApps entry a running program belongs to, or $null. Services, which run in Windows' own
+# session 0, are never matched.
+function Get-VrMatch($Proc) {
+    if ($Proc.Id -eq $PID -or $GameProcesses -contains $Proc.ProcessName) { return $null }
+    if ($Proc.SessionId -eq 0 -and (Get-Process -Id $PID).SessionId -ne 0) { return $null }
+    foreach ($vr in $VrApps) {
+        if (-not (Test-NameMatch $Proc.ProcessName $vr.Names)) { continue }
+        if (-not $vr.Where) { return $vr }
+        $path = Get-ProcessFile $Proc
+        if ($path -and $path -match $vr.Where) { return $vr }
+    }
+    return $null
+}
+
+# The running VR headset programs, leaving out any that belong to the apps in $Keep.
+function Get-VrProcesses($Keep) {
+    $names = @(foreach ($key in $Keep) { if ($Apps[$key]) { $Apps[$key].Processes; $Apps[$key].CloseAlso } })
+    Get-Process | Where-Object { [bool](Get-VrMatch $_) -and -not (Test-NameMatch $_.ProcessName $names) }
+}
+
+# Which headset program a process belongs to, for the log.
+function Get-VrLabel($Process) {
+    $vr = Get-VrMatch $Process
+    if ($vr) { return $vr.Label }
+    return $Process.ProcessName
+}
+
+# Closes the VR headset programs that are running. An app on your list that is not ticked for this
+# kind of close ($Column is 'CloseSwitch' or 'CloseAll') is left open, as is one in $Open, the apps
+# the new mode is about to use.
+function Stop-VrApps([string]$Column, $Open) {
+    if (-not $script:CloseVr) { return }
+    $keep = @($Open) + @($script:AppOrder | Where-Object { -not $Apps[$_].$Column })
+    $found = @(Get-VrProcesses $keep)
+    if ($found.Count -eq 0) { return }
+    Write-Log "Closing VR apps: $((@($found | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')"
+    # SteamVR is asked to close first, so that it does not think it crashed.
+    $steam = @($found | Where-Object { $_.ProcessName -eq 'vrmonitor' })
+    if ($steam.Count) {
+        foreach ($proc in $steam) { try { [void]$proc.CloseMainWindow() } catch { } }
+        for ($i = 0; $i -lt 8; $i++) {
+            if (-not @(Get-Process -Name 'vrmonitor','vrserver' -ErrorAction SilentlyContinue).Count) { break }
+            Wait-Seconds 1
+        }
+        $found = @(Get-VrProcesses $keep)
+    }
+    # Later passes catch anything that was restarted by another process.
+    for ($try = 1; $try -le 3; $try++) {
+        if ($found.Count) {
+            Stop-Process -Id @($found.Id) -Force -ErrorAction SilentlyContinue
+            Wait-Seconds 1
+            $found = @(Get-VrProcesses $keep)
+        }
+        if ($found.Count -eq 0) { Write-Log 'VR apps closed.'; return }
+    }
+    Write-Problem "Could NOT close the VR app: $((@($found | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', '). If it runs as administrator, close it yourself."
 }
 
 # ===================== ADMINISTRATOR APPS =====================
@@ -2376,6 +2478,19 @@ function Invoke-RigMode([string]$ModeName) {
     $targets = @{}
     foreach ($key in $keys) { $targets[$key] = Find-AppTarget $Apps[$key] }
 
+    # Back from "Switch VR to Monitor": the apps are still this mode's. Set the screen, close nothing.
+    if ((Test-ScreenOnly) -and (Get-LastMode) -eq $ModeName) {
+        Switch-LmuGraphics $ModeName
+        $sidesOk = Set-RigScreens $ModeName
+        if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
+        $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
+        if ($missing.Count) {
+            Write-Log 'Opening only what is not running:'
+            Open-RigApps $missing $targets $ModeName
+        }
+        return
+    }
+
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
@@ -2394,6 +2509,8 @@ function Invoke-RigMode([string]$ModeName) {
     else { Stop-Apps 'CloseSwitch' }
     # AI apps are not part of the rig, so these are closed even right after the PC has started.
     Stop-AiApps
+    # Headset software has no use on the monitor. Apps that Monitor mode opens are left alone.
+    if ($ModeName -eq 'Monitor') { Stop-VrApps 'CloseSwitch' $keys }
     Switch-LmuGraphics $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
@@ -2407,13 +2524,100 @@ function Invoke-RigMode([string]$ModeName) {
     else { Write-Log 'READY TO RACE.' }
 }
 
+# The Monitor screen settings and nothing else: no app is opened or closed.
+function Invoke-SwitchScreen {
+    if (-not (Test-Ready)) { return }
+    Write-Log '--- Switch VR to Monitor (screen only) ---'
+    $want = $Screens['Monitor']
+    if (-not $want.Screen -and -not $want.Scale -and -not $script:ScreenControl) {
+        Write-Problem 'No Monitor screen settings are saved. Choose them in Setup. Nothing was changed.'
+        return
+    }
+    Set-ScreenOnly
+    Switch-LmuGraphics 'Monitor'
+    $sidesOk = Set-RigScreens 'Monitor'
+    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log 'Your Monitor screen settings are on. No apps were opened or closed.' }
+}
+
 # End of session: close the apps and leave them closed. Screen and PC are left alone.
 function Invoke-CloseAll {
     if (-not (Test-Ready)) { return }
     Write-Log '--- Close all apps ---'
     Set-LastMode ''
     Stop-Apps 'CloseAll'
+    Stop-VrApps 'CloseAll'
     Stop-AiApps
+}
+
+# ===================== CLOSE ALL: ASK ABOUT THE SCREEN =====================
+
+# Drawn with the current style's own colors and buttons.
+$CloseChoiceXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Close All Apps" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
+    <StackPanel Width="380">
+      <TextBlock Text="Close All Apps" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+      <TextBlock Text="Switch your screen back to Monitor too?" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,18" Foreground="{DynamicResource Text}"/>
+      <Button x:Name="BothButton" Style="{DynamicResource Primary}" Height="46" Content="Close apps and switch to Monitor screen"/>
+      <Button x:Name="OnlyButton" Style="{DynamicResource Pill}" Height="44" Margin="0,10,0,0" Content="Just close apps"/>
+      <Button x:Name="NoButton" Style="{DynamicResource Pill}" Height="36" Margin="0,10,0,0" Content="Cancel" IsCancel="True"/>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+function Test-MonitorScreenSaved {
+    $want = $Screens['Monitor']
+    return [bool]($want.Screen -or $want.Scale -or $script:ScreenControl)
+}
+
+# $true while the screen is set up for VR. The question is only asked then.
+function Test-InVr {
+    if (Test-ScreenOnly) { return $false }        # already switched to the Monitor screen
+    $last = Get-LastMode
+    if ($last) { return ($last -eq 'VR') }
+    # Close All forgets the mode, so look at the screen itself.
+    $vr = $Screens['VR']
+    $monitor = $Screens['Monitor']
+    if ($vr.Screen -and $vr.Screen -ne $monitor.Screen) { return ((Get-CurrentScreen) -eq $vr.Screen) }
+    if ($vr.Scale -and $vr.Scale -ne $monitor.Scale) { return ("$(Get-CurrentScale)" -eq "$($vr.Scale)") }
+    return $false
+}
+
+# The question box, not yet shown, and where the answer lands: 'Switch' (close the apps, then
+# the Monitor screen), 'Close' (apps only) or '' (cancelled).
+function New-CloseBox {
+    $box = [System.Windows.Markup.XamlReader]::Parse($CloseChoiceXaml)
+    $box.Resources.MergedDictionaries.Add($script:Window.Resources)
+    $box.FontFamily = $script:Window.FontFamily
+    $pick = @{ Value = '' }
+    $box.FindName('BothButton').Add_Click({ $pick.Value = 'Switch'; $box.Close() }.GetNewClosure())
+    $box.FindName('OnlyButton').Add_Click({ $pick.Value = 'Close'; $box.Close() }.GetNewClosure())
+    $box.FindName('NoButton').Add_Click({ $box.Close() }.GetNewClosure())
+    return @{ Window = $box; Pick = $pick }
+}
+
+function Read-CloseChoice {
+    $ask = New-CloseBox
+    $ask.Window.Owner = $script:Window
+    $ask.Window.Topmost = $true          # the taskbar icon opens both at once
+    [void]$ask.Window.ShowDialog()
+    return $ask.Pick.Value
+}
+
+# The Close All Apps card and desktop icon. $false if it was cancelled.
+function Start-CloseAll {
+    $choice = 'Close'
+    # Asked in VR only. Nothing to ask without Monitor screen settings, and with a game running
+    # nothing happens anyway.
+    if ((Test-InVr) -and (Test-MonitorScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
+    if (-not $choice) { return $false }
+    $alsoScreen = ($choice -eq 'Switch')
+    [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...')
+    return $true
 }
 
 # The buttons beside one app: 'Start', 'Restart' or 'Close'. Starting is allowed while a game
@@ -2471,6 +2675,10 @@ function Invoke-Check {
         $ai = @(Get-AiProcesses)
         if ($ai.Count) { Write-Log "AI apps running now, closed on a switch and on Close All: $((@($ai | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')" }
     }
+    if ($script:CloseVr) {
+        $vr = @(Get-VrProcesses @())
+        if ($vr.Count) { Write-Log "VR apps running now, closed on Monitor Gaming and on Close All: $((@($vr | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')" }
+    }
     if ($script:LmuSwap) {
         if (Find-LmuFolder) {
             $in = ''
@@ -2494,7 +2702,7 @@ function Invoke-Check {
 function New-DesktopShortcut {
     $shell = New-Object -ComObject WScript.Shell
     $base = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`""
-    $shortcuts = [ordered]@{ 'Race Mode' = $base; 'VR Gaming' = "$base -Run VR"; 'Monitor Gaming' = "$base -Run Monitor"; 'Close All Apps' = "$base -Run Close" }
+    $shortcuts = [ordered]@{ 'Race Mode' = $base; 'VR Gaming' = "$base -Run VR"; 'Monitor Gaming' = "$base -Run Monitor"; 'Switch VR to Monitor' = "$base -Run Screen"; 'Close All Apps' = "$base -Run Close" }
     foreach ($name in $shortcuts.Keys) {
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"))
         $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -2505,7 +2713,7 @@ function New-DesktopShortcut {
         if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" }
         $link.Save()
     }
-    Write-Log 'Four desktop shortcuts created. Keep the Race Mode folder where it is.'
+    Write-Log 'Five desktop shortcuts created. Keep the Race Mode folder where it is.'
     if ($script:Ui) { Set-PinHelp $true }
 }
 
@@ -2568,13 +2776,13 @@ try {
 
 $script:Ui = @{}
 foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrCard','VrImage','VrSimName','VrDetail','VrBadge',
-        'MonitorCard','MonitorImage','MonitorSimName','MonitorDetail','MonitorBadge','CloseCard','CloseImage','StatusText','Progress','LogBox',
+        'MonitorCard','MonitorImage','MonitorSimName','MonitorDetail','MonitorBadge','SwitchCard','CloseCard','CloseImage','StatusText','Progress','LogBox',
         'Tools','SetupButton','ShortcutButton','CheckButton','SetupPage','SetupIntro','VrScreen','VrScale','VrSim','VrSimHint',
         'MonitorScreen','MonitorScale','MonitorSim','MonitorSimHint','AddButton','FindButton','AppScroll','AppList','SaveButton','CancelButton',
         'ProfilesButton','ProfilePage','ProfileList','ProfileDoneButton','HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
         'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
         'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
-        'UpdateButton','UpdateBox','AiBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
+        'UpdateButton','UpdateBox','AiBox','VrBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
         'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton',
         'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead',
         'LmuBox','ReportButton')) {
@@ -3367,6 +3575,7 @@ function Open-Setup {
     $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
     $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
     $script:Ui.AiBox.IsChecked = $script:CloseAi
+    $script:Ui.VrBox.IsChecked = $script:CloseVr
     $script:Ui.LmuBox.IsChecked = $script:LmuSwap
 
     if ($script:Configured) {
@@ -3556,7 +3765,7 @@ function Save-Setup {
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
     $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
+    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = $order })
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
@@ -3722,7 +3931,8 @@ $script:Ui.MinButton.Add_Click({ $script:Window.WindowState = 'Minimized' })
 $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
 $script:Ui.VrCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'VR' } 'Switching to VR...' } else { Open-Setup } } })
 $script:Ui.MonitorCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'Monitor' } 'Switching to Monitor...' } else { Open-Setup } } })
-$script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-CloseAll } 'Closing apps...' } else { Open-Setup } } })
+$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...' } else { Open-Setup } } })
+$script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { [void](Start-CloseAll) } else { Open-Setup } } })
 $script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
 $script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
 $script:Ui.ReportButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked {
@@ -3786,8 +3996,10 @@ $script:Window.Add_ContentRendered({
         if (-not $script:Configured) { Open-Setup; return }
         if ($Run -eq 'VR' -or $Run -eq 'Monitor') {
             Invoke-Locked { Invoke-RigMode $Run } "Switching to $Run..."
+        } elseif ($Run -eq 'Screen') {
+            Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...'
         } elseif ($Run -eq 'Close') {
-            Invoke-Locked { Invoke-CloseAll } 'Closing apps...'
+            if (-not (Start-CloseAll)) { $script:Window.Close(); return }
         } else { return }
         # Started from a desktop shortcut: close the window if everything worked.
         if (-not $script:Problems) {

@@ -1,7 +1,7 @@
 # Race Mode style "Flag Wave": a waving checkered flag behind the title and cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Flag Wave 4.5'      # ends the names of this style's desktop icons
+$IconTag = 'Flag Wave 4.6'      # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 1.4                 # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ''                  # picture for the lit card in light mode
@@ -514,7 +514,7 @@ $MainXaml = @'
 
       <Grid x:Name="TitleBar" Background="Transparent" Height="72" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
-          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
+          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.6" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
         </StackPanel>
         <Border Background="{DynamicResource Extra2}" CornerRadius="8" Padding="8,5" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -532,7 +532,7 @@ $MainXaml = @'
       <Grid x:Name="HomePage" Grid.Row="1">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid x:Name="Cards" Grid.Row="0" Height="242" Margin="-5,24,-5,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Button x:Name="VrCard" Grid.Column="0" Style="{StaticResource Card}">
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -557,7 +557,18 @@ $MainXaml = @'
               <Border CornerRadius="10" Background="{DynamicResource BadgeBg}" Padding="7,2" Visibility="{Binding Visibility, ElementName=MonitorBadge}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0"><TextBlock x:Name="MonitorBadge" Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BadgeText}" Visibility="Hidden"/></Border>
             </Grid>
           </Button>
-          <Button x:Name="CloseCard" Grid.Column="2" Style="{StaticResource CloseCard}">
+          <Button x:Name="SwitchCard" Grid.Column="2" Style="{StaticResource Card}" ToolTip="Set your Monitor screen settings. No apps are opened or closed.">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="70" Height="70" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <StackPanel Grid.Row="1" Margin="10,0,10,14">
+<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" MaxHeight="48"><TextBlock Text="Switch VR&#10;to Monitor" FontSize="19" TextAlignment="Center" Foreground="{DynamicResource Lime}" FontWeight="Bold"/></Viewbox>
+<TextBlock Text="Screen settings only" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+<TextBlock Text="Doesn't open or close any apps" FontSize="12" Opacity="0.75" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,1,0,0"/>
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="CloseCard" Grid.Column="3" Style="{StaticResource CloseCard}">
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Image x:Name="CloseImage" Width="74" Height="74" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -735,6 +746,8 @@ $MainXaml = @'
           <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
             <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
                     ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
+            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps on Monitor and Close All" Margin="0,4,0,0"
+                    ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR when you press Monitor Gaming or Close All Apps"/>
             <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
                       ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
           </StackPanel>

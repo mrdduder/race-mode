@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 4.5'          # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 4.6'          # ends the names of this style's desktop icons
 $PinLogHeight = 110
 
 $ThemeXaml = @{
@@ -389,7 +389,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="4.5" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="4.6" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -410,11 +410,11 @@ $MainXaml = @'
         </Grid.RowDefinitions>
 
         <Grid x:Name="Cards" Margin="-5,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Button x:Name="VrCard" Grid.Column="0" Style="{StaticResource Card}">
-            <Grid Margin="18,0,12,0">
+            <Grid Margin="12,0,8,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Image x:Name="VrImage" Width="38" Height="38" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <Image x:Name="VrImage" Width="38" Height="38" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40">
                   <TextBlock x:Name="VrTitle" Text="VR Gaming" FontSize="17" FontWeight="Medium"/>
@@ -428,9 +428,9 @@ $MainXaml = @'
             </Grid>
           </Button>
           <Button x:Name="MonitorCard" Grid.Column="1" Style="{StaticResource Card}">
-            <Grid Margin="18,0,12,0">
+            <Grid Margin="12,0,8,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Image x:Name="MonitorImage" Width="30" Height="30" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <Image x:Name="MonitorImage" Width="30" Height="30" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40">
                   <TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontSize="17" FontWeight="Medium"/>
@@ -443,10 +443,24 @@ $MainXaml = @'
               </StackPanel>
             </Grid>
           </Button>
-          <Button x:Name="CloseCard" Grid.Column="2" Style="{StaticResource CloseCard}">
-            <Grid Margin="18,0,12,0">
+          <Button x:Name="SwitchCard" Grid.Column="2" Style="{StaticResource Card}" ToolTip="Set your Monitor screen settings. No apps are opened or closed." Background="{DynamicResource Back}">
+            <Grid>
+              <Border CornerRadius="36" BorderBrush="{DynamicResource Lime}" BorderThickness="2"/>
+              <Grid Margin="12,0,8,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="48"><TextBlock Text="Switch VR&#10;to Monitor" FontSize="17" TextAlignment="Left" Foreground="{DynamicResource Lime}" FontWeight="Medium"/></Viewbox>
+                  <TextBlock Text="Screen settings only" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  <TextBlock Text="Doesn't open or close any apps" FontSize="12" Foreground="{DynamicResource DetailText}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                </StackPanel>
+              </Grid>
+            </Grid>
+          </Button>
+          <Button x:Name="CloseCard" Grid.Column="3" Style="{StaticResource CloseCard}">
+            <Grid Margin="12,0,8,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Image x:Name="CloseImage" Width="30" Height="30" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <Image x:Name="CloseImage" Width="30" Height="30" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40">
                   <TextBlock Text="Close All Apps" FontSize="17" FontWeight="Medium"/>
@@ -623,6 +637,8 @@ $MainXaml = @'
           <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
             <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
                     ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
+            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps on Monitor and Close All" Margin="0,4,0,0"
+                    ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR when you press Monitor Gaming or Close All Apps"/>
             <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
                       ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
           </StackPanel>
@@ -852,11 +868,11 @@ function Set-CardLook([string]$Name, [int]$Column, [bool]$On) {
     $card.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, $(if ($On) { 'Ink' } else { 'Text' }))
     $script:Ui["${Name}Detail"].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($On) { 'PlateInk' } else { 'DetailText' }))
     $script:Ui["${Name}Title"].FontSize = $(if ($On) { 28 } else { 17 })
-    $size = $(if ($On) { 50 } else { 30 })
+    $size = $(if ($On) { 46 } else { 26 })
     if ($Name -eq 'Vr') { $size += 8 }          # the headset is wide, and "VR" in it has to stay readable
     $script:Ui["${Name}Image"].Width = $size
     $script:Ui["${Name}Image"].Height = $size
-    $script:Ui["${Name}SimName"].MaxWidth = $(if ($On) { 180 } else { 145 })
+    $script:Ui["${Name}SimName"].MaxWidth = $(if ($On) { 180 } else { 125 })
     Set-CardPictures
 }
 

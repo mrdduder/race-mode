@@ -1,4 +1,4 @@
-RACE MODE 4.5
+RACE MODE 4.6
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -55,6 +55,20 @@ REPORT A PROBLEM
 The button on the main screen puts a zip on your Desktop with your PC's main
 parts, your last activity log and your Race Mode settings, with your user name
 and PC name taken out. Nothing is sent. Look through it, then attach it in Discord.
+
+
+VR HEADSET APPS
+Headset software often stays running, or hides in the tray, after you stop
+racing in VR. By default Race Mode closes it whenever you press Monitor Gaming
+or Close All Apps, whether or not it is on your list.
+  - Closed: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual
+    Desktop, PICO Connect, VIVE, Varjo Base, ALVR and Mixed Reality Portal.
+  - Not closed by VR Gaming or by "Switch VR to Monitor".
+  - Background Windows services from these makers are left running.
+  - An app on your list is left open if it is not ticked for that kind of close,
+    or if Monitor Gaming opens it.
+  - To keep them all open, untick "Close VR apps" at the bottom of Setup and
+    press Save.
 
 
 AI APPS (Claude, ChatGPT, Gemini and more)
@@ -139,11 +153,18 @@ VR Gaming / Monitor Gaming
    Right after the PC starts, nothing is closed: apps that are already open (SimHub starting
    with Windows, for example) stay open. Closing only happens when you change mode.
    Pressing the mode you are already in only opens apps that are not running.
+Switch VR to Monitor
+   Puts your Monitor screen settings back (resolution, refresh rate, scaling, side screens).
+   No app is opened or closed. Press VR Gaming to go back to your VR screen: your apps
+   stay as they are.
 Close All Apps
-   Closes everything ticked "Close All". Your screen is left as it is.
+   Closes everything ticked "Close All". In VR, with Monitor screen settings saved, it first
+   asks: close the apps and switch to the Monitor screen, just close the apps (your screen is
+   left as it is), or cancel. The desktop and taskbar icon asks the same. On the monitor
+   screen it does not ask.
 The cards
    The mode you last used with Race Mode shows as the wider, lit up card.
-   Close All Apps returns all three to the same size.
+   Close All Apps returns all four to the same size.
 Check apps
    Shows what was found. Changes nothing.
 Setup
