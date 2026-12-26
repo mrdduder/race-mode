@@ -534,7 +534,7 @@ $MainXaml = @'
           </Grid>
         </DockPanel>
         <Grid x:Name="Cards" Grid.Row="1" >
-          <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="97"/><RowDefinition Height="58"/><RowDefinition Height="97"/><RowDefinition Height="58"/><RowDefinition Height="97"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="97"/><RowDefinition Height="97"/><RowDefinition Height="58"/><RowDefinition Height="97"/></Grid.RowDefinitions>
           <Button x:Name="VrCard" Grid.Row="0" Style="{StaticResource Card}">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

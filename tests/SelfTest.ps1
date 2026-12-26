@@ -331,6 +331,10 @@ if ($stLoaded) {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
                 Assert-That $part "$name has no outline"
             }
+            # One place per card: a spare row or column squashes everything else on the screen.
+            $grid = $script:Ui.Cards
+            $places = "$($grid.RowDefinitions.Count)x$($grid.ColumnDefinitions.Count)"
+            Assert-That ($places -in '4x0', '0x4') "The card area should have four places, not $places (rows x columns)"
         }
 
         Invoke-Case 'The window stays in front while a mode is being set up' {

@@ -527,7 +527,7 @@ $MainXaml = @'
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Border Height="2" Background="{DynamicResource Lime}" Margin="0,0,0,12"/>
         <Grid x:Name="Cards" Grid.Row="1" >
-          <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="84"/><RowDefinition Height="58"/><RowDefinition Height="84"/><RowDefinition Height="58"/><RowDefinition Height="84"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="84"/><RowDefinition Height="84"/><RowDefinition Height="58"/><RowDefinition Height="84"/></Grid.RowDefinitions>
           <Button x:Name="VrCard" Grid.Row="0" Style="{StaticResource Card}">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
