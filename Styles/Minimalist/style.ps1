@@ -879,7 +879,7 @@ function Set-CardLook([string]$Name, [int]$Column, [bool]$On) {
 # "Last used" follows the sim name.
 function Set-CardBadge([string]$Name, [string]$Sim) {
     $badge = 'Last used'
-    if ($Sim -and $Sim.Length -le 10) { $badge = " $([char]0x00B7) Last used" }
+    if ($Sim) { $badge = " $([char]0x00B7) Last used" }
     $script:Ui["${Name}Badge"].Text = $badge
 }
 

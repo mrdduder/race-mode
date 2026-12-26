@@ -556,7 +556,7 @@ $MainXaml = @'
                 <Viewbox StretchDirection="DownOnly" Margin="2,0">
                   <Grid Width="212" Height="212">
                     <Ellipse Width="204" Height="204" Fill="{DynamicResource Extra2}" Stroke="#FF8D939C" StrokeThickness="5"/>
-                    <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="2.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="92" Height="92" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Extra}" StrokeThickness="2.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="92" Height="92" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Grid>
                 </Viewbox>
 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" MaxHeight="48"><TextBlock Text="Switch VR&#10;to Monitor" FontSize="19" TextAlignment="Center" Foreground="{DynamicResource Lime}" FontWeight="Bold"/></Viewbox>

@@ -574,7 +574,7 @@ $MainXaml = @'
               <Image x:Name="CloseImage" Width="34" Height="34" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock Text="Close All Apps" FontSize="17" FontWeight="Bold"/></Viewbox>
-<TextBlock Text="Done for the day" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource CloseSim}" HorizontalAlignment="Left" TextWrapping="Wrap"/>
+<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Done for the day" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource CloseSim}"/></Viewbox>
 <TextBlock Text="Closes your racing apps" FontSize="11" Opacity="0.75" HorizontalAlignment="Left" Margin="0,1,0,0" TextWrapping="Wrap"/>
               </StackPanel>
               
