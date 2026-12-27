@@ -1893,7 +1893,7 @@ function Start-RigApp([string]$Key, [string]$Target, $Choice) {
         if ($arguments.Count) { $start.ArgumentList = $arguments -join ' ' }
         # With a screen picked, the window has to be moved first and minimized afterwards.
         # An app where X quits needs a real click on minimize, so it has to open normally first.
-        if ($app.Minimized -and -not $app.Screen -and $Target -like '*.exe' -and -not ($app.ToTray -and (Test-XQuits $Key))) { $start.WindowStyle = 'Minimized' }
+        if ($app.Minimized -and -not $app.Screen -and $Target -like '*.exe' -and -not (Test-XQuits $Key)) { $start.WindowStyle = 'Minimized' }
         if (Test-StorePath $Target) { $start = @{ FilePath = 'explorer.exe'; ArgumentList = $Target } }
         Start-Process @start
         # Many apps ignore the request above, so their window is also watched for. The same
