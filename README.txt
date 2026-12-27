@@ -1,4 +1,4 @@
-RACE MODE 4.8.1
+RACE MODE 4.8.2
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -194,8 +194,10 @@ Pick it in Setup for any app you want out of the way:
             If an app asks whether to quit, pick Taskbar.
 Race Mode asks the app to start minimized, then watches for up to a minute and
 minimizes or closes its window if it opens anyway. Nothing else waits for this.
+  - Want to see an app while the rest is still opening? Open its window yourself
+    and Race Mode leaves it open.
   - Tray is already the choice for VR headset programs, Trading Paints and MOZA
-    Pit House if they were set to start minimized before this version.
+    Pit House if they were set to start minimized before version 4.7.
   - Not every app allows it. Some have no minimize button or restore themselves.
     Look for a "start minimized" option inside that app.
   - For an app running as administrator, use the app's own option.

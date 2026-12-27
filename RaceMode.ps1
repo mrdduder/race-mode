@@ -1,4 +1,4 @@
-# Race Mode 4.8.1 - one click switches between VR and monitor sim racing.
+# Race Mode 4.8.2 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.8.1'
+$AppVersion = '4.8.2'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -488,6 +488,23 @@ public static class RaceWindows
     static extern int GetWindowTextLengthW(IntPtr window);
     [DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out Spot spot);
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(Spot spot);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassNameW(IntPtr window, System.Text.StringBuilder name, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint size; public uint time; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Spot { public int X, Y; }
 
     // Only windows with a minimize button. Overlays (always on top, click-through or tool
     // windows), splash screens and pop-up questions are left alone. A window owned by one you
@@ -530,6 +547,33 @@ public static class RaceWindows
     }
 
     public static bool IsMinimized(long window) { return IsIconic(new IntPtr(window)); }
+
+    // Whether this is the window in front, the one you are using.
+    public static bool IsFront(long window) { return GetForegroundWindow() == new IntPtr(window); }
+
+    // How long ago the mouse or keyboard was last used, in milliseconds. Only when, never what.
+    public static long IdleTime()
+    {
+        LastInput info = new LastInput();
+        info.size = (uint)Marshal.SizeOf(typeof(LastInput));
+        if (!GetLastInputInfo(ref info)) return long.MaxValue;
+        uint ago = unchecked((uint)Environment.TickCount - info.time);
+        return ago > int.MaxValue ? 0 : ago;            // used this very moment
+    }
+
+    // Whether the mouse is over the taskbar, its small previews or the tray's pop-up.
+    public static bool IsMouseOnTaskbar()
+    {
+        Spot spot;
+        if (!GetCursorPos(out spot)) return false;
+        IntPtr window = GetAncestor(WindowFromPoint(spot), 2);          // 2 = the whole window
+        if (window == IntPtr.Zero) return false;
+        var name = new System.Text.StringBuilder(128);
+        GetClassNameW(window, name, name.Capacity);
+        string[] known = { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TaskListThumbnailWnd", "XamlExplorerHostIslandWindow",
+            "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland" };
+        return Array.IndexOf(known, name.ToString()) >= 0;
+    }
 
     // Asks the window to minimize exactly as a click on its minimize button does (WM_SYSCOMMAND,
     // SC_MINIMIZE), so apps that tidy themselves into the tray when minimized do it their own way.
@@ -761,6 +805,10 @@ $OtherSettingsDirs = @(
     [System.IO.Path]::Combine($DocumentsDir, 'Race Mode Settings'),
     [System.IO.Path]::Combine($env:APPDATA, 'RaceMode')
 )
+# Everything kept there, so that all of it moves along when the settings do.
+$SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'window-size.txt', 'window-height.txt',
+    'x-quits.txt', 'leave-admin.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
+$LmuBackups = 'LMU backups'
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
 $Screens = @{}              # per mode: Screen "w,h,hz", Scale, Sim ('' = leave alone), Profiles
@@ -1366,10 +1414,13 @@ function Initialize-SettingsFolder {
     foreach ($old in @($places | Select-Object -Skip ($use + 1))) {
         try {
             if (-not (Test-Path -LiteralPath $old)) { continue }
-            foreach ($name in 'settings.json', 'lastmode.txt', 'style.txt') {
+            $names = @($SavedFiles) + @(Get-ChildItem -LiteralPath (Join-Path $old $LmuBackups) -File -ErrorAction SilentlyContinue |
+                ForEach-Object { Join-Path $LmuBackups $_.Name })
+            foreach ($name in $names) {
                 $from = Join-Path $old $name
                 if (-not (Test-Path -LiteralPath $from)) { continue }
                 $to = Join-Path $SettingsDir $name
+                [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($to))
                 # The newer file wins.
                 if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).LastWriteTime -ge (Get-Item -LiteralPath $from).LastWriteTime) {
                     Remove-Item -LiteralPath $from -Force
@@ -1377,7 +1428,9 @@ function Initialize-SettingsFolder {
                     Move-Item -LiteralPath $from -Destination $to -Force
                 }
             }
-            if (-not @(Get-ChildItem -LiteralPath $old -Force).Count) { Remove-Item -LiteralPath $old -Force }
+            foreach ($folder in (Join-Path $old $LmuBackups), $old) {
+                if ((Test-Path -LiteralPath $folder) -and -not @(Get-ChildItem -LiteralPath $folder -Force).Count) { Remove-Item -LiteralPath $folder -Force }
+            }
         } catch { Write-Log "Could not move your earlier settings: $($_.Exception.Message)" }
     }
 }
@@ -1646,7 +1699,8 @@ function Stop-AiApps {
 # not it is on your list. Never by VR Gaming or by "Switch VR to Monitor". Switch this off with
 # "Close VR apps" in Setup. Many of these only hide in the tray when their window is closed, so
 # they are ended. Windows services are left alone: they need an administrator and start again.
-# Names = program names (wildcards allowed). Where = a pattern the program's file path must match.
+# Key = the same app in the list of known apps. Names = program names (wildcards allowed).
+# Where = a pattern the program's file path must match.
 # Program names (checked Dec 2026):
 #   Bigscreen Beyond  Steam tool: ...\steamapps\common\Bigscreen Beyond Driver\bin\BeyondHID.exe
 #                     and spatial\BeyondSpatial.exe, eyetracking\...\ETCalOverlay.exe
@@ -1654,19 +1708,19 @@ function Stop-AiApps {
 #   Meta              OculusClient.exe, MetaQuestLink, OculusDash.exe
 #   Others            VirtualDesktop.Streamer, PICO Connect, VIVE Hub, Varjo Base, ALVR
 $VrApps = @(
-    @{ Label = 'Bigscreen Beyond';     Names = @('BeyondHID','BeyondSpatial','ETCalOverlay'); Where = '' }
-    @{ Label = 'Bigscreen Beyond';     Names = @('*');                              Where = '\\steamapps\\common\\Bigscreen Beyond[^\\]*\\' }
-    @{ Label = 'SteamVR';              Names = @('vrmonitor','vrserver','vrcompositor','vrdashboard','vrwebhelper','vrstartup'); Where = '' }
-    @{ Label = 'Pimax Play';           Names = @('PimaxClient','Pimax Play','PimaxPlay'); Where = '' }
-    @{ Label = 'Pimax Play';           Names = @('pi_server');                      Where = '\\Pimax\\' }
-    @{ Label = 'Meta Quest Link';      Names = @('OculusClient','MetaQuestLink','OculusDash'); Where = '' }
-    @{ Label = 'Virtual Desktop';      Names = @('VirtualDesktop.Streamer');        Where = '' }
-    @{ Label = 'PICO Connect';         Names = @('PICO Connect');                   Where = '' }
-    @{ Label = 'PICO Connect';         Names = @('ps_server');                      Where = '\\(PICO Connect|Streaming Service)\\' }
-    @{ Label = 'VIVE';                 Names = @('RRConsole','RRServer','VHConsole','ViveHubServer'); Where = 'VIVE' }
-    @{ Label = 'Varjo Base';           Names = @('VarjoBase');                      Where = '' }
-    @{ Label = 'ALVR';                 Names = @('ALVR Dashboard','alvr_dashboard'); Where = '' }
-    @{ Label = 'Mixed Reality Portal'; Names = @('MixedRealityPortal');             Where = '' }
+    @{ Label = 'Bigscreen Beyond';     Key = 'Beyond';         Names = @('BeyondHID','BeyondSpatial','ETCalOverlay'); Where = '' }
+    @{ Label = 'Bigscreen Beyond';     Key = 'Beyond';         Names = @('*');                              Where = '\\steamapps\\common\\Bigscreen Beyond[^\\]*\\' }
+    @{ Label = 'SteamVR';              Key = 'SteamVR';        Names = @('vrmonitor','vrserver','vrcompositor','vrdashboard','vrwebhelper','vrstartup'); Where = '' }
+    @{ Label = 'Pimax Play';           Key = 'Pimax';          Names = @('PimaxClient','Pimax Play','PimaxPlay'); Where = '' }
+    @{ Label = 'Pimax Play';           Key = 'Pimax';          Names = @('pi_server');                      Where = '\\Pimax\\' }
+    @{ Label = 'Meta Quest Link';      Key = 'MetaLink';       Names = @('OculusClient','MetaQuestLink','OculusDash'); Where = '' }
+    @{ Label = 'Virtual Desktop';      Key = 'VirtualDesktop'; Names = @('VirtualDesktop.Streamer');        Where = '' }
+    @{ Label = 'PICO Connect';         Key = 'Pico';           Names = @('PICO Connect');                   Where = '' }
+    @{ Label = 'PICO Connect';         Key = 'Pico';           Names = @('ps_server');                      Where = '\\(PICO Connect|Streaming Service)\\' }
+    @{ Label = 'VIVE';                 Key = '';               Names = @('RRConsole','RRServer','VHConsole','ViveHubServer'); Where = 'VIVE' }
+    @{ Label = 'Varjo Base';           Key = 'Varjo';          Names = @('VarjoBase');                      Where = '' }
+    @{ Label = 'ALVR';                 Key = 'ALVR';           Names = @('ALVR Dashboard','alvr_dashboard'); Where = '' }
+    @{ Label = 'Mixed Reality Portal'; Key = '';               Names = @('MixedRealityPortal');             Where = '' }
 )
 
 # The $VrApps entry a running program belongs to, or $null. Services, which run in Windows' own
@@ -1683,10 +1737,14 @@ function Get-VrMatch($Proc) {
     return $null
 }
 
-# The running VR headset programs, leaving out any that belong to the apps in $Keep.
+# The running VR headset programs, leaving out any that belong to the apps in $Keep, with their
+# helpers. Leaving Steam open does not count as leaving SteamVR open.
 function Get-VrProcesses($Keep) {
-    $names = @(foreach ($key in $Keep) { if ($key -and $Apps[$key]) { $Apps[$key].Processes; $Apps[$key].CloseAlso } })
-    Get-Process | Where-Object { [bool](Get-VrMatch $_) -and -not (Test-NameMatch $_.ProcessName $names) }
+    $names = @(foreach ($key in $Keep) { if ($key -and $Apps[$key]) { $Apps[$key].Processes } })
+    Get-Process | Where-Object {
+        $vr = Get-VrMatch $_
+        $vr -and -not ($vr.Key -and $Keep -contains $vr.Key) -and -not (Test-NameMatch $_.ProcessName $names)
+    }
 }
 
 # Which headset program a process belongs to, for the log.
@@ -2030,14 +2088,41 @@ function Add-MinimizeWatch([string]$Key, [string]$Target, $Choice = $null) {
     if (-not $Choice) { $Choice = @{ Start = @(); Live = @(); Names = @(); Notes = @() } }
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
-        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}
+        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}; Away = @{}
         ToTray = (Test-ToTray $Key); ClosedAt = $null; Latest = (Get-Date).AddSeconds(55); Target = $Target; Started = [DateTime]::UtcNow.Ticks; Choice = $Choice
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
 
-# Each window is handled once, so one you open or move again yourself is left alone.
+# What Windows can tell about how a window came to the front.
+function Get-OpenSigns([long]$Window) {
+    return @{ Front = [RaceWindows]::IsFront($Window); Idle = [RaceWindows]::IdleTime(); Taskbar = ((Get-Date) -lt $script:AtTaskbar.AddSeconds(3)) }
+}
+$script:AtTaskbar = [datetime]::MinValue       # when the mouse was last seen on the taskbar or the tray
+
+# Whether you opened this window yourself after it was put away, rather than the app opening it
+# again while it loads: it is in front, and you have just used the mouse or keyboard.
+function Test-YouOpened($Watch, [long]$Window) {
+    $away = $Watch.Away[$Window]
+    $asked = $Watch.Tried.ContainsKey($Window)
+    if ($Watch.ToTray) {
+        $asked = [bool]$Watch.ClosedAt
+        # Some apps make a new window when they come back from the tray. Others show a small window
+        # first and their main one later, so a new one is only yours if you were at the taskbar.
+        if (-not $away -and -not $Watch.Seen.ContainsKey($Window)) { $away = $Watch.ClosedAt; $asked = $false }
+    }
+    # Back within a moment is the app itself.
+    if (-not $away -or (Get-Date) -lt $away.AddMilliseconds(1500)) { return $false }
+    $signs = Get-OpenSigns $Window
+    if (-not $signs.Front -or $signs.Idle -gt 3000) { return $false }
+    # An app that opened minimized may still show itself once, so the same goes for that.
+    return ($asked -or $signs.Taskbar)
+}
+
+# Each window is put away once. An app that opens it again by itself while it loads gets it put
+# away again for a few seconds. As soon as you open it yourself, that app is left alone.
 function Update-MinimizeWatch {
+    if ($script:MinWatch.Count -and [RaceWindows]::IsMouseOnTaskbar()) { $script:AtTaskbar = Get-Date }
     foreach ($key in @($script:MinWatch.Keys)) {
         $watch = $script:MinWatch[$key]
         if (-not $watch) { continue }
@@ -2053,7 +2138,9 @@ function Update-MinimizeWatch {
             continue
         }
         if ($ids.Count) {
-            foreach ($window in @([RaceWindows]::Find($ids))) {
+            $open = @([RaceWindows]::Find($ids))
+            foreach ($old in @($watch.Seen.Keys)) { if ($open -notcontains $old -and -not $watch.Away[$old]) { $watch.Away[$old] = Get-Date } }
+            foreach ($window in $open) {
                 if ($watch.Done -contains $window) { continue }
                 # Once the app has shown itself, only a little longer is needed. Some apps show a
                 # small window first and their main one only after they have finished loading.
@@ -2062,8 +2149,10 @@ function Update-MinimizeWatch {
                     $soon = (Get-Date).AddSeconds(30)
                     if ($soon -lt $watch.Until) { $watch.Until = $soon }
                 }
+                $small = [RaceWindows]::IsMinimized($window)
+                if ($small -and -not $watch.Away[$window]) { $watch.Away[$window] = Get-Date }
                 # An app headed for the tray still has to be closed when it is already minimized.
-                if (-not $watch.ToTray -and [RaceWindows]::IsMinimized($window)) { $watch.Handled = $true; continue }
+                if ($small -and -not $watch.ToTray) { $watch.Handled = $true; continue }
                 # Windows hides every program file of an app that runs as administrator.
                 if (-not @($running | Where-Object { Get-ProcessFile $_ }).Count) {
                     # Removed first: writing to the log lets the timer run again.
@@ -2071,6 +2160,15 @@ function Update-MinimizeWatch {
                     if ($watch.Minimize) { Write-Log "  $($Apps[$key].Label): runs as administrator, so use its own start minimized setting." }
                     if ($watch.Screen) { Write-Log "  $($Apps[$key].Label): runs as administrator, so Race Mode cannot move its window." }
                     break
+                }
+                if (-not $small) {
+                    if ($watch.Minimize -and (Test-YouOpened $watch $window)) {
+                        $watch.Handled = $true
+                        $script:MinWatch.Remove($key)
+                        Write-Log "  $($Apps[$key].Label): you opened it, so it stays open."
+                        break
+                    }
+                    $watch.Away.Remove($window)
                 }
                 if ($watch.Screen) { Move-AppWindow $watch.Screen $window }
                 # Some apps open their window again, or jump back to where it was, while they finish
@@ -2484,7 +2582,7 @@ function Save-LmuStore($Store) {
 
 # The ten newest copies of LMU's file are kept.
 function Backup-LmuFile([string]$File) {
-    $folder = [System.IO.Path]::Combine($SettingsDir, 'LMU backups')
+    $folder = [System.IO.Path]::Combine($SettingsDir, $LmuBackups)
     [void][System.IO.Directory]::CreateDirectory($folder)
     Copy-Item -LiteralPath $File -Destination ([System.IO.Path]::Combine($folder, "Settings-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').JSON"))
     Get-ChildItem -LiteralPath $folder -Filter 'Settings-*.JSON' | Sort-Object Name -Descending | Select-Object -Skip 10 |
@@ -2885,19 +2983,23 @@ function Get-StyleNames {
     $found | Where-Object { $StyleOrder -notcontains $_ } | Sort-Object
 }
 
-# The newest saved choice among the places settings can be kept.
-function Read-StyleChoice {
+# The newest copy of a saved file among the places settings can be kept, or $null. For what is
+# needed before the window shows, when it is not known yet which of those places is in use.
+function Find-SavedFile([string]$Name) {
     $newest = $null
     foreach ($folder in @($SettingsDir) + @($OtherSettingsDirs)) {
         try {
-            $file = Join-Path $folder 'style.txt'
-            if (Test-Path -LiteralPath $file) {
-                $item = Get-Item -LiteralPath $file
-                if (-not $newest -or $item.LastWriteTime -gt $newest.LastWriteTime) { $newest = $item }
-            }
+            $item = Get-Item -LiteralPath (Join-Path $folder $Name) -ErrorAction Stop
+            if (-not $newest -or $item.LastWriteTime -gt $newest.LastWriteTime) { $newest = $item }
         } catch { }
     }
-    if ($newest) { try { return "$(Get-Content -LiteralPath $newest.FullName -TotalCount 1)".Trim() } catch { } }
+    if ($newest) { return $newest.FullName }
+    return $null
+}
+
+function Read-StyleChoice {
+    $file = Find-SavedFile 'style.txt'
+    if ($file) { try { return "$(Get-Content -LiteralPath $file -TotalCount 1)".Trim() } catch { } }
     return ''
 }
 
@@ -2976,9 +3078,9 @@ function Get-MaxScale([double]$Width, [double]$Height) {
 
 # The size you dragged the window to is kept in the Settings folder.
 function Read-WindowScale {
-    $file = Join-Path $SettingsDir 'window-size.txt'
+    $file = Find-SavedFile 'window-size.txt'
     try {
-        if (Test-Path -LiteralPath $file) {
+        if ($file) {
             $text = "$(Get-Content -LiteralPath $file -TotalCount 1)".Trim()
             $value = [double]::Parse($text, [System.Globalization.CultureInfo]::InvariantCulture)
             if ($value -ge 0.3 -and $value -le $MaxScale) { return $value }
@@ -3001,8 +3103,10 @@ function Save-WindowScale($Scale) {
 # The heights you dragged the main screen and Setup to, kept next to it: one "Name number" on each line.
 function Read-WindowHeights {
     $found = @{ Home = $null; Setup = $null }
+    $file = Find-SavedFile 'window-height.txt'
+    if (-not $file) { return $found }
     try {
-        foreach ($line in @(Get-Content -LiteralPath (Join-Path $SettingsDir 'window-height.txt') -ErrorAction Stop)) {
+        foreach ($line in @(Get-Content -LiteralPath $file -ErrorAction Stop)) {
             $name, $text = "$line".Trim() -split '\s+', 2
             if (-not $found.ContainsKey("$name")) { continue }
             $value = [double]::Parse($text, [System.Globalization.CultureInfo]::InvariantCulture)
@@ -3332,9 +3436,10 @@ function Reset-Look {
 
 # Reads only the color choice, so the window opens in the right colors.
 function Read-Look {
+    $file = Find-SavedFile 'settings.json'
+    if (-not $file) { return }
     try {
-        if (-not (Test-Path -LiteralPath $SettingsFile)) { return }
-        $saved = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
         $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
     } catch { }
 }

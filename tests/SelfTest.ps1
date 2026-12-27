@@ -749,7 +749,19 @@ if ($stLoaded) {
                 Set-OldFile $appData 'settings.json' 'oldest' 3
                 Set-OldFile $documents 'settings.json' 'earlier' 2
                 Set-OldFile $documents 'lastmode.txt' 'VR' 2
+                Set-OldFile $documents 'lmu-graphics.json' 'graphics' 2
+                Set-OldFile $documents 'window-size.txt' '0.8' 2
+                Set-OldFile $documents 'window-height.txt' 'Setup 100' 2
+                Set-OldFile $documents 'x-quits.txt' 'Chief' 2
+                Set-OldFile (Join-Path $documents 'LMU backups') 'Settings-1.JSON' 'copy' 2
+                Assert-That ((Read-WindowScale) -eq 0.8) "Size before the folder is known: $(Read-WindowScale)"
+                Assert-That ((Read-WindowHeights).Setup -eq 100) 'The height was not read before the folder is known'
                 Initialize-SettingsFolder
+                foreach ($name in $SavedFiles | Where-Object { $_ -like 'lmu*' -or $_ -like 'window*' -or $_ -like 'x-*' }) {
+                    Assert-That (Test-Path -LiteralPath (Join-Path $new $name)) "$name was not moved"
+                }
+                Assert-That (Test-Path -LiteralPath (Join-Path $new 'LMU backups\Settings-1.JSON')) 'The LMU backups were not moved'
+                Assert-That (Test-XQuits 'Chief') 'The app where X quits was forgotten'
                 Assert-That ($SettingsDir -eq $new) "Folder in use: $SettingsDir"
                 Assert-That ((Get-Content -LiteralPath $SettingsFile -TotalCount 1) -eq 'earlier') 'The newest settings were not moved'
                 Assert-That ((Get-LastMode) -eq 'VR') 'The last mode was not moved'
@@ -768,6 +780,17 @@ if ($stLoaded) {
                 Assert-That (-not (Test-Path -LiteralPath $appData)) 'AppData was used when it was not needed'
                 Set-LastMode 'Monitor'
                 Assert-That ((Get-LastMode) -eq 'Monitor') 'The fallback folder cannot be used'
+
+                # The next start looks in the usual folder first, and still opens as it was left.
+                $look = $script:Look
+                Save-WindowScale 0.75
+                Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "look": { "light": true } }'
+                Set-SettingsFolder (Join-Path $blocker 'Settings')
+                Read-Look
+                $light = $script:Look.Light
+                $script:Look = $look
+                Assert-That $light 'The color choice was not found in the fallback folder'
+                Assert-That ((Read-WindowScale) -eq 0.75) "The window size was not found in the fallback folder: $(Read-WindowScale)"
             } finally {
                 Set-SettingsFolder $keep
                 foreach ($folder in $documents, $appData) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1084,6 +1107,18 @@ if ($stLoaded) {
                     Assert-That ($got -notcontains $procs[$name].Id) "$name was matched, but is not a VR app"
                 }
                 Assert-That ((Get-VrLabel $procs['folder']) -eq 'Bigscreen Beyond') "Wrong label: $(Get-VrLabel $procs['folder'])"
+
+                # An app that stays open keeps its helpers. Leaving Steam open does not keep SteamVR.
+                foreach ($vr in $VrApps) { if ($vr.Key) { Assert-That $Catalog.Contains($vr.Key) "Unknown app: $($vr.Key)" } }
+                $Apps.Clear()
+                foreach ($key in 'Steam', 'SteamVR', 'Pimax', 'Beyond', 'MetaLink') { $Apps[$key] = New-AppEntry $key '' }
+                foreach ($try in @(@('Steam', ''), @('SteamVR', 'steam'), @('Pimax', 'pimax'), @('Beyond', 'beyond folder'), @('MetaLink', 'meta'))) {
+                    $stays = @($try[1] -split ' ' | Where-Object { $_ })
+                    $got = @(Get-VrProcesses @($try[0]) | Where-Object { $mine -contains $_.Id } | ForEach-Object { $_.Id })
+                    foreach ($name in 'beyond', 'folder', 'steam', 'meta', 'pimax') {
+                        Assert-That (($got -contains $procs[$name].Id) -ne ($stays -contains $name)) "With $($try[0]) left open, $name was handled wrongly"
+                    }
+                }
 
                 # Meta is on the list here, ticked for Close All but not for a mode switch.
                 $Apps.Clear()
@@ -1669,6 +1704,57 @@ if ($stLoaded) {
                 $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
                 Assert-That ($found.Count -and -not [RaceWindows]::IsMinimized($found[0])) 'The window should be open'
             } finally { Stop-TestWindow }
+        }
+
+        Invoke-Case 'A window you open yourself while the apps are starting stays open' {
+            $window = Join-Path $stTemp 'dummy\RaceModeDummyWin.exe'
+            Add-Type -Namespace RaceTest -Name Show -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);'
+            $signs = Get-OpenSigns 0
+            Assert-That ($signs.Front -is [bool] -and $signs.Taskbar -is [bool] -and $signs.Idle -ge 0) "Windows' answers: $($signs.Front), $($signs.Taskbar), $($signs.Idle)"
+            $script:stSigns = $null
+            function Get-OpenSigns([long]$Window) { return $script:stSigns }
+            function Get-TestWindow {
+                $ids = [int[]]@(Get-Process -Name 'RaceModeDummyWin' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                if ($ids.Count) { [RaceWindows]::Find($ids) | Select-Object -First 1 }
+            }
+            function Step-Watch([int]$Times, $Until) {
+                for ($i = 0; $i -lt $Times; $i++) {
+                    Update-MinimizeWatch
+                    if ($Until -and (& $Until)) { return $true }
+                    Start-Sleep -Milliseconds 100
+                    Update-Ui
+                }
+                return $false
+            }
+            $small = { $w = Get-TestWindow; $w -and [RaceWindows]::IsMinimized($w) }
+            $Apps.Clear()
+            $Apps['my_window'] = New-CustomEntry 'Window' $window
+            $Apps['my_window'].Minimized = $true
+            try {
+                foreach ($try in @(
+                    @{ Name = 'you opened it'; Style = 'Normal'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $true }
+                    @{ Name = 'nobody at the PC'; Style = 'Normal'; Signs = @{ Front = $true; Idle = 60000; Taskbar = $false }; Stays = $false }
+                    @{ Name = 'not in front'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $false }; Stays = $false }
+                    @{ Name = 'opened minimized, then opened from the taskbar'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $true }; Stays = $true }
+                    @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false })) {
+                    $script:stSigns = @{ Front = $false; Idle = 60000; Taskbar = $false }
+                    Start-Process -FilePath $window -WindowStyle $try.Style
+                    Add-MinimizeWatch 'my_window' $window
+                    Assert-That (Step-Watch 100 $small) "$($try.Name): it was not minimized at first"
+                    [void](Step-Watch 20)
+                    $script:stSigns = $try.Signs
+                    [void][RaceTest.Show]::ShowWindow([IntPtr](Get-TestWindow), 9)
+                    Assert-That (-not (& $small)) "$($try.Name): the test could not open the window"
+                    $again = Step-Watch 45 $small
+                    Assert-That ($again -ne $try.Stays) "$($try.Name): minimized again = $again"
+                    Assert-That ($script:MinWatch.ContainsKey('my_window') -ne $try.Stays) "$($try.Name): the watch did not end as it should"
+                    Stop-Dummy 'RaceModeDummyWin'
+                    $script:MinWatch.Clear()
+                }
+            } finally {
+                Stop-Dummy 'RaceModeDummyWin'
+                $script:MinWatch.Clear()
+            }
         }
 
         Invoke-Case 'Start minimized also works for a window that has a hidden owner' {
