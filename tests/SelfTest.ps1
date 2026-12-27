@@ -134,9 +134,33 @@ if ($stLoaded) {
         foreach ($box in 'VrScreen', 'VrScale', 'MonitorScreen', 'MonitorScale') { $script:Ui[$box].SelectedIndex = 0 }
     }
 
+    # Words that do not fit where they are shown: ended with dots, or cut by the edge of their space.
+    function Get-CutText($Element) {
+        if ($Element -is [System.Windows.UIElement] -and $Element.Visibility -ne 'Visible') { return }
+        if ($Element -is [System.Windows.Controls.TextBlock]) {
+            if (-not $Element.Text -or $Element.ActualWidth -lt 1) { return }
+            $copy = New-Object System.Windows.Controls.TextBlock
+            foreach ($name in 'FontFamily', 'FontSize', 'FontWeight', 'FontStyle', 'FontStretch', 'LineHeight', 'Padding', 'TextWrapping', 'Text') { $copy.$name = $Element.$name }
+            [System.Windows.Media.TextOptions]::SetTextFormattingMode($copy, [System.Windows.Media.TextOptions]::GetTextFormattingMode($Element))
+            $wide = [double]::PositiveInfinity
+            if ("$($Element.TextWrapping)" -ne 'NoWrap') { $wide = $Element.ActualWidth + 0.5 }
+            $copy.Measure((New-Object System.Windows.Size($wide, [double]::PositiveInfinity)))
+            $need = $copy.DesiredSize
+            if ($need.Width -gt $Element.ActualWidth + 1.5 -or $need.Height -gt $Element.ActualHeight + 1.5 -or
+                $null -ne [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($Element)) {
+                "'$($Element.Text)' needs $([math]::Ceiling($need.Width)) x $([math]::Ceiling($need.Height)), has $([math]::Floor($Element.ActualWidth)) x $([math]::Floor($Element.ActualHeight))"
+            }
+            return
+        }
+        for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Element); $i++) {
+            Get-CutText ([System.Windows.Media.VisualTreeHelper]::GetChild($Element, $i))
+        }
+    }
+
     function Save-Picture([string]$File) {
         $script:Window.UpdateLayout()
         Wait-Seconds 1
+        foreach ($cut in @(Get-CutText $script:Window.Content | Select-Object -Unique)) { Write-Report "CUT   $(Split-Path -Leaf $File) : $cut" 'Yellow' }
         $visual = $script:Window.Content
         $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$visual.ActualWidth, [int]$visual.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
         $bitmap.Render($visual)
@@ -2042,6 +2066,9 @@ if ($stLoaded) {
                         Assert-That ($null -ne $room -and $wide -le $room) "$Name : '$word' needs $wide wide, the drop-down has $room"
                     }
                 }
+                $warning = $script:Window.FindName('SaveFirst')
+                Assert-That (-not @(Get-CutText $warning).Count) "$Name : the force close warning is cut off: $(Get-CutText $warning)"
+                Assert-That ($warning.ActualHeight -le $script:Ui.AiBox.Parent.ActualHeight) "$Name : the force close warning makes the bottom row taller"
                 Write-Report "      $Name : 'Taskbar' needs $([math]::Ceiling((Get-TextWidth $box 'Taskbar'))) of $([math]::Floor($room))" 'DarkGray'
                 foreach ($choice in '', 'taskbar', 'tray') { Assert-That ($seen -contains $choice) "No row shows '$choice'" }
                 Save-Picture (Join-Path $stResults "$Name.png")
