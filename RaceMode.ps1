@@ -3554,7 +3554,7 @@ function Invoke-Check {
 
 # What to call a shortcut file for a mode: its name, without what Windows does not allow in one.
 function Get-FileTitle([string]$Name, $Taken) {
-    $title = (($Name -replace '[\\/:*?"<>|\x00-\x1F]', ' ') -replace '\s+', ' ').Trim().Trim('.').Trim()
+    $title = (($Name -replace '[\\/:*?"<>|\x00-\x1F]', ' ') -replace '\s+', ' ').Trim([char[]]' .')
     if (-not $title) { $title = 'Mode' }
     if ($title -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?$') { $title = "Mode $title" }
     $free = $title
@@ -4062,6 +4062,8 @@ function Stop-ResizeDrag {
     $moved = $script:Drag.Moved
     $script:Drag = $null
     if (-not $moved) { return }
+    # On a small screen it can be shorter than you once made it. What you leave it at now counts.
+    if ($null -ne $script:UserExtra[$script:Page]) { $script:UserExtra[$script:Page] = $script:Extra }
     Save-WindowScale $script:UserScale
     Save-WindowHeights
 }
