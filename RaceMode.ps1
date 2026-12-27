@@ -4033,12 +4033,15 @@ function Test-VrSecond {
     return $true
 }
 
+# Without a panel to close, asking again opens a new window.
+function Close-VrSignal { if ($script:VrSignal) { $script:VrSignal.Dispose(); $script:VrSignal = $null } }
+
 function Start-VrPanel {
     if ($script:VrOn) { return }
-    if (-not (Test-SteamVr)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; return }
+    if (-not (Test-SteamVr)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; Close-VrSignal; return }
     Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing'
     $problem = [RaceVr]::Open($VrDll, 1.1)
-    if ($problem) { Write-Problem "Race Mode could not show inside VR: $problem."; Set-HomeView 'Log'; return }
+    if ($problem) { Write-Problem "Race Mode could not show inside VR: $problem."; Set-HomeView 'Log'; Close-VrSignal; return }
     $script:VrOn = $true
     $script:VrBefore = [RaceVr]::GetForegroundWindow()
     $script:Window.Topmost = $true
@@ -4070,6 +4073,7 @@ function Stop-VrPanel {
     $script:VrOn = $false
     if ($script:VrTimer) { $script:VrTimer.Stop() }
     [RaceVr]::Close()
+    Close-VrSignal
     if (-not $script:Busy) { $script:Window.Topmost = $false }
 }
 
@@ -4077,7 +4081,7 @@ function Stop-VrPanel {
 function Exit-Vr {
     $was = $script:VrOn
     Stop-VrPanel
-    if ($script:VrSignal) { $script:VrSignal.Dispose(); $script:VrSignal = $null }
+    Close-VrSignal
     if ($was -and [RaceVr]::IsWindow($script:VrBefore)) { [void][RaceVr]::SetForegroundWindow($script:VrBefore) }
 }
 
