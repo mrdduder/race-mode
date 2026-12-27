@@ -411,6 +411,21 @@ if ($stLoaded) {
             $Apps.Clear()
         }
 
+        Invoke-Case 'No function is there twice, and SteamVR is found while it is not running' {
+            $tokens = $null
+            $wrong = $null
+            $tree = [System.Management.Automation.Language.Parser]::ParseFile($stApp, [ref]$tokens, [ref]$wrong)
+            $names = @($tree.FindAll({ param($part) $part -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { $_.Name })
+            $twice = @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+            Assert-That ($names.Count -gt 200 -and -not $twice.Count) "There twice: $($twice -join ', ')"
+            $steam = Join-Path $stTemp 'fake steam'
+            [void](New-Item -ItemType Directory -Path (Join-Path $steam 'steamapps') -Force)
+            function Find-Installed([string]$Key) { if ($Key -eq 'Steam') { Join-Path $steam 'steam.exe' } }
+            Assert-That (-not (Find-KnownApp 'SteamVR')) 'Found without being installed'
+            Set-Content -LiteralPath (Join-Path $steam 'steamapps\appmanifest_250820.acf') -Value 'test'
+            Assert-That ((Find-KnownApp 'SteamVR').Label -eq 'SteamVR') 'SteamVR is installed but was not found'
+        }
+
         Invoke-Case 'Dummy program builds' {
             # It writes down what it was started with, then waits.
             $code = 'public static class RaceModeDummy { public static void Main(string[] args) { try { System.IO.File.WriteAllLines(System.Reflection.Assembly.GetExecutingAssembly().Location + ".args", args); } catch { } System.Threading.Thread.Sleep(180000); } }'
@@ -1753,6 +1768,7 @@ public static class RaceTestSize {
             Assert-That $script:Ui.AppList.Children[1].FindName('Open').IsChecked 'SimHub does not open in a new mode'
             $script:Ui.ModeNameBox.Text = '  League   Night '
             Update-Ui
+            Assert-That ($script:Ui.ScreenTitle.Text -eq 'Screen settings for League   Night') "Title: $($script:Ui.ScreenTitle.Text)"
             Assert-That ($script:Ui.ModeTabs.Children[2].Content -eq 'League   Night') "Tab: $($script:Ui.ModeTabs.Children[2].Content)"
             Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'flag' })[0]
             $script:Ui.ModeSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.ModeSim.Tag), 'LMU')

@@ -4217,7 +4217,7 @@ public static class RaceVr {
 }
 '@
 
-function Test-SteamVr { return @(Get-Process -Name 'vrserver' -ErrorAction SilentlyContinue).Count -gt 0 }
+function Test-VrRunning { return @(Get-Process -Name 'vrserver' -ErrorAction SilentlyContinue).Count -gt 0 }
 
 # Asked for a second time while it is there: the first one closes, and this one does not open.
 function Test-VrSecond {
@@ -4235,7 +4235,7 @@ function Close-VrSignal { if ($script:VrSignal) { $script:VrSignal.Dispose(); $s
 
 function Start-VrPanel {
     if ($script:VrOn) { return }
-    if (-not (Test-SteamVr)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; Close-VrSignal; return }
+    if (-not (Test-VrRunning)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; Close-VrSignal; return }
     Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing', 'WindowsBase', 'PresentationCore'
     $problem = [RaceVr]::Open($VrDll, 1.1)
     if ($problem) { Write-Problem "Race Mode could not show inside VR: $problem."; Set-HomeView 'Log'; Close-VrSignal; return }
@@ -4357,7 +4357,7 @@ $script:Ui = @{}
 foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
         'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','QuietNote','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
-        'SetupPage','SetupWelcome','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
+        'SetupPage','SetupWelcome','ScreenTitle','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
@@ -5281,6 +5281,9 @@ function Add-ModeTab($Tab) {
     [void]$script:Ui.ModeTabs.Children.Add($Tab)
 }
 
+# Says whose screen settings these are.
+function Show-ScreenTitle { $script:Ui.ScreenTitle.Text = "Screen settings for $(Get-TabText $script:Ui.ModeNameBox.Text)" }
+
 function Get-TabText([string]$Name) { if ($Name.Trim()) { return $Name.Trim() } else { return 'My mode' } }
 
 function Select-Choice($Box, [string]$Value, [string]$Label) {
@@ -5313,6 +5316,7 @@ function Show-ModeDraft([string]$Id) {
     try {
         $script:SetupMode = $Id
         $script:Ui.ModeNameBox.Text = $draft.Name
+        Show-ScreenTitle
         $script:Ui.HeadsetBox.IsChecked = [bool]$draft.Headset
         $script:Ui.QuietAuto.IsChecked = [bool]$draft.Quiet
         foreach ($button in $script:Ui.IconList.Children) { $button.Tag = $(if ($button.Uid -eq $draft.Icon) { 'On' } else { '' }) }
@@ -6245,6 +6249,7 @@ $script:Ui.ModeSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
 $script:Ui.ModeNameBox.Add_TextChanged({ Invoke-Safely {
     if ($script:Loading) { return }
     foreach ($tab in $script:Ui.ModeTabs.Children) { if ($tab.Uid -eq $script:SetupMode) { $tab.Content = Get-TabText $script:Ui.ModeNameBox.Text } }
+    Show-ScreenTitle
 } })
 $script:Ui.CopyModeButton.Add_Click({ Invoke-Safely { Add-ModeDraft $script:SetupMode } })
 $script:Ui.DeleteModeButton.Add_Click({ Invoke-Safely { Remove-ModeDraft } })

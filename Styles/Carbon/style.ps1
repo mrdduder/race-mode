@@ -707,7 +707,7 @@ $MainXaml = @'
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,5">
                 <Button x:Name="NumbersButton" Style="{StaticResource Pill}" Content="Show screen numbers" DockPanel.Dock="Right" Height="24" FontSize="11.5" Padding="11,0" VerticalAlignment="Center"/>
-                <TextBlock Text="Screen" FontSize="18" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}"/>
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,10,0"><TextBlock x:Name="ScreenTitle" Text="Screen settings" FontSize="18" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}"/></Viewbox>
               </DockPanel>
               <TextBlock FontSize="12" Text="Resolution and&#x0a;refresh rate" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="ModeScreen" Grid.Row="1" Grid.Column="1"/>
