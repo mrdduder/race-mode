@@ -5580,8 +5580,11 @@ function Format-ProfileSet($Set) { return (@($ProfileFields.Keys | ForEach-Objec
 function Show-VrKeys([switch]$Wait, [string]$Hint = '') {
     $script:VrKeyWait = [bool]$Wait
     $script:Ui.VrKeyButton.Content = $(if ($Wait) { 'Press the keys...' } else { Get-KeyText $script:VrKeyDraft })
-    if (-not $Hint) { $Hint = $(if ($Wait) { 'Backspace for none, Esc to leave it as it was.' } else { 'Opens Race Mode in VR, and closes it. A button box, wheel or Stream Deck can send these keys too.' }) }
+    if (-not $Hint) { $Hint = $(if ($Wait) { 'Backspace for none, Esc to leave it as it was.' } else { 'Opens and closes Race Mode inside your headset. Using a button box, wheel, dash or Stream Deck? Set it to send these keys. Point here for how.' }) }
     $script:Ui.VrKeyNote.Text = $Hint
+    $tip = 'With this on, your headset apps stay open in this mode. Without it, they are closed.'
+    if ($script:VrKeyDraft) { $tip += "`nWhile you race in VR, $(Get-KeyText $script:VrKeyDraft) opens Race Mode in front of you. Other keys, or a button box: see Options." }
+    $script:Ui.HeadsetBox.ToolTip = $tip
 }
 $script:VrKeyWait = $false
 
