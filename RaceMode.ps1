@@ -4766,7 +4766,7 @@ function Update-Status {
 
 function Invoke-AppButton([string]$AppKey, [string]$AppWhat) {
     $doing = @{ Start = 'Starting'; Restart = 'Restarting'; Close = 'Closing' }[$AppWhat]
-    if ($AppKey -eq 'SteamVR' -and $AppWhat -ne 'Start') { Stop-VrPanel }
+    if ('Steam', 'SteamVR' -contains $AppKey -and $AppWhat -ne 'Start') { Stop-VrPanel }
     Invoke-Locked { Invoke-SingleApp $AppKey $AppWhat } "$doing $($Apps[$AppKey].Label)..."
 }
 
