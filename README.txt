@@ -1,4 +1,4 @@
-RACE MODE 4.7.0
+RACE MODE 4.7.1
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -28,8 +28,6 @@ These choices appear in Setup when Windows sees two or more screens.
     Nothing is switched until you turn one off and press Save.
   - Show screen numbers: puts a big number on every screen that is on.
   - Opens on: pick the screen an app's window moves to when Race Mode opens it.
-  - Resize the window by dragging any edge or corner. Everything scales with it, and Race Mode
-    remembers the size. Double-click an edge to go back to the usual size.
     If that screen is off, the main screen is used. Apps that are already open
     are not moved. Apps that start in the tray or run as administrator, and
     overlays, cannot always be moved.
@@ -194,7 +192,7 @@ Pick it in Setup for any app you want out of the way:
             app running. If X turns out to quit it, it is opened again and
             minimized to the taskbar instead. Pick Tray again to try once more.
             If an app asks whether to quit, pick Taskbar.
-Race Mode asks the app to start minimized, then watches for up to 45 seconds and
+Race Mode asks the app to start minimized, then watches for up to a minute and
 minimizes or closes its window if it opens anyway. Nothing else waits for this.
   - Tray is already the choice for VR headset programs, Trading Paints and MOZA
     Pit House if they were set to start minimized before this version.
@@ -203,7 +201,7 @@ minimizes or closes its window if it opens anyway. Nothing else waits for this.
   - For an app running as administrator, use the app's own option.
   - It applies only when Race Mode starts the app, not to one already open.
   - After a desktop shortcut or closing the window, Race Mode may stay running
-    out of sight for up to 45 seconds to finish the job.
+    out of sight for up to a minute to finish the job.
 
 
 NEW VERSIONS
@@ -242,6 +240,8 @@ GOOD TO KNOW
 - The Race Mode window never fills the screen. On a low resolution or high Windows
   scaling it draws itself smaller, leaving space around it, including right after
   a mode switch changes the screen.
+- Resize the window by dragging any edge or corner. Everything scales with it, and Race Mode
+  remembers the size. Double-click an edge to go back to the usual size.
 - If Windows scaling changes while Race Mode is open, Windows may make its window
   look a little soft. Close it and open it again to sharpen it.
 - Race Mode does not touch your graphics control panel or your power plan.

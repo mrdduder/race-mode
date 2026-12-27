@@ -1518,6 +1518,16 @@ if ($stLoaded) {
         Invoke-Case 'Right after the PC starts nothing is closed, only when changing mode' {
             Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
             Assert-That (Test-FreshStart) 'No saved mode should count as a fresh start'
+            # Going by when you signed in: Windows does not count a shutdown with Fast Startup as a restart.
+            $signedIn = Get-SignInTime
+            Assert-That ($signedIn -and $signedIn -le (Get-Date)) "Signed in at: $signedIn"
+            Set-LastMode 'VR'
+            Assert-That (-not (Test-FreshStart)) 'A mode chosen just now should not count as a fresh start'
+            (Get-Item -LiteralPath $StateFile).LastWriteTime = $signedIn.AddMinutes(-5)
+            Assert-That (Test-FreshStart) 'A mode from before you signed in should count as a fresh start'
+            Set-ModeUsed
+            Assert-That (-not (Test-FreshStart)) 'Using that mode again should end the fresh start'
+            Assert-That ((Get-LastMode) -eq 'VR') 'The mode was lost'
             $Apps.Clear()
             $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
             $Apps['my_dummy'].OnMonitor = $true
@@ -1546,7 +1556,26 @@ if ($stLoaded) {
                 $script:stFresh = $false
                 Invoke-RigMode 'Monitor'
                 Assert-That (($script:stClosed -join ',') -eq 'my_dummy') 'Close on switch did nothing when changing mode'
-            } finally { $script:Problems = 0 }
+
+                # The PC started and the mode it was shut down in is chosen again: nothing on the list is
+                # closed, but the next change of mode has to be a normal one.
+                function Get-LastMode { return 'Monitor' }
+                $script:stFresh = $true
+                $script:stClosed = $null
+                $script:stAiCalls = 0
+                (Get-Item -LiteralPath $StateFile).LastWriteTime = $signedIn.AddMinutes(-5)
+                Invoke-RigMode 'Monitor'
+                Assert-That ($null -eq $script:stClosed) 'Going on with the same mode closed something'
+                Assert-That ($script:stAiCalls -eq 1) 'AI apps were left open when going on with the same mode'
+                Assert-That ((Get-Item -LiteralPath $StateFile).LastWriteTime -ge $signedIn) 'The next change of mode would close nothing'
+                $script:stFresh = $false
+                $script:stAiCalls = 0
+                Invoke-RigMode 'Monitor'
+                Assert-That ($script:stAiCalls -eq 0 -and $null -eq $script:stClosed) 'Pressing the mode in use should close nothing'
+            } finally {
+                $script:Problems = 0
+                Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
+            }
         }
 
         Invoke-Case 'Start minimized minimizes a real window' {

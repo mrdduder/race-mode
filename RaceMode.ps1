@@ -1,10 +1,10 @@
-# Race Mode 4.7.0 - one click switches between VR and monitor sim racing.
+# Race Mode 4.7.1 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
 # Your settings are kept in the Settings folder next to this file.
 #
-# -Run VR, -Run Monitor or -Run Close does that action straight away (used by the desktop shortcuts).
+# -Run VR, Monitor, Screen or Close does that action straight away (used by the desktop shortcuts).
 # -NoShow loads everything without opening the window (used by the self-test).
 # -StyleName picks a style from the Styles folder instead of the saved one (used by the self-test).
 # -Restyled is passed when Race Mode reopens itself after a new style is picked.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.7.0'
+$AppVersion = '4.7.1'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -1124,7 +1124,7 @@ function Test-SteamVr {
     $libraries = @($home1)
     $list = Join-Path $home1 'steamapps\libraryfolders.vdf'
     if (Test-Path -LiteralPath $list) {
-        foreach ($line in (Get-Content -LiteralPath $list)) {
+        foreach ($line in (Get-Content -LiteralPath $list -Encoding UTF8)) {
             if ($line -match '"path"\s+"([^"]+)"') { $libraries += $Matches[1].Replace('\\', '\') }
         }
     }
@@ -1393,11 +1393,36 @@ function Get-LastMode {
     try { return "$(Get-Content -LiteralPath $StateFile -TotalCount 1)".Trim() } catch { return '' }
 }
 
+# When you signed in to Windows: the start of the oldest program in your session, or $null.
+# With Fast Startup, which is on by default, Windows does not count shutting down as a restart
+# and keeps its old boot time. Signing in always starts new programs.
+function Get-SignInTime {
+    $first = $null
+    try {
+        $session = (Get-Process -Id $PID).SessionId
+        foreach ($proc in @(Get-Process | Where-Object { $_.SessionId -eq $session })) {
+            $start = $null
+            try { $start = $proc.StartTime } catch { }      # not readable for some of Windows' own
+            if ($start -and ($null -eq $first -or $start -lt $first)) { $first = $start }
+        }
+    } catch { }
+    return $first
+}
+
 # $true if no mode has been chosen since the PC last started.
 function Test-FreshStart {
     try { $file = Get-Item -LiteralPath $StateFile -ErrorAction Stop } catch { return $true }
-    try { $boot = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { return $false }
-    return $file.LastWriteTime -lt $boot
+    $since = Get-SignInTime
+    if (-not $since) {
+        try { $since = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { return $false }
+    }
+    return $file.LastWriteTime -lt $since
+}
+
+# A mode was used after the PC started, without changing which one is in use. From here on,
+# choosing the other mode is a normal switch again.
+function Set-ModeUsed {
+    try { (Get-Item -LiteralPath $StateFile -ErrorAction Stop).LastWriteTime = Get-Date } catch { }
 }
 
 function Set-LastMode([string]$Name) {
@@ -2589,6 +2614,15 @@ function Invoke-RigMode([string]$ModeName) {
     # Find every program before closing anything, so they can all be opened back to back.
     $targets = @{}
     foreach ($key in $keys) { $targets[$key] = Find-AppTarget $Apps[$key] }
+    $fresh = Test-FreshStart
+
+    # Right after the PC has started, going on with the mode you were in still closes what is not
+    # part of the rig.
+    if ($fresh -and (Get-LastMode) -eq $ModeName) {
+        Set-ModeUsed
+        Stop-AiApps
+        if ($ModeName -eq 'Monitor') { Stop-VrApps 'CloseSwitch' $keys }
+    }
 
     # Back from "Switch VR to Monitor": the apps are still this mode's. Set the screen, close nothing.
     if ((Test-ScreenOnly) -and (Get-LastMode) -eq $ModeName) {
@@ -2616,7 +2650,6 @@ function Invoke-RigMode([string]$ModeName) {
     # was not opened by a mode, so nothing is closed. Closing is for changing mode.
     # Whatever was still being tidied away belongs to the mode being left.
     $script:MinWatch.Clear()
-    $fresh = Test-FreshStart
     Set-LastMode ''
 
     if ($fresh) { Write-Log 'Just started, so apps that are already open are left open.' }
