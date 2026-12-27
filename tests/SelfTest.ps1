@@ -146,6 +146,29 @@ if ($stLoaded) {
         try { $png.Save($stream) } finally { $stream.Dispose() }
     }
 
+    # The room a closed drop-down has for its words, beside the arrow.
+    function Get-TextRoom($Element) {
+        for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Element); $i++) {
+            $child = [System.Windows.Media.VisualTreeHelper]::GetChild($Element, $i)
+            if ($child -is [System.Windows.Controls.ContentPresenter] -and -not $child.IsHitTestVisible) {
+                return $Element.ActualWidth - $child.Margin.Left - $child.Margin.Right
+            }
+            $found = Get-TextRoom $child
+            if ($null -ne $found) { return $found }
+        }
+        return $null
+    }
+
+    function Get-TextWidth($Like, [string]$Words) {
+        $text = New-Object System.Windows.Controls.TextBlock
+        $text.FontFamily = $Like.FontFamily
+        $text.FontSize = $Like.FontSize
+        $text.FontWeight = $Like.FontWeight
+        $text.Text = $Words
+        $text.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+        return $text.DesiredSize.Width
+    }
+
     try {
         Invoke-Case 'Every control and icon is there' {
             $missing = @($script:Ui.Keys | Where-Object { $null -eq $script:Ui[$_] })
@@ -1946,7 +1969,13 @@ if ($stLoaded) {
                     $box = $row.FindName('Min')
                     $seen += Get-Choice $box
                     Assert-That ($box.ActualWidth -ge 70 -and $box.ActualHeight -ge 24) "$($row.Tag.Key): Start minimized is $($box.ActualWidth) x $($box.ActualHeight)"
+                    $room = Get-TextRoom $box
+                    foreach ($word in $box.Items) {
+                        $wide = Get-TextWidth $box "$word"
+                        Assert-That ($null -ne $room -and $wide -le $room) "$Name : '$word' needs $wide wide, the drop-down has $room"
+                    }
                 }
+                Write-Report "      $Name : 'Taskbar' needs $([math]::Ceiling((Get-TextWidth $box 'Taskbar'))) of $([math]::Floor($room))" 'DarkGray'
                 foreach ($choice in '', 'taskbar', 'tray') { Assert-That ($seen -contains $choice) "No row shows '$choice'" }
                 Save-Picture (Join-Path $stResults "$Name.png")
                 # The open list is a window of its own, so it gets its own picture.

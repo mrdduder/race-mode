@@ -3559,6 +3559,17 @@ function Add-AppRow([string]$Key, $App) {
     if (-not (Test-CanTray $Key $App)) { $tip = 'No opens it as usual. Taskbar minimizes it.' }
     elseif ($Catalog.Contains($Key) -and $Catalog[$Key].ToTray) { $tip = "$tip Tray is the usual choice for this app." }
     $min.ToolTip = "$tip Some apps do not allow it."
+    # Windows changes a drop-down you just used when the wheel turns over it. Here the wheel
+    # scrolls the list instead, so no choice is changed by accident.
+    foreach ($box in $min, $pick) {
+        $box.Add_PreviewMouseWheel({
+            if ($this.IsDropDownOpen) { return }
+            $_.Handled = $true
+            $again = New-Object System.Windows.Input.MouseWheelEventArgs($_.MouseDevice, $_.Timestamp, $_.Delta)
+            $again.RoutedEvent = [System.Windows.UIElement]::MouseWheelEvent
+            $this.Parent.RaiseEvent($again)
+        })
+    }
     $pick = $row.FindName('OpensOn')
     $labels = @('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })
     $values = @('') + @($script:ScreenList | ForEach-Object { $_.Id })
