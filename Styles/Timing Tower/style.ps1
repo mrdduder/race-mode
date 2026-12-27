@@ -816,20 +816,20 @@ $MainXaml = @'
           </Border>
           <Border x:Name="ScreenPanel" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="4" Padding="18,9,18,8">
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,5">
                 <Button x:Name="NumbersButton" Style="{StaticResource Pill}" Content="Show screen numbers" DockPanel.Dock="Right" Height="24" FontSize="11.5" Padding="11,0" VerticalAlignment="Center"/>
                 <TextBlock Text="Screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               </DockPanel>
-              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <TextBlock FontSize="12" Text="Resolution and&#x0a;refresh rate" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="ModeScreen" Grid.Row="1" Grid.Column="1"/>
               <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="ModeScale" Grid.Row="2" Grid.Column="1"/>
               <TextBlock x:Name="ScreensLabel" Text="Screens" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <UniformGrid x:Name="ModeScreens" Grid.Row="3" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,1"/>
               <Button x:Name="UseNowButton" Grid.Row="4" Grid.ColumnSpan="2" Style="{StaticResource Pill}" Content="Use my screen as it is now" Height="32" FontSize="13" Margin="0,4,0,0"
-                      ToolTip="Fills in the resolution and scaling your screen has at this moment"/>
+                      ToolTip="Fills in the resolution, refresh rate and scaling your screen has at this moment"/>
               <TextBlock x:Name="ScreenNoteText" Grid.Row="5" Grid.ColumnSpan="2" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="0,2,0,0"/>
             </Grid>
           </Border>
