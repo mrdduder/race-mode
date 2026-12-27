@@ -1539,6 +1539,117 @@ if ($stLoaded) {
             Assert-That (ConvertTo-Version $AppVersion) 'The app version cannot be compared'
         }
 
+        Invoke-Case 'An update is only installed if it is the file GitHub described' {
+            $from = "https://github.com/$AppRepo/releases"
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes('pretend installer')
+            $hash = 'a' * 64
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+            function New-Setup([string]$Name, [string]$Url, $Size, [string]$Digest) {
+                ConvertTo-Json -Depth 4 -InputObject @{ tag_name = 'v9.0'; draft = $false; prerelease = $false; assets = @(
+                    @{ name = 'RaceMode-9.0.zip'; browser_download_url = "$from/download/v9.0/RaceMode-9.0.zip"; size = 5; digest = $Digest },
+                    @{ name = $Name; browser_download_url = $Url; size = $Size; digest = $Digest }) }
+            }
+            $good = "$from/download/v9.0/RaceMode-Setup-9.0.exe"
+            $info = Get-UpdateInfo (New-Setup 'RaceMode-Setup-9.0.exe' $good $bytes.Length "sha256:$hash") '4.0'
+            Assert-That ($info.Setup.Link -ceq $good -and $info.Setup.Size -eq $bytes.Length -and $info.Setup.Hash -eq $hash) 'The installer was not taken from the release'
+            Assert-That ($info.Link -like '*RaceMode-9.0.zip') 'The zip was lost'
+            foreach ($bad in @(
+                (New-Setup 'RaceMode-Setup-9.0.exe' 'https://example.com/RaceMode-Setup-9.0.exe' 5 "sha256:$hash"),
+                (New-Setup 'RaceMode-Setup-9.0.exe' $good 5 ''),
+                (New-Setup 'RaceMode-Setup-9.0.exe' $good 0 "sha256:$hash"),
+                (New-Setup 'RaceMode-Setup-9.0.exe' $good 5 'md5:123'),
+                (New-Setup 'Something.exe' $good 5 "sha256:$hash"))) {
+                Assert-That (-not (Get-UpdateInfo $bad '4.0').Setup) "Accepted: $bad"
+            }
+            Assert-That (Test-UpdateFile $bytes $info.Setup) 'The right file was refused'
+            Assert-That (-not (Test-UpdateFile $bytes[0..5] $info.Setup)) 'Half a file was accepted'
+            $wrong = $bytes.Clone()
+            $wrong[3] = 1
+            Assert-That (-not (Test-UpdateFile $wrong $info.Setup)) 'A changed file was accepted'
+            Assert-That (-not (Test-UpdateFile $null $info.Setup)) 'Nothing at all was accepted'
+
+            $script:stRan = @()
+            $script:stLeft = 0
+            function Start-Process($FilePath, $ArgumentList) { $script:stRan += "$FilePath|$ArgumentList" }
+            function Exit-ForUpdate { $script:stLeft++ }
+            try {
+                Show-Update $info
+                Assert-That ($script:Ui.UpdateButton.Content -eq 'Update to 9.0') "Button: $($script:Ui.UpdateButton.Content)"
+                Save-Picture (Join-Path $stResults 'update-button.png')
+                # Still downloading, then in the middle of a mode switch: nothing happens yet.
+                $script:UpdateDownload = New-Object psobject -Property @{ IsCompleted = $false; IsFaulted = $false; IsCanceled = $false; Result = $bytes }
+                Complete-UpdateDownload
+                $script:UpdateDownload.IsCompleted = $true
+                $script:Busy = $true
+                Complete-UpdateDownload
+                $script:Busy = $false
+                Assert-That (-not $script:stRan.Count -and -not $script:stLeft) 'The update started too early'
+                Complete-UpdateDownload
+                Assert-That ($script:stRan.Count -eq 1 -and $script:stLeft -eq 1) "Started: $($script:stRan -join ', '), left $($script:stLeft)"
+                $file, $told = $script:stRan[0].Split('|')
+                Assert-That ((Split-Path -Leaf $file) -eq 'RaceMode-Setup-9.0.exe' -and [System.IO.File]::ReadAllText($file) -eq 'pretend installer') "Installer: $file"
+                Assert-That ($told -like '*/VERYSILENT*/REOPEN=1*' -and $told -like "*/DIR=`"$(Split-Path -Parent $stApp)`"*") "Told: $told"
+                Remove-OldUpdates
+                Assert-That (-not (Test-Path -LiteralPath $file)) 'The used installer was left behind'
+                # A download that went wrong: the browser instead, and the button works again.
+                foreach ($state in @(@{ Fault = $true; Data = $null }, @{ Fault = $false; Data = $wrong })) {
+                    $script:stRan = @()
+                    $script:UpdateDownload = New-Object psobject -Property @{ IsCompleted = $true; IsFaulted = $state.Fault; IsCanceled = $false; Result = $state.Data }
+                    Complete-UpdateDownload
+                    Assert-That (($script:stRan -join '') -like "$from/latest*" -and $script:stLeft -eq 1) "After a bad download: $($script:stRan -join ', ')"
+                    Assert-That ($script:Ui.UpdateButton.IsEnabled -and $null -eq $script:UpdateDownload) 'The button did not come back'
+                }
+            } finally {
+                $script:Busy = $false
+                $script:Update = $null
+                $script:UpdateDownload = $null
+                $script:Ui.UpdateButton.Visibility = 'Collapsed'
+            }
+        }
+
+        Invoke-Case 'Shortcuts you have are brought up to date where they are, and no others' {
+            $desk = Join-Path $stTemp 'desk'
+            $pins = Join-Path $stTemp 'pins'
+            [void](New-Item -ItemType Directory -Path $desk, $pins -Force)
+            function Get-ShortcutPlaces { $desk; $pins; Join-Path $stTemp 'no such folder' }
+            $shell = New-Object -ComObject WScript.Shell
+            $power = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            function New-Old($File, $Target, $Told) {
+                $link = $shell.CreateShortcut($File)
+                $link.TargetPath = $Target
+                $link.Arguments = $Told
+                $link.IconLocation = "$power,0"
+                $link.WindowStyle = 7
+                $link.Save()
+            }
+            $old = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$stApp`""
+            New-Old (Join-Path $desk 'Race Mode.lnk') $power $old
+            New-Old (Join-Path $pins 'My VR.lnk') $power "$old -Run VR"
+            New-Old (Join-Path $pins 'Other copy.lnk') $power '-File "C:\Elsewhere\RaceMode.ps1" -Run VR'
+            New-Old (Join-Path $pins 'Notepad.lnk') (Join-Path $env:SystemRoot 'notepad.exe') ''
+            $keepExe = $AppExe
+            try {
+                $changed = Update-Shortcuts
+                Assert-That ($changed -eq 2) "Changed: $changed"
+                $link = $shell.CreateShortcut((Join-Path $pins 'My VR.lnk'))
+                Assert-That ($link.IconLocation -like "*VR Gaming $IconTag.ico,0") "Icon: $($link.IconLocation)"
+                Assert-That ($link.Arguments -ceq "$old -Run VR") "Arguments: $($link.Arguments)"
+                Assert-That ($shell.CreateShortcut((Join-Path $pins 'Other copy.lnk')).IconLocation -eq "$power,0") 'Another copy of Race Mode was changed'
+                Assert-That ($shell.CreateShortcut((Join-Path $pins 'Notepad.lnk')).IconLocation -eq "$power,0") 'Another program was changed'
+                Assert-That ((Update-Shortcuts) -eq 0) 'They were changed twice'
+                # The same ones once Race Mode is a program of its own.
+                Set-Variable -Name AppExe -Scope Script -Value (Join-Path $stTemp 'dummy\RaceModeDummy.exe')
+                Assert-That ((Update-Shortcuts) -eq 2) 'They were not moved over to the program'
+                $link = $shell.CreateShortcut((Join-Path $pins 'My VR.lnk'))
+                Assert-That ($link.TargetPath -eq $AppExe -and $link.Arguments -ceq '-Run VR' -and $link.WindowStyle -eq 1) "Now: $($link.TargetPath) $($link.Arguments) $($link.WindowStyle)"
+                Assert-That (@(Get-ChildItem -LiteralPath $desk, $pins).Count -eq 4) 'A shortcut was added or lost'
+            } finally {
+                Set-Variable -Name AppExe -Scope Script -Value $keepExe
+                Remove-Item -LiteralPath $desk, $pins, (Join-Path $SettingsDir 'shortcuts.txt') -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
         Invoke-Case 'The new version button shows, and shortcuts stay open for it only once' {
             Assert-That ($script:Ui.UpdateButton.Visibility -eq 'Collapsed') 'The button shows with no new version'
             Assert-That (-not (Test-NewNotice)) 'A notice with no new version'
@@ -2226,7 +2337,11 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'Random clicks: one screen at a time, nothing crashes, Save and Cancel keep what they should' {
+            # GitHub's test branches click much longer, with a new pattern each time.
+            $clicks = 260
+            if ($env:RACEMODE_CLICKS) { $clicks = [int]$env:RACEMODE_CLICKS }
             $seed = 100 + [Array]::IndexOf([string[]]$StyleOrder, $stStyle)
+            if ($env:RACEMODE_SEED) { $seed += 100 * [int]$env:RACEMODE_SEED }
             $random = New-Object System.Random($seed)
             $trail = New-Object System.Collections.Generic.List[string]
             # What would open, close or switch something for real only counts here.
@@ -2290,7 +2405,7 @@ if ($stLoaded) {
                 $script:Window.UpdateLayout()
                 $saved = 0
                 $dropped = 0
-                for ($step = 1; $step -le 260; $step++) {
+                for ($step = 1; $step -le $clicks; $step++) {
                     $page = Get-Shown
                     $parts = New-Object System.Collections.Generic.List[object]
                     Find-Parts $script:Window.Content $parts

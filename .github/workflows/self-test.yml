@@ -8,7 +8,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -17,6 +17,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Self-test
         shell: powershell
+        env:
+          RACEMODE_CLICKS: ${{ endsWith(github.ref_name, '-test') && '1300' || '260' }}
+          RACEMODE_SEED: ${{ endsWith(github.ref_name, '-test') && github.run_number || '' }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\SelfTest.ps1 -StyleName "${{ matrix.style }}"
       - name: Keep the report and pictures
         if: always()
@@ -24,3 +27,24 @@ jobs:
         with:
           name: self-test-results-${{ matrix.style }}
           path: tests/results/
+
+  app:
+    name: Real app and installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get Inno Setup and the last released version
+        shell: powershell
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/mrdduder/race-mode/releases/download/v4.8.3/RaceMode-4.8.3.zip' -OutFile old.zip
+      - name: Build, install, open, update, uninstall
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\AppTest.ps1 -OldZip "$PWD\old.zip"
+      - name: Keep the report, pictures and installer
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-test-results
+          path: tests/results/app/

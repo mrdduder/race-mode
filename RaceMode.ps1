@@ -8,13 +8,18 @@
 # -NoShow loads everything without opening the window (used by the self-test).
 # -StyleName picks a style from the Styles folder instead of the saved one (used by the self-test).
 # -Restyled is passed when Race Mode reopens itself after a new style is picked.
-param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Restyled)
+# -Updated is passed by the installer when it opens Race Mode again after an update.
+param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Restyled, [switch]$Updated)
 
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
 $AppVersion = '4.8.3'
 $AppRepo = 'mrdduder/race-mode'
+
+# The program the installer puts here, which runs this script. The zip version does not have it.
+$AppExe = [System.IO.Path]::Combine($PSScriptRoot, 'RaceMode.exe')
+$AppScript = $PSCommandPath
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName PresentationFramework
@@ -467,6 +472,15 @@ public static class RaceScreens
     }
 }
 
+public static class RaceShell
+{
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern void SHChangeNotify(int what, uint flags, string path, IntPtr other);
+
+    // Tells Windows that a file has changed, so that its new icon shows.
+    public static void Refresh(string path) { SHChangeNotify(0x2000, 5, path, IntPtr.Zero); }
+}
+
 // Used for "Start minimized": finds an app's ordinary windows and minimizes them.
 public static class RaceWindows
 {
@@ -715,7 +729,7 @@ $GameProcesses = @('iRacingSim64DX11','Le Mans Ultimate','acs','acs_x86','AC2-Wi
     'AMS','rFactor','pCARS2','pCARS2AVX','dirtrally2','RichardBurnsRally_SSE','F1_23','F1_24','F1_25','BeamNG.drive.x64')
 
 # Never added to the list: closing these could upset Windows or Race Mode itself.
-$BlockedNames = @('explorer','cmd','powershell','powershell_ise','pwsh','conhost','svchost','wscript','cscript','rundll32','msiexec','taskmgr','dwm','csrss','winlogon','lsass','services')
+$BlockedNames = @('RaceMode','explorer','cmd','powershell','powershell_ise','pwsh','conhost','svchost','wscript','cscript','rundll32','msiexec','taskmgr','dwm','csrss','winlogon','lsass','services')
 
 # AI assistants and local AI programs. They use memory and processor time, and the local ones
 # (Ollama, LM Studio) also fill the graphics card, so they are closed along with your other apps
@@ -807,7 +821,7 @@ $OtherSettingsDirs = @(
 )
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'window-size.txt', 'window-height.txt',
-    'x-quits.txt', 'leave-admin.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
+    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
 $LmuBackups = 'LMU backups'
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
@@ -824,6 +838,7 @@ $script:LmuFolderOverride = ''   # used by the self-test
 $script:ReportFolder = ''         # where reports go; the Desktop unless the self-test says otherwise
 $script:Update = $null      # the newer release, once one has been found
 $script:UpdateTask = $null
+$script:UpdateDownload = $null   # the installer of a new version, while it is being fetched
 $script:MinWatch = @{}      # apps just started that still need minimizing
 $script:Problems = 0
 
@@ -865,6 +880,7 @@ function Update-Background([bool]$Dots) {
     try {
         if ($script:MinWatch.Count) { Update-MinimizeWatch }
         if ($script:UpdateTask) { Complete-UpdateCheck }
+        if ($script:UpdateDownload) { Complete-UpdateDownload }
         if ($Dots) { Update-WindowFit }        # a mode switch may just have changed the screen
         if ($Dots -and $script:Ui.StatusList.Children.Count) { Update-Status }
     } catch { }
@@ -2261,19 +2277,30 @@ function Get-UpdateInfo([string]$Json, [string]$Current) {
         "$($_.browser_download_url)".StartsWith("$from/download/", [StringComparison]::OrdinalIgnoreCase)
     } | ForEach-Object { "$($_.browser_download_url)" } | Select-Object -First 1
     if (-not $link) { $link = "$from/latest" }
-    return @{ Version = ("$($release.tag_name)".Trim() -replace '^v', ''); Link = $link }
+    # The installer, which Race Mode can fetch and run by itself. GitHub states its size and its
+    # fingerprint, and without those it is not used.
+    $setup = @($release.assets) | Where-Object {
+        $_.name -match '^RaceMode-Setup-[\d.]+\.exe$' -and $_.size -gt 0 -and "$($_.digest)" -match '^sha256:[0-9a-f]{64}$' -and
+        "$($_.browser_download_url)".StartsWith("$from/download/", [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { @{ Name = "$($_.name)"; Link = "$($_.browser_download_url)"; Size = [long]$_.size; Hash = "$($_.digest)".Substring(7) } } | Select-Object -First 1
+    return @{ Version = ("$($release.tag_name)".Trim() -replace '^v', ''); Link = $link; Setup = $setup }
+}
+
+# A web client that says who is asking.
+function New-WebClient([int]$Seconds) {
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds($Seconds)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd("RaceMode/$AppVersion")
+    return $client
 }
 
 # Asks in the background, so nothing waits for it. Without a connection it stays quiet.
 function Start-UpdateCheck {
     if (-not $script:CheckUpdates -or $script:UpdateTask -or $script:Update) { return }
     try {
-        Add-Type -AssemblyName System.Net.Http
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $client = New-Object System.Net.Http.HttpClient
-        $client.Timeout = [TimeSpan]::FromSeconds(10)
-        $client.DefaultRequestHeaders.UserAgent.ParseAdd("RaceMode/$AppVersion")
-        $script:UpdateTask = $client.GetStringAsync("https://api.github.com/repos/$AppRepo/releases/latest")
+        $script:UpdateTask = (New-WebClient 10).GetStringAsync("https://api.github.com/repos/$AppRepo/releases/latest")
         $script:UpdateTimer.Start()
     } catch { $script:UpdateTask = $null }
 }
@@ -2291,10 +2318,81 @@ function Complete-UpdateCheck {
 
 function Show-Update($Info) {
     $script:Update = $Info
-    $script:Ui.UpdateButton.Content = "New version $($Info.Version) - Download"
-    $script:Ui.UpdateButton.ToolTip = $Info.Link
+    Reset-UpdateButton
+    if ($Info.Setup) { Write-Log "Race Mode $($Info.Version) is available. Press the button at the top to update." }
+    else { Write-Log "Race Mode $($Info.Version) is available. Press the button at the top to download it." }
+}
+
+function Reset-UpdateButton {
+    $info = $script:Update
+    if ($info.Setup) {
+        $script:Ui.UpdateButton.Content = "Update to $($info.Version)"
+        $script:Ui.UpdateButton.ToolTip = 'Downloads and installs it, then opens Race Mode again. Your settings stay.'
+    } else {
+        $script:Ui.UpdateButton.Content = "New version $($info.Version) - Download"
+        $script:Ui.UpdateButton.ToolTip = $info.Link
+    }
+    $script:Ui.UpdateButton.IsEnabled = $true
     $script:Ui.UpdateButton.Visibility = 'Visible'
-    Write-Log "Race Mode $($Info.Version) is available. Press the button at the top to download it."
+}
+
+# The button at the top. With an installer in the release Race Mode updates itself, else the
+# browser downloads the zip.
+function Start-Update {
+    if (-not $script:Update -or $script:UpdateDownload) { return }
+    if (-not $script:Update.Setup) { Start-Process -FilePath $script:Update.Link; return }
+    try {
+        $client = New-WebClient 600
+        $client.MaxResponseContentBufferSize = 200MB
+        $script:UpdateDownload = $client.GetByteArrayAsync($script:Update.Setup.Link)
+        $script:Ui.UpdateButton.Content = "Downloading $($script:Update.Version)..."
+        $script:Ui.UpdateButton.IsEnabled = $false
+        $script:UpdateTimer.Start()
+    } catch { Stop-Update "The update could not be downloaded: $($_.Exception.Message)" }
+}
+
+# Back to the button as it was, and the browser instead.
+function Stop-Update([string]$Why) {
+    $script:UpdateDownload = $null
+    Write-Log $Why
+    Write-Log 'Your browser opens the download page instead. Nothing was changed.'
+    Reset-UpdateButton
+    Start-Process -FilePath "https://github.com/$AppRepo/releases/latest"
+}
+
+# $true if these are exactly the bytes that GitHub described.
+function Test-UpdateFile($Bytes, $Setup) {
+    if (-not $Bytes -or $Bytes.Length -ne $Setup.Size) { return $false }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([byte[]]$Bytes)).Replace('-', '') -eq $Setup.Hash) } finally { $sha.Dispose() }
+}
+
+# What the installer is told: no questions, the folder Race Mode is in now, and open it again.
+function Get-SetupArguments { return "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=1 /DIR=`"$PSScriptRoot`"" }
+
+function Complete-UpdateDownload {
+    $task = $script:UpdateDownload
+    if (-not $task.IsCompleted -or $script:Busy) { return }      # never in the middle of a mode switch
+    if ($task.IsFaulted -or $task.IsCanceled) { Stop-Update 'The update could not be downloaded.'; return }
+    if (-not (Test-UpdateFile $task.Result $script:Update.Setup)) { Stop-Update 'The update did not arrive as it should, so it was not used.'; return }
+    try {
+        $folder = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "RaceMode-update-$([guid]::NewGuid().ToString('N'))")
+        [void][System.IO.Directory]::CreateDirectory($folder)
+        $file = [System.IO.Path]::Combine($folder, $script:Update.Setup.Name)
+        [System.IO.File]::WriteAllBytes($file, $task.Result)
+        Start-Process -FilePath $file -ArgumentList (Get-SetupArguments)
+    } catch { Stop-Update "The update could not be started: $($_.Exception.Message)"; return }
+    $script:UpdateDownload = $null
+    Exit-ForUpdate
+}
+
+# The installer replaces Race Mode's files, so it has to be closed.
+function Exit-ForUpdate { $script:Window.Close() }
+
+# The installers of earlier updates are not needed any more.
+function Remove-OldUpdates {
+    Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'RaceMode-update-*' -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # True the first time a new version is seen from a desktop shortcut, so the window stays
@@ -2961,22 +3059,87 @@ function Invoke-Check {
     }
 }
 
+# Name of each shortcut and what it tells Race Mode to do.
+$Shortcuts = [ordered]@{ 'Race Mode' = ''; 'VR Gaming' = 'VR'; 'Monitor Gaming' = 'Monitor'; 'Switch VR to Monitor' = 'Screen'; 'Close All Apps' = 'Close' }
+
+# How Race Mode is started: its own program when it was installed, PowerShell in the zip version.
+function Get-StartCommand([string]$Arguments) {
+    if (Test-Path -LiteralPath $AppExe) { return @{ File = $AppExe; Arguments = $Arguments; Window = 'Normal'; Style = 1 } }
+    # PowerShell brings a window of its own, which has to stay out of sight.
+    return @{
+        Window = 'Hidden'
+        Style = 7
+        File = [System.IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
+        Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$AppScript`" $Arguments".Trim()
+    }
+}
+
+# Fills in a shortcut. Returns $true if anything in it had to change.
+function Set-Shortcut($Link, [string]$Name) {
+    $what = ''
+    if ($Shortcuts[$Name]) { $what = "-Run $($Shortcuts[$Name])" }
+    $start = Get-StartCommand $what
+    $icon = Join-Path $StyleDir "Icons\$Name $IconTag.ico"
+    $look = $Link.IconLocation
+    if (Test-Path -LiteralPath $icon) { $look = "$icon,0" }
+    if ($Link.TargetPath -eq $start.File -and $Link.Arguments -ceq $start.Arguments -and $Link.IconLocation -eq $look -and $Link.WindowStyle -eq $start.Style) { return $false }
+    $Link.TargetPath = $start.File
+    $Link.Arguments = $start.Arguments
+    $Link.WorkingDirectory = $PSScriptRoot
+    $Link.WindowStyle = $start.Style
+    $Link.IconLocation = $look
+    return $true
+}
+
 function New-DesktopShortcut {
     $shell = New-Object -ComObject WScript.Shell
-    $base = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`""
-    $shortcuts = [ordered]@{ 'Race Mode' = $base; 'VR Gaming' = "$base -Run VR"; 'Monitor Gaming' = "$base -Run Monitor"; 'Switch VR to Monitor' = "$base -Run Screen"; 'Close All Apps' = "$base -Run Close" }
-    foreach ($name in $shortcuts.Keys) {
-        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"))
-        $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $link.Arguments = $shortcuts[$name]
-        $link.WorkingDirectory = $PSScriptRoot
-        $link.WindowStyle = 7
-        $icon = Join-Path $StyleDir "Icons\$name $IconTag.ico"
-        if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" }
+    foreach ($name in $Shortcuts.Keys) {
+        $file = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
+        $link = $shell.CreateShortcut($file)
+        [void](Set-Shortcut $link $name)
         $link.Save()
+        [RaceShell]::Refresh($file)
     }
     Write-Log 'Five desktop shortcuts created. Keep the Race Mode folder where it is.'
     if ($script:Ui) { Set-PinHelp $true }
+}
+
+# Where Race Mode's shortcuts can be: the desktop and the taskbar.
+function Get-ShortcutPlaces {
+    [Environment]::GetFolderPath('Desktop')
+    if ($env:APPDATA) { [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar') }
+}
+
+# The shortcut a file is, by what it starts, or $null if it is not one of this copy of Race Mode.
+function Get-ShortcutName($Link) {
+    if ($Link.TargetPath -ne $AppExe -and "$($Link.Arguments)".IndexOf("`"$AppScript`"", [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $null }
+    $what = ''
+    if ("$($Link.Arguments)" -match '-Run\s+(\S+)') { $what = $Matches[1] }
+    return ($Shortcuts.Keys | Where-Object { $Shortcuts[$_] -eq $what } | Select-Object -First 1)
+}
+
+# After an update or a new style: the shortcuts you have, on the desktop and pinned to the taskbar,
+# are brought up to date where they are. None are added. Returns how many were changed.
+function Update-Shortcuts {
+    $now = "$AppVersion|$StyleName|$(Test-Path -LiteralPath $AppExe)"
+    $note = [System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')
+    if ("$(Get-Content -LiteralPath $note -TotalCount 1 -ErrorAction SilentlyContinue)" -eq $now) { return 0 }
+    $count = 0
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($folder in @(Get-ShortcutPlaces)) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+            try {
+                $link = $shell.CreateShortcut($file.FullName)
+                $name = Get-ShortcutName $link
+                if (-not $name -or -not (Set-Shortcut $link $name)) { continue }
+                $link.Save()
+                [RaceShell]::Refresh($file.FullName)
+                $count++
+            } catch { Write-Log "Could not update the shortcut $($file.BaseName): $($_.Exception.Message)" }
+        }
+    }
+    try { Set-Content -LiteralPath $note -Value $now -Encoding UTF8 } catch { }
+    return $count
 }
 
 # ===================== WINDOW =====================
@@ -4304,7 +4467,9 @@ $script:NumberTimer.Interval = [TimeSpan]::FromSeconds(3)
 $script:NumberTimer.Add_Tick({ try { $script:NumberTimer.Stop(); Close-ScreenNumbers } catch { } })
 $script:UpdateTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:UpdateTimer.Interval = [TimeSpan]::FromMilliseconds(500)
-$script:UpdateTimer.Add_Tick({ try { Complete-UpdateCheck } catch { $script:UpdateTimer.Stop() } })
+$script:UpdateTimer.Add_Tick({ try {
+    if ($script:UpdateDownload) { Complete-UpdateDownload } else { Complete-UpdateCheck }
+} catch { $script:UpdateTimer.Stop() } })
 $script:Window.Add_Closed({
     foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
     Close-ScreenNumbers
@@ -4363,7 +4528,7 @@ $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.SearchBox.Add_TextChanged({ Invoke-Safely { Search-FindPage } })
 $script:Ui.AppsTab.Add_Click({ Invoke-Safely { Set-HomeView 'Apps'; Update-Status } })
 $script:Ui.LogTab.Add_Click({ Invoke-Safely { Set-HomeView 'Log' } })
-$script:Ui.UpdateButton.Add_Click({ Invoke-Safely { if ($script:Update) { Start-Process -FilePath $script:Update.Link } } })
+$script:Ui.UpdateButton.Add_Click({ Invoke-Safely { Start-Update } })
 
 # Ignore a close request while a mode is still being set up.
 $script:Window.Add_Closing({ param($source, $evt) if ($script:Busy) { $evt.Cancel = $true } })
@@ -4391,7 +4556,9 @@ $script:Window.Add_ContentRendered({
         if ($script:Ui.LogBox.Text) { Set-HomeView 'Log' }     # something needed saying while loading
         Start-UpdateCheck
         $script:Ui.StatusText.Text = 'Pick a mode'
-        if ($Restyled -and $script:Configured) { $script:Ui.StatusText.Text = 'Style changed. Recreate shortcuts to update icons.' }
+        if ($Restyled) { $script:Ui.StatusText.Text = 'Style changed. Pick a mode' }
+        if ($Updated) { $script:Ui.StatusText.Text = "Updated to $AppVersion. Pick a mode"; Remove-OldUpdates }
+        try { [void](Update-Shortcuts) } catch { Write-Log "Could not update the shortcuts: $($_.Exception.Message)" }
 
         Update-Cards
         if (-not $script:Configured) { Open-Setup; return }
@@ -4414,8 +4581,8 @@ $script:Window.Add_ContentRendered({
 if (-not $NoShow) {
     [void]$script:Window.ShowDialog()
     if ($script:Relaunch) {
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden `
-            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`" -Restyled"
+        $start = Get-StartCommand '-Restyled'
+        Start-Process -FilePath $start.File -ArgumentList $start.Arguments -WindowStyle $start.Window
     }
     Complete-MinimizeWatch
 }
