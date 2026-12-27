@@ -1,7 +1,7 @@
 # Race Mode style "Dash": a steering wheel display with shift lights.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Dash 4.7.1'         # ends the names of this style's desktop icons
+$IconTag = 'Dash 4.8.0'         # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 1.4                 # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -510,7 +510,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="50" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="4.7.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.8.0" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -857,7 +857,7 @@ $MainXaml = @'
 $RowXaml = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="{DynamicResource Panel}" CornerRadius="10" Height="42" Margin="0,0,6,5" Padding="18,0,10,0">
+        Background="{DynamicResource Panel}" CornerRadius="10" Height="34" Margin="0,0,6,4" Padding="18,0,10,0">
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>

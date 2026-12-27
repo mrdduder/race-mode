@@ -1,4 +1,4 @@
-# Race Mode 4.7.1 - one click switches between VR and monitor sim racing.
+# Race Mode 4.8.0 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.7.1'
+$AppVersion = '4.8.0'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -2940,7 +2940,8 @@ foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrC
 
 # ---------------- fitting the screen ----------------
 
-# The window is drawn for 880 x 700 and is never made larger. Where the screen has little
+# The window is drawn for 880 x 700. Setup opens taller where the screen has room for it, so
+# that more of your apps show at once. Where the screen has little
 # room (a low resolution or a high Windows scaling) everything is drawn smaller by the same
 # amount, so that nothing is cut off and there is still space around the window.
 $DesignWidth = 880
@@ -2950,6 +2951,14 @@ $MinScale = 0.6              # the smallest you can drag it to, on a screen with
 $MaxScale = 2.0
 $script:FitStamp = $null
 $script:UserScale = $null    # the size you dragged the window to, as a share of the design size
+$script:Scale = 1.0          # what it is drawn at now
+$script:Extra = 0.0          # how much taller than the design it is now, before scaling
+$script:Page = 'Home'        # 'Setup' while Setup, or a screen opened from it, shows
+$script:UserExtra = @{ Home = $null; Setup = $null }     # the extra height you dragged each one to
+$script:SetupExtra = 0.0     # what Setup needs to show $SetupRows apps
+$MinExtra = @{ Home = 0; Setup = -90 }
+$SetupRows = 8
+$script:AreaOverride = $null      # used by the self-test
 $script:Drag = $null
 
 function Get-FitScale([double]$Width, [double]$Height) {
@@ -2989,6 +2998,49 @@ function Save-WindowScale($Scale) {
     } catch { }
 }
 
+# The heights you dragged the main screen and Setup to, kept next to it: one "Name number" on each line.
+function Read-WindowHeights {
+    $found = @{ Home = $null; Setup = $null }
+    try {
+        foreach ($line in @(Get-Content -LiteralPath (Join-Path $SettingsDir 'window-height.txt') -ErrorAction Stop)) {
+            $name, $text = "$line".Trim() -split '\s+', 2
+            if (-not $found.ContainsKey("$name")) { continue }
+            $value = [double]::Parse($text, [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($value -ge $MinExtra[$name] -and $value -le 5000) { $found[$name] = $value }
+        }
+    } catch { }
+    return $found
+}
+
+function Save-WindowHeights {
+    $file = Join-Path $SettingsDir 'window-height.txt'
+    try {
+        $lines = @(foreach ($name in 'Home', 'Setup') {
+            if ($null -ne $script:UserExtra[$name]) { [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0} {1:0}', $name, $script:UserExtra[$name]) }
+        })
+        if ($lines.Count) {
+            [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+            Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+        } elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    } catch { }
+}
+
+# How much taller than the design the screen that shows may be on a work area of this height.
+function Get-ExtraHeight([double]$Height, [double]$Scale) {
+    $want = $script:UserExtra[$script:Page]
+    if ($null -eq $want) { $want = $(if ($script:Page -eq 'Setup') { $script:SetupExtra } else { 0 }) }
+    if ($want -le 0) { return [math]::Max($MinExtra[$script:Page], $want) }
+    return [math]::Max(0, [math]::Min($want, $Height * $ScreenShare / $Scale - $DesignHeight))
+}
+
+function Set-WindowShape([double]$Scale, [double]$Extra) {
+    $script:Scale = $Scale
+    $script:Extra = $Extra
+    $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($Scale, $Scale)
+    $script:Window.Width = [math]::Floor($DesignWidth * $Scale)
+    $script:Window.Height = [math]::Floor(($DesignHeight + $Extra) * $Scale)
+}
+
 # Sizes the window for a work area of this size. Returns the scale used.
 function Set-WindowSize([double]$Width, [double]$Height) {
     $scale = Get-FitScale $Width $Height
@@ -2998,9 +3050,7 @@ function Set-WindowSize([double]$Width, [double]$Height) {
         $least = [math]::Min($MinScale, $most)
         $scale = [math]::Max($least, [math]::Min($most, $script:UserScale))
     }
-    $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
-    $script:Window.Width = [math]::Floor($DesignWidth * $scale)
-    $script:Window.Height = [math]::Floor($DesignHeight * $scale)
+    Set-WindowShape $scale (Get-ExtraHeight $Height $scale)
     return $scale
 }
 
@@ -3017,8 +3067,10 @@ function Get-DisplayStamp {
 }
 
 # Fits the window to the screen it is on. With -Center it is also centered there. Without,
-# it stays where it is, and is only nudged back on screen if its size had to change.
-function Set-WindowFit([switch]$Center) {
+# it stays where it is, and is only nudged back on screen if its size had to change. With -Grow
+# a change of height is shared between the top and the bottom.
+function Set-WindowFit([switch]$Center, [switch]$Grow) {
+    if ($script:AreaOverride) { [void](Set-WindowSize $script:AreaOverride.Width $script:AreaOverride.Height); return }
     $handle = Get-WindowHandle
     $source = [System.Windows.PresentationSource]::FromVisual($script:Window)
     if ($handle -eq [IntPtr]::Zero -or -not $source) { return }
@@ -3028,17 +3080,46 @@ function Set-WindowFit([switch]$Center) {
     $top = $area.Y / $dpi
     $width = $area.Width / $dpi
     $height = $area.Height / $dpi
-    $before = $script:Window.Width
+    $before = @{ Width = $script:Window.Width; Height = $script:Window.Height }
     [void](Set-WindowSize $width $height)
     if ($Center) {
         $script:Window.Left = $left + ($width - $script:Window.Width) / 2
         $script:Window.Top = $top + ($height - $script:Window.Height) / 2
-    } elseif ($script:Window.Width -ne $before) {
+    } elseif ($script:Window.Width -ne $before.Width -or $script:Window.Height -ne $before.Height) {
+        $newTop = $script:Window.Top
+        if ($Grow) { $newTop -= ($script:Window.Height - $before.Height) / 2 }
         $script:Window.Left = [math]::Max($left, [math]::Min($script:Window.Left, $left + $width - $script:Window.Width))
-        $script:Window.Top = [math]::Max($top, [math]::Min($script:Window.Top, $top + $height - $script:Window.Height))
+        $script:Window.Top = [math]::Max($top, [math]::Min($newTop, $top + $height - $script:Window.Height))
     }
     $script:FitStamp = Get-DisplayStamp
 }
+
+# The extra height Setup needs to show $SetupRows apps, measured from how it is laid out now.
+function Get-SetupExtra {
+    $script:Window.UpdateLayout()
+    $room = $script:Ui.AppScroll.ViewportHeight
+    if ($room -le 0) { return $script:SetupExtra }
+    $row = $script:Ui.AppList.Children | Select-Object -First 1
+    $each = 38
+    $gap = 4
+    if ($row) { $each = $row.Height + $row.Margin.Bottom; $gap = $row.Margin.Bottom }
+    return [math]::Max(0, [math]::Ceiling($SetupRows * $each - $gap - $room + $script:Extra))
+}
+
+# Setup has a height of its own. Going back to the main screen puts the window back where it was.
+function Set-WindowPage([string]$Name) {
+    if ($script:Page -eq $Name) { return }
+    try {
+        if ($Name -eq 'Setup') { $script:SetupExtra = Get-SetupExtra }
+        $script:Page = $Name
+        $top = $script:Window.Top
+        $from = $script:GrownFrom
+        Set-WindowFit -Grow
+        if ($Name -eq 'Setup') { $script:GrownFrom = @{ Top = $top; Now = $script:Window.Top } }
+        elseif ($from -and [math]::Abs($top - $from.Now) -lt 0.5) { $script:Window.Top = $from.Top }
+    } catch { $script:Page = $Name }
+}
+$script:GrownFrom = $null
 
 # Refits only after something has changed, so a window you moved stays where you put it.
 function Update-WindowFit {
@@ -3053,8 +3134,9 @@ function Update-WindowFit {
 # ---------------- dragging the edges ----------------
 
 # The window has no frame of its own, so thin invisible strips along its edges and corners
-# take the drag. The whole window keeps its shape and everything in it grows or shrinks
-# together, as it already does on a small screen.
+# take the drag. The top and bottom edges make it taller or shorter, which shows more or less of
+# the lists. The sides and corners keep its shape: everything in it grows or shrinks together,
+# as it already does on a small screen.
 function Start-ResizeDrag([string]$Direction) {
     $handle = Get-WindowHandle
     $source = [System.Windows.PresentationSource]::FromVisual($script:Window)
@@ -3062,54 +3144,70 @@ function Start-ResizeDrag([string]$Direction) {
     $dpi = $source.CompositionTarget.TransformToDevice.M11
     $area = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
     $mouse = [System.Windows.Forms.Control]::MousePosition
-    $most = Get-MaxScale ($area.Width / $dpi) ($area.Height / $dpi)
-    $script:Drag = @{
-        Direction = $Direction; Dpi = $dpi; X = $mouse.X / $dpi; Y = $mouse.Y / $dpi
-        Left = $script:Window.Left; Top = $script:Window.Top; Width = $script:Window.Width; Height = $script:Window.Height
-        Most = $most; Least = [math]::Min($MinScale, $most)
-    }
+    $script:Drag = New-DragState $Direction ($area.Width / $dpi) ($area.Height / $dpi)
+    $script:Drag.Dpi = $dpi
+    $script:Drag.X = $mouse.X / $dpi
+    $script:Drag.Y = $mouse.Y / $dpi
     return $true
+}
+
+# How the window is now, and how far it may be dragged on a work area of this size.
+function New-DragState([string]$Direction, [double]$Width, [double]$Height) {
+    $most = [math]::Min((Get-MaxScale $Width $Height), $Height * $ScreenShare / ($DesignHeight + $script:Extra))
+    return @{
+        Direction = $Direction; Scale = $script:Scale; Extra = $script:Extra
+        Left = $script:Window.Left; Top = $script:Window.Top; Width = $script:Window.Width; Height = $script:Window.Height
+        Most = $most; Least = [math]::Min($MinScale, $most); MostExtra = $Height * $ScreenShare / $script:Scale - $DesignHeight
+    }
 }
 
 function Update-ResizeDrag {
     $drag = $script:Drag
     if (-not $drag) { return }
     $mouse = [System.Windows.Forms.Control]::MousePosition
-    $moveX = $mouse.X / $drag.Dpi - $drag.X
-    $moveY = $mouse.Y / $drag.Dpi - $drag.Y
-    $byWidth = $null
-    $byHeight = $null
-    if ($drag.Direction.Contains('R')) { $byWidth = ($drag.Width + $moveX) / $DesignWidth }
-    elseif ($drag.Direction.Contains('L')) { $byWidth = ($drag.Width - $moveX) / $DesignWidth }
-    if ($drag.Direction.Contains('B')) { $byHeight = ($drag.Height + $moveY) / $DesignHeight }
-    elseif ($drag.Direction.Contains('T')) { $byHeight = ($drag.Height - $moveY) / $DesignHeight }
-    if ($null -ne $byWidth -and $null -ne $byHeight) { $scale = ($byWidth + $byHeight) / 2 }
-    elseif ($null -ne $byWidth) { $scale = $byWidth }
-    else { $scale = $byHeight }
-    $scale = [math]::Max($drag.Least, [math]::Min($drag.Most, $scale))
-    $width = [math]::Floor($DesignWidth * $scale)
-    $height = [math]::Floor($DesignHeight * $scale)
-    $script:Ui.Surface.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
-    $script:Window.Width = $width
-    $script:Window.Height = $height
+    Set-DragSize ($mouse.X / $drag.Dpi - $drag.X) ($mouse.Y / $drag.Dpi - $drag.Y)
+}
+
+# The size for the mouse having moved this far since the drag began.
+function Set-DragSize([double]$MoveX, [double]$MoveY) {
+    $drag = $script:Drag
+    $scale = $drag.Scale
+    $extra = $drag.Extra
+    if ($drag.Direction -eq 'T' -or $drag.Direction -eq 'B') {
+        $height = $drag.Height + $(if ($drag.Direction -eq 'B') { $MoveY } else { -$MoveY })
+        $extra = [math]::Max($MinExtra[$script:Page], [math]::Min($drag.MostExtra, $height / $scale - $DesignHeight))
+        $script:UserExtra[$script:Page] = $extra
+    } else {
+        $byWidth = ($drag.Width + $(if ($drag.Direction.Contains('R')) { $MoveX } else { -$MoveX })) / $DesignWidth
+        $scale = $byWidth
+        if ($drag.Direction.Length -gt 1) {
+            $byHeight = ($drag.Height + $(if ($drag.Direction.Contains('B')) { $MoveY } else { -$MoveY })) / ($DesignHeight + $extra)
+            $scale = ($byWidth + $byHeight) / 2
+        }
+        $scale = [math]::Max($drag.Least, [math]::Min($drag.Most, $scale))
+        $script:UserScale = $scale
+    }
+    Set-WindowShape $scale $extra
     # Dragging the left or top edge keeps the opposite edge where it is.
-    if ($drag.Direction.Contains('L')) { $script:Window.Left = $drag.Left + $drag.Width - $width }
-    if ($drag.Direction.Contains('T')) { $script:Window.Top = $drag.Top + $drag.Height - $height }
-    $script:UserScale = $scale
+    if ($drag.Direction.Contains('L')) { $script:Window.Left = $drag.Left + $drag.Width - $script:Window.Width }
+    if ($drag.Direction.Contains('T')) { $script:Window.Top = $drag.Top + $drag.Height - $script:Window.Height }
 }
 
 function Stop-ResizeDrag {
     if (-not $script:Drag) { return }
     $script:Drag = $null
     Save-WindowScale $script:UserScale
+    Save-WindowHeights
 }
 
 # Double-click an edge to go back to the usual size.
 function Reset-WindowSize {
     $script:Drag = $null
     $script:UserScale = $null
+    $script:UserExtra = @{ Home = $null; Setup = $null }
     Save-WindowScale $null
-    Set-WindowFit
+    Save-WindowHeights
+    Set-WindowFit -Grow
 }
 
 function Add-ResizeHandles {
@@ -3166,6 +3264,7 @@ Add-ResizeHandles
 
 # The right size before the window first shows.
 $script:UserScale = Read-WindowScale
+$script:UserExtra = Read-WindowHeights
 $space = [System.Windows.SystemParameters]::WorkArea
 [void](Set-WindowSize $space.Width $space.Height)
 
@@ -3758,12 +3857,14 @@ function Open-Setup {
     }
     $script:Ui.HomePage.Visibility = 'Collapsed'
     $script:Ui.SetupPage.Visibility = 'Visible'
+    Set-WindowPage 'Setup'
 }
 
 function Close-Setup {
     Reset-Look          # Cancel drops a color choice that was only previewed
     $script:Ui.SetupPage.Visibility = 'Collapsed'
     $script:Ui.HomePage.Visibility = 'Visible'
+    Set-WindowPage 'Home'
     Update-Cards
 }
 

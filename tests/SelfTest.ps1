@@ -1985,6 +1985,7 @@ if ($stLoaded) {
                     $width, $height, $percent = $screen -split '[x@]'
                     $areaWidth = [double]$width * 100 / [double]$percent
                     $areaHeight = [double]$height * 100 / [double]$percent - 48     # the taskbar
+                    $script:AreaOverride = @{ Width = $areaWidth; Height = $areaHeight }
                     $scale = Set-WindowSize $areaWidth $areaHeight
                     Assert-That ($script:Window.Width -le ($areaWidth * 0.9 + 0.01) -and $script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : the window fills too much of the screen"
                     $script:Ui.SetupPage.Visibility = 'Collapsed'
@@ -2001,11 +2002,15 @@ if ($stLoaded) {
                     $script:Window.UpdateLayout()
                     Update-Ui
                     Assert-Inside $setupParts "$screen Setup"
+                    Assert-That ($script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : Setup is taller than the screen has room for"
                     Assert-That ($script:Ui.AppScroll.ActualHeight -ge 100) "$screen : little room for the app list ($($script:Ui.AppScroll.ActualHeight))"
                     if ($picture) { Save-Picture (Join-Path $stResults "fit-$screen-setup.png") }
+                    $rows = [math]::Floor(($script:Ui.AppScroll.ViewportHeight + 5) / 38)
                     Close-Setup
-                    Write-Report "      $screen   drawn at $([math]::Round($scale * 100))%" 'DarkGray'
+                    Assert-That ([math]::Abs($script:Window.Height - [math]::Floor(700 * $scale)) -lt 0.01) "$screen : the main screen did not go back to its own height"
+                    Write-Report "      $screen   Setup shows $rows apps, drawn at $([math]::Round($scale * 100))%" 'DarkGray'
                 }
+                $script:AreaOverride = $null
                 # After a change of screen the window sizes itself again without being asked.
                 Set-WindowFit -Center
                 $right = $script:Window.Width
@@ -2014,8 +2019,94 @@ if ($stLoaded) {
                 Update-WindowFit
                 Assert-That ($script:Window.Width -eq $right) "The window was not refitted: $($script:Window.Width), expected $right"
             } finally {
+                $script:AreaOverride = $null
                 $script:Update = $null
                 $script:Ui.UpdateButton.Visibility = 'Collapsed'
+                Set-WindowFit -Center
+            }
+        }
+
+        Invoke-Case 'Setup shows more apps where there is room, and dragging an edge changes that' {
+            function Get-ScreenList { New-FakeScreens 4 }
+            $Apps.Clear()
+            $script:AppOrder = @('Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'Paints', 'GOFast', 'VNM', 'Discord', 'Chrome', 'Spotify')
+            foreach ($key in $script:AppOrder) {
+                $file = $stDummy
+                if ($key -eq 'SteamVR') { $file = '' }
+                $Apps[$key] = New-AppEntry $key $file
+            }
+            foreach ($key in 'SimHub', 'RaceLab', 'Paints') { $Apps[$key].Minimized = $true }
+            Reset-Screens
+            $script:Configured = $true
+            $heights = Join-Path $SettingsDir 'window-height.txt'
+            try {
+                # A 1080p or larger screen, drawn a little smaller so that it fits the test's own screen.
+                $script:AreaOverride = @{ Width = 1920; Height = 1032 }
+                $script:UserScale = 0.8
+                Set-WindowFit
+                $script:Ui.StatusText.Text = 'Pick a mode'
+                Set-HomeView 'Apps'
+                Update-Cards
+                $home1 = $script:Window.Height
+                Open-Setup
+                $script:Window.UpdateLayout()
+                Update-Ui
+                $row = $script:Ui.AppList.Children[0]
+                $each = $row.Height + $row.Margin.Bottom
+                $shown = ($script:Ui.AppScroll.ViewportHeight + $row.Margin.Bottom) / $each
+                Assert-That ($shown -ge 7.9) "Setup shows only $([math]::Round($shown, 1)) apps"
+                Assert-That ($script:Window.Height -gt $home1) 'Setup did not open taller'
+                Save-Picture (Join-Path $stResults 'tall-setup.png')
+
+                # The bottom edge: taller, but not wider or drawn larger.
+                $was = @{ Width = $script:Window.Width; Height = $script:Window.Height; Scale = $script:Scale }
+                $script:Drag = New-DragState 'B' 1920 1032
+                Set-DragSize 40 60
+                Assert-That ($script:Window.Width -eq $was.Width -and $script:Scale -eq $was.Scale) 'The bottom edge changed more than the height'
+                Assert-That ([math]::Abs($script:Window.Height - $was.Height - 60) -le 1) "Dragged 60 down, the height changed by $($script:Window.Height - $was.Height)"
+                Set-DragSize 0 5000
+                Assert-That ($script:Window.Height -le 1032 * 0.9 + 1) 'It can be dragged taller than the screen'
+                Set-DragSize 0 -5000
+                Assert-That ($script:Extra -eq -90) "At its shortest it is $($script:Extra)"
+                $script:Window.UpdateLayout()
+                Assert-That ($script:Ui.AppScroll.ActualHeight -ge 60) 'No room is left for the list at its shortest'
+                Set-DragSize 0 20
+                Stop-ResizeDrag
+                Assert-That ((Get-Content -LiteralPath $heights -TotalCount 1) -like 'Setup *') 'The height was not kept'
+                $kept = $script:UserExtra.Setup
+                Assert-That ([math]::Abs((Read-WindowHeights).Setup - $kept) -le 1 -and $null -eq (Read-WindowHeights).Home) 'The height was not read back'
+
+                # A corner: everything together, keeping the shape.
+                $was = @{ Width = $script:Window.Width; Height = $script:Window.Height }
+                $script:Drag = New-DragState 'BR' 1920 1032
+                Set-DragSize -44 -40
+                Assert-That ($script:Window.Width -lt $was.Width -and $script:Window.Height -lt $was.Height) 'The corner did not make it smaller'
+                Assert-That ([math]::Abs($script:Window.Height / $script:Window.Width - $was.Height / $was.Width) -lt 0.01) 'The corner changed the shape'
+                $script:Drag = $null
+                Close-Setup
+                Assert-That ([math]::Abs($script:Window.Height - [math]::Floor(700 * $script:Scale)) -lt 0.01) 'The height of Setup was used for the main screen'
+
+                # The main screen has a height of its own.
+                $script:UserScale = 0.8
+                Set-WindowFit
+                $script:Drag = New-DragState 'B' 1920 1032
+                Set-DragSize 0 -300
+                Assert-That ($script:Extra -eq 0) 'The main screen can be dragged too short'
+                Set-DragSize 0 140
+                $script:Drag = $null
+                $script:Window.UpdateLayout()
+                Save-Picture (Join-Path $stResults 'tall-main.png')
+
+                Reset-WindowSize
+                Assert-That ($null -eq $script:UserScale -and $null -eq $script:UserExtra.Home -and $null -eq $script:UserExtra.Setup) 'Double-click did not reset the size'
+                Assert-That (-not (Test-Path -LiteralPath $heights)) 'The kept height was not removed'
+            } finally {
+                $script:Drag = $null
+                $script:AreaOverride = $null
+                $script:UserScale = $null
+                $script:UserExtra = @{ Home = $null; Setup = $null }
+                if ($script:Ui.SetupPage.Visibility -eq 'Visible') { Close-Setup }
+                Remove-Item -LiteralPath $heights -Force -ErrorAction SilentlyContinue
                 Set-WindowFit -Center
             }
         }

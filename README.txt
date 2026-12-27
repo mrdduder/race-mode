@@ -1,4 +1,4 @@
-RACE MODE 4.7.1
+RACE MODE 4.8.0
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -240,8 +240,10 @@ GOOD TO KNOW
 - The Race Mode window never fills the screen. On a low resolution or high Windows
   scaling it draws itself smaller, leaving space around it, including right after
   a mode switch changes the screen.
-- Resize the window by dragging any edge or corner. Everything scales with it, and Race Mode
-  remembers the size. Double-click an edge to go back to the usual size.
+- Resize the window by dragging it. The top and bottom edges make it taller or shorter, which
+  shows more or fewer of your apps. The sides and corners make everything larger or smaller.
+  Race Mode remembers both. Double-click an edge to go back to the usual size.
+- Setup opens taller than the main screen where your screen has room, to show more apps.
 - If Windows scaling changes while Race Mode is open, Windows may make its window
   look a little soft. Close it and open it again to sharpen it.
 - Race Mode does not touch your graphics control panel or your power plan.

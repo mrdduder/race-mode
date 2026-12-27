@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.7.1.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.8.0.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -34,6 +34,7 @@ Your settings stay.
   style's `Fonts` folder)
 - **Dark** and **light** mode, with an option to match Windows automatically
 - Closes SimHub even when it runs as administrator; for other administrator apps it explains what to do, with a one-click fix where Windows allows it
+- **Resizable window**: drag the top or bottom edge to see more of your apps, or a corner to make everything larger
 - The window sizes itself for low resolutions and high Windows scaling, without filling the screen
 - Finds your apps on **any drive**
 - **Can't find one?** shows where each app usually installs and browses straight there
