@@ -433,6 +433,8 @@ public static class RaceTestSize {
     static Proc mine; static IntPtr old;
     public static void Free(IntPtr window) {
         mine = delegate(IntPtr w, int m, IntPtr a, IntPtr b) {
+            // Before, because the window remembers what it is told here, and after, for Windows itself.
+            if (m == 0x24) { Marshal.WriteInt32(b, 32, 12000); Marshal.WriteInt32(b, 36, 12000); }
             IntPtr done = Call(old, w, m, a, b);
             if (m == 0x24) { Marshal.WriteInt32(b, 32, 12000); Marshal.WriteInt32(b, 36, 12000); }
             return done;
@@ -1782,7 +1784,7 @@ public static class RaceTestSize {
             # Version 4 can still read the two it knows, and which apps they open.
             $saved = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
             $obs = @($saved.apps | Where-Object { $_.key -eq 'OBS' })[0]
-            Assert-That ($saved.modes.VR -and $saved.modes.Monitor -and $obs.vr -and $obs.monitor -and $saved.version -eq 4) 'An older version could not read these settings'
+            Assert-That ($saved.modes.VR -and $saved.modes.Monitor -and $obs.vr -and $obs.monitor -eq $false -and $saved.version -eq 4) 'An older version could not read these settings'
             # Cancel keeps nothing.
             Open-Setup
             Invoke-Click $script:Ui.ModeTabs.Children[0]

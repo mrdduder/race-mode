@@ -38,6 +38,10 @@ jobs:
         style: ['Minimalist', 'Lap Data', 'Dash', 'Telemetry', 'Carbon', 'Timing Tower', '80s Dash', 'Flag Wave', 'Tachometer', 'Neon Night']
     steps:
       - uses: actions/checkout@v7
+      - name: A larger screen
+        shell: powershell
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Self-test
         shell: powershell
         env:
