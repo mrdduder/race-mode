@@ -1393,7 +1393,7 @@ $ModeIcons = @($ModePictures.Keys)
 
 function New-Mode([string]$Name, [string]$Icon = 'wheel') {
     if ($ModeIcons -notcontains $Icon) { $Icon = 'wheel' }
-    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() }
+    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false }
 }
 
 # A new ID, never one that means something else on the command line.
@@ -1497,6 +1497,7 @@ function Import-Settings {
                     if ($value) { $mode.Profiles[$field] = $value }
                 }
                 $mode.Off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
+                $mode.Quiet = ($from.quiet -eq $true)      # turn on Quiet PC with this mode
                 $Screens[$id] = $mode
             }
             $script:NormalMode = "$($saved.normalMode)"
@@ -1860,9 +1861,9 @@ function Stop-AiApps {
 
 # ===================== QUIET PC =====================
 
-# Quiet PC closes background programs and turns on Do Not Disturb, only while you want it to: it is a
-# switch on the main screen. Close All Apps, "Back to normal screen" and changing mode turn it off by
-# themselves and put everything back. It never turns itself on.
+# Quiet PC closes background programs and turns on Do Not Disturb, only while you want it to: with its
+# button or desktop icon, or together with a mode that has it ticked in Setup. Close All Apps, "Back to
+# normal screen" and a mode without that tick turn it off and put everything back.
 $QuietGroups = [ordered]@{ cloud = 'Cloud syncing'; launch = 'Game launchers'; daily = 'Everyday apps' }
 
 # Programs Quiet PC knows, by group. What is found on your PC is listed on its screen.
@@ -2123,7 +2124,7 @@ function Start-Quiet {
         $state.Apps = @(@($state.Apps | Where-Object { $new -notcontains $_.Key }) + $closed)
         Save-QuietState $state
     } elseif (-not $state.Apps.Count) { Write-Log 'None of the programs you picked were open.' }
-    Write-Log 'Quiet PC turns itself off when you change mode or close all apps.'
+    Write-Log 'It goes off again with Close All Apps, or when you change mode.'
 }
 
 # Only if it is still on the way Race Mode set it.
@@ -3309,6 +3310,7 @@ function Invoke-RigMode([string]$ModeName) {
         Switch-LmuGraphics $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
+        if ($want.Quiet -and -not (Test-QuietOn)) { Start-Quiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count) {
             Write-Log 'Opening only what is not running:'
@@ -3320,6 +3322,7 @@ function Invoke-RigMode([string]$ModeName) {
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
+        if ($want.Quiet -and -not (Test-QuietOn)) { Start-Quiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count -eq 0) { Write-Log "Already in $($want.Name). Nothing to do."; return }
         Write-Log "Already in $($want.Name). Opening only what is not running:"
@@ -3346,7 +3349,8 @@ function Invoke-RigMode([string]$ModeName) {
     if ($keys.Count) { Write-Log 'Opening apps:' }
     Open-RigApps $keys $targets $ModeName
     if ($screenOk) { Set-LastMode $ModeName }
-    Stop-Quiet          # last, so that it never holds up your apps
+    # Last, so that it never holds up your apps. Between two modes that want it, it stays on.
+    if ($want.Quiet) { if (-not (Test-QuietOn)) { Start-Quiet } } else { Stop-Quiet }
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
     else { Write-Log 'READY TO RACE.' }
@@ -3777,11 +3781,12 @@ try {
 }
 
 $script:Ui = @{}
-foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','QuietButton','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
+foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
         'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
         'SetupPage','SetupWelcome','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
+        'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
         'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','OptionsDoneButton',
         'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
@@ -4270,7 +4275,7 @@ function Update-Cards {
         if ($on) { $shown = $id }
         $card.Tag = $(if ($on) { 'On' } else { '' })
         $card.FindName('Badge').Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' })
-        $card.ToolTip = $(if ($script:Configured) { "$($Screens[$id].Name)`n$(Get-ModeDetail $id)" } else { 'Run Setup first' })
+        $card.ToolTip = $(if ($script:Configured) { "$($Screens[$id].Name)`n$(Get-ModeDetail $id)$(if ($Screens[$id].Quiet) { "`nTurns on Quiet PC" })" } else { 'Run Setup first' })
         Set-ModeLook $card $id $on
     }
     if (-not $script:Configured) { $text = 'Run Setup first' }
@@ -4545,7 +4550,7 @@ $script:Loading = $false        # $true while the boxes are being filled in
 
 function Copy-Mode($Mode) {
     $copy = New-Mode $Mode.Name $Mode.Icon
-    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim') { $copy[$part] = $Mode[$part] }
+    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim', 'Quiet') { $copy[$part] = $Mode[$part] }
     foreach ($id in @($Mode.Profiles.Keys)) { $copy.Profiles[$id] = $Mode.Profiles[$id] }
     $copy.Off = @($Mode.Off | Where-Object { $_ })
     foreach ($part in 'Chips', 'ChipStart') {
@@ -4705,6 +4710,7 @@ function Save-ModeDraft {
     if (-not $draft) { return }
     $draft.Name = $script:Ui.ModeNameBox.Text
     $draft.Headset = [bool]$script:Ui.HeadsetBox.IsChecked
+    $draft.Quiet = [bool]$script:Ui.QuietAuto.IsChecked
     $draft.Screen = Get-Choice $script:Ui.ModeScreen
     $draft.Scale = Get-Choice $script:Ui.ModeScale
     $draft.Sim = Get-Choice $script:Ui.ModeSim
@@ -4720,6 +4726,7 @@ function Show-ModeDraft([string]$Id) {
         $script:SetupMode = $Id
         $script:Ui.ModeNameBox.Text = $draft.Name
         $script:Ui.HeadsetBox.IsChecked = [bool]$draft.Headset
+        $script:Ui.QuietAuto.IsChecked = [bool]$draft.Quiet
         foreach ($button in $script:Ui.IconList.Children) { $button.Tag = $(if ($button.Uid -eq $draft.Icon) { 'On' } else { '' }) }
         $other = 'Leave as it is'
         if ($draft.Screen) { $other = Format-Screen $draft.Screen }
@@ -5339,6 +5346,7 @@ function Save-Setup {
             screen = $draft.Screen; scale = $draft.Scale; sim = $draft.Sim
             profiles = [ordered]@{}
             screensOff = @($screenSet.Off[$id])
+            quiet = [bool]$draft.Quiet
         }
         foreach ($field in $ProfileFields.Keys) {
             $value = "$($draft.Profiles[$field])"
@@ -5582,6 +5590,8 @@ $script:Ui.UseNowButton.Add_Click({ Invoke-Safely { Set-ScreenAsNow } })
 $script:Ui.OptionsButton.Add_Click({ Invoke-Safely { Open-OptionsPage } })
 $script:Ui.OptionsDoneButton.Add_Click({ Invoke-Safely { Close-OptionsPage } })
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
+# Ticked for the first time: see what it would close.
+$script:Ui.QuietAuto.Add_Click({ Invoke-Safely { if ($script:Ui.QuietAuto.IsChecked -and -not $script:QuietChosen) { Open-QuietPage } } })
 $script:Ui.QuietAddButton.Add_Click({ Invoke-Safely { Add-QuietApp } })
 $script:Ui.QuietDoneButton.Add_Click({ Invoke-Safely { Close-QuietPage } })
 $script:Ui.QuietBackButton.Add_Click({ Invoke-Safely { Exit-QuietPage } })

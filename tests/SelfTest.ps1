@@ -1730,6 +1730,7 @@ if ($stLoaded) {
             Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'flag' })[0]
             $script:Ui.ModeSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.ModeSim.Tag), 'LMU')
             $script:Ui.AppList.Children[2].FindName('Open').IsChecked = $false
+            $script:Ui.QuietAuto.IsChecked = $true
             Save-Picture (Join-Path $stResults 'new-mode.png')
             # A copy starts the same, next to it, with a name of its own.
             Invoke-Click $script:Ui.CopyModeButton
@@ -1751,7 +1752,7 @@ if ($stLoaded) {
             Invoke-Click $script:Ui.SaveButton
             Assert-That (($ModeNames -join ',') -eq "VR,Monitor,$copy,$new") "Saved: $($ModeNames -join ',')"
             Assert-That ($Screens[$copy].Name -eq 'league night' -and $Screens[$new].Name -eq 'League Night 2') "Names: $($Screens[$copy].Name), $($Screens[$new].Name)"
-            Assert-That ($Screens[$copy].Headset -and -not $Screens[$new].Headset -and $Screens[$new].Icon -eq 'flag' -and $Screens[$new].Sim -eq 'LMU') 'Choices were lost'
+            Assert-That ($Screens[$copy].Headset -and -not $Screens[$new].Headset -and $Screens[$new].Icon -eq 'flag' -and $Screens[$new].Sim -eq 'LMU' -and $Screens[$new].Quiet -and $Screens[$copy].Quiet -and -not $Screens['VR'].Quiet) 'Choices were lost'
             Assert-That ($Apps['SimHub'].On[$new] -and -not $Apps['OBS'].On[$new] -and $Apps['OBS'].On['VR']) 'Apps were lost'
             Assert-That ((Get-NormalMode) -eq $new) "Normal screen: $(Get-NormalMode)"
             Assert-That ((Find-Mode 'LEAGUE NIGHT 2') -eq $new -and (Find-Mode $copy) -eq $copy -and (Find-Mode 'nothing') -eq '') 'Modes are not found by name or ID'
@@ -1953,6 +1954,34 @@ if ($stLoaded) {
                 Assert-Back 'Back to normal screen'
                 Assert-That ((Get-Quiet 'RaceModeOther') -eq 1) 'The other program was touched'
 
+                # Together with a mode that has it ticked.
+                $Screens['Monitor'].Quiet = $true
+                Invoke-Click (Get-ModeCard 'VR')
+                Assert-That (-not (Test-QuietOn)) 'A mode without the tick turned it on'
+                Invoke-Click (Get-ModeCard 'Monitor')
+                Assert-That ((Test-QuietOn) -and (Get-Quiet) -eq 0 -and $script:stDnd -eq $QuietOn) 'The mode with the tick did not turn it on'
+                Invoke-Click (Get-ModeCard 'VR')
+                Assert-Back 'Changing to a mode without the tick'
+                Invoke-Click (Get-ModeCard 'Monitor')
+                $Screens['VR'].Quiet = $true
+                Invoke-Click (Get-ModeCard 'VR')
+                Assert-That ((Test-QuietOn) -and (Get-Quiet) -eq 0 -and $script:stDnd -eq $QuietOn) 'Between two modes with the tick it did not stay on'
+                $script:stChoice = 'Switch'
+                $Screens['VR'].Screen = '800,600,60'
+                & {
+                    function Set-RigDisplay($Want) { return $true }
+                    function Set-RigScreens([string]$ModeName) { return $true }
+                    Invoke-Click $script:Ui.CloseCard
+                }
+                Assert-Back 'Close apps and put my normal screen back'
+                $script:stChoice = 'Close'
+                # Turned off by hand it stays off, until a mode with the tick is started again.
+                Invoke-Click (Get-ModeCard 'Monitor')
+                Assert-That (Test-QuietOn) 'It did not come on again with the mode'
+                Invoke-Click $script:Ui.QuietCard
+                Assert-Back 'Turning it off by hand in a mode with the tick'
+                foreach ($id in 'VR', 'Monitor') { $Screens[$id].Quiet = $false; $Screens[$id].Screen = '' }
+
                 # Do Not Disturb you turned on yourself stays on.
                 $script:stDnd = $QuietOn
                 Invoke-Click $script:Ui.QuietCard
@@ -2007,6 +2036,7 @@ if ($stLoaded) {
                 Remove-Item -LiteralPath (Get-QuietFile), (Get-QuietPickFile) -Force -ErrorAction SilentlyContinue
                 Import-QuietPicks
                 $script:stDnd = $QuietOff
+                $script:stChoice = 'Close'
                 Reset-Screens
                 Set-LastMode ''
                 Update-Cards
@@ -2524,7 +2554,7 @@ if ($stLoaded) {
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
             $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'ModeList', 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'StatusDetail', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
+            $setupParts = 'QuietAuto', 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
@@ -2752,7 +2782,7 @@ if ($stLoaded) {
                     $draft = $script:Drafts[$id]
                     $name = Get-FreeName $draft.Name $taken
                     $taken += $name
-                    "$id $name|$($draft.Icon)|$($draft.Headset)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$(Format-ProfileSet $draft.Profiles)"
+                    "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$(Format-ProfileSet $draft.Profiles)"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
                 "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"

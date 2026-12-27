@@ -556,8 +556,6 @@ $MainXaml = @'
           <TextBlock x:Name="StyleLabel" Text="Style" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,0,8,0"/>
           <Button x:Name="StylePick" Style="{StaticResource Pill}" Height="30" FontSize="13.5" Padding="14,0" Margin="0,0,12,0"
                   VerticalAlignment="Center" ToolTip="See every style and pick one"/>
-          <Button x:Name="QuietButton" Style="{StaticResource Pill}" Content="Quiet PC" Height="30" FontSize="13" Padding="14,0" Margin="0,0,7,0" VerticalAlignment="Center"
-                  ToolTip="Pick what Quiet PC closes when you turn it on" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
           <Button x:Name="OptionsButton" Style="{StaticResource Pill}" Content="Options" Height="30" FontSize="13" Padding="14,0" Margin="0,0,10,0" VerticalAlignment="Center"
                   ToolTip="Colors, updates and closing" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
           <Button x:Name="MinButton" Style="{StaticResource Chrome}" Content="&#x2013;" ToolTip="Minimize"/>
@@ -588,7 +586,7 @@ $MainXaml = @'
             </Grid>
           </Button>
           <Button x:Name="QuietCard" DockPanel.Dock="Bottom" Style="{StaticResource QuietMode}" Margin="0,8,0,0"
-                  ToolTip="Closes background programs and turns on Do Not Disturb. Turns itself off when you change mode or close all apps.">
+                  ToolTip="Closes background programs and turns on Do Not Disturb. Goes off again with Close All Apps, or when you change mode.">
             <Grid Margin="18,0,18,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M10 25H30L27.5 21V14A7.5 7.5 0 0 0 12.5 14V21ZM17.5 28.5A2.6 2.6 0 0 0 22.5 28.5M6 4L34 31" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
@@ -666,7 +664,7 @@ $MainXaml = @'
       <Grid x:Name="SetupPage" Grid.Row="1" Visibility="Collapsed">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <WrapPanel x:Name="ModeTabs" Margin="0,0,-6,4"/>
@@ -715,7 +713,17 @@ $MainXaml = @'
           </Border>
         </Grid>
 
-        <DockPanel Grid.Row="3" Margin="0,10,0,6" LastChildFill="False">
+        <Border x:Name="QuietPanel" Grid.Row="3" Margin="0,10,0,0" Background="{DynamicResource Panel}" CornerRadius="24" Padding="18,7,12,7">
+          <DockPanel LastChildFill="False">
+            <TextBlock Text="Quiet PC" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+            <CheckBox x:Name="QuietAuto" Style="{StaticResource Tick}" Content="Turn on Quiet PC with this mode" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="20,1,0,0"
+                      ToolTip="Closes background programs and turns on Do Not Disturb when this mode starts. Close All Apps puts everything back."/>
+            <Button x:Name="QuietButton" Style="{StaticResource Pill}" Background="{DynamicResource Field}" Content="Choose what it closes" DockPanel.Dock="Right" Height="30" FontSize="12.5" Padding="14,0" VerticalAlignment="Center"
+                    ToolTip="See what was found on this PC, and pick what Quiet PC may close"/>
+          </DockPanel>
+        </Border>
+
+        <DockPanel Grid.Row="4" Margin="0,10,0,6" LastChildFill="False">
           <TextBlock Text="Your apps" FontSize="20" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="10,0,0,0"/>
           <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Padding="16,0"/>
           <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,8,0"/>
@@ -724,7 +732,7 @@ $MainXaml = @'
                   ToolTip="Pick which profile an app loads in this mode"/>
         </DockPanel>
 
-        <Grid x:Name="AppHead" Grid.Row="4" Margin="18,0,26,4">
+        <Grid x:Name="AppHead" Grid.Row="5" Margin="18,0,26,4">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="100"/><ColumnDefinition Width="80"/>
             <ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
@@ -737,11 +745,11 @@ $MainXaml = @'
           <TextBlock x:Name="OpensHead" Text="Opens on" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
         </Grid>
 
-        <ScrollViewer x:Name="AppScroll" Grid.Row="5" VerticalScrollBarVisibility="Visible">
+        <ScrollViewer x:Name="AppScroll" Grid.Row="6" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="AppList"/>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="6" Margin="0,10,0,0" LastChildFill="False">
+        <DockPanel Grid.Row="7" Margin="0,10,0,0" LastChildFill="False">
           <Button x:Name="CopyModeButton" Style="{StaticResource Pill}" Content="Copy this mode" Height="42" ToolTip="Makes a new mode that starts the same as this one"/>
           <Button x:Name="DeleteModeButton" Style="{StaticResource Pill}" Content="Delete this mode" Height="42" Margin="8,0,0,0" ToolTip="Gone once you press Save. Its desktop icon goes too."/>
           <Button x:Name="MoveUpButton" Style="{StaticResource Pill}" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Height="42" Padding="14,0" Margin="8,0,0,0" ToolTip="Move this mode up on the main screen"/>
@@ -791,7 +799,7 @@ $MainXaml = @'
         <StackPanel Margin="10,0,10,6">
           <TextBlock Text="Quiet PC" FontSize="24" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
           <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
-                     Text="Turn it on when you want nothing in the way. It closes what is switched on here, and opens it again when you turn it off, change mode or close all apps. Your racing apps are never touched."/>
+                     Text="Turn it on yourself, or tick it for a mode in Setup. It closes what is switched on here, and opens it again with Close All Apps, when you change mode or when you turn it off. Your racing apps are never touched."/>
           <CheckBox x:Name="QuietNotify" Style="{StaticResource Tick}" Content="Also turn on Do Not Disturb, so no pop-ups show" Margin="0,10,0,2" HorizontalAlignment="Left"/>
         </StackPanel>
         <ScrollViewer x:Name="QuietScroll" Grid.Row="1" VerticalScrollBarVisibility="Visible">
