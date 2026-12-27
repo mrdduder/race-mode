@@ -420,7 +420,28 @@ if ($stLoaded) {
 
         Invoke-Case 'Window opens' {
             $script:Started = $true          # the first-run steps are tested one by one below
+            Update-Cards
             $script:Window.Show()
+            # Windows keeps a window no larger than the screen, and the test PC has a small one. Without
+            # that limit the sizes for large screens can be tested there too.
+            Add-Type -ReferencedAssemblies 'WindowsBase', 'PresentationCore' -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Windows.Interop;
+public static class RaceTestSize {
+    delegate IntPtr Proc(IntPtr w, int m, IntPtr a, IntPtr b);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr w, int i, IntPtr v);
+    [DllImport("user32.dll", EntryPoint = "CallWindowProcW")] static extern IntPtr Call(IntPtr p, IntPtr w, int m, IntPtr a, IntPtr b);
+    static Proc mine; static IntPtr old;
+    public static void Free(IntPtr window) {
+        mine = delegate(IntPtr w, int m, IntPtr a, IntPtr b) {
+            IntPtr done = Call(old, w, m, a, b);
+            if (m == 0x24) { Marshal.WriteInt32(b, 32, 12000); Marshal.WriteInt32(b, 36, 12000); }
+            return done;
+        };
+        old = SetLong(window, -4, Marshal.GetFunctionPointerForDelegate(mine));
+    }
+}
+'@
+            [RaceTestSize]::Free((Get-WindowHandle))
             Update-Ui
             Assert-That $script:Window.IsVisible 'The window is not visible'
             foreach ($name in 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'SetupButton', 'CheckButton') {
@@ -1715,6 +1736,7 @@ if ($stLoaded) {
             $script:Ui.AppList.Children.Clear()
             foreach ($key in 'SteamVR', 'SimHub', 'OBS') { Add-AppRow $key (New-AppEntry $key $stDummy) }
             Select-NoScreenChange
+            $script:Ui.AppList.Children[2].FindName('Open').IsChecked = $true
             Assert-That ($script:Ui.ModeTabs.Children.Count -eq 3) "Tabs: $($script:Ui.ModeTabs.Children.Count)"
             # The last tab makes a new one.
             Invoke-Click $script:Ui.ModeTabs.Children[2]
@@ -2852,6 +2874,7 @@ if ($stLoaded) {
                         }
                         $script:Window.UpdateLayout()
                         $last = @($trail | Select-Object -Last 8) -join ' > '
+                        Assert-That ([math]::Abs($script:Window.ActualWidth - $script:Window.Width) -le 2 -and [math]::Abs($script:Window.ActualHeight - $script:Window.Height) -le 2) "Seed $seed, step ${step}: asked for $($script:Window.Width) x $($script:Window.Height), got $($script:Window.ActualWidth) x $($script:Window.ActualHeight). $last"
                         Assert-That ($script:Window.Width -le $area[0] * 0.9 + 1 -and $script:Window.Height -le $area[1] * 0.9 + 1) "Seed $seed, step ${step}: the window is too big for the screen. $last"
                         Assert-That ($script:Ui.Surface.ActualHeight -gt 500 -and [math]::Abs($script:Ui.Surface.ActualHeight * $script:Scale - $script:Window.Content.ActualHeight) -lt 24) "Seed $seed, step ${step}: the window does not fit its frame. $last"
                         Assert-That (-not $script:stCrashes.Count) "Seed $seed, step ${step}: $($script:stCrashes -join ' '). $last"
