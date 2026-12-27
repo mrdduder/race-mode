@@ -1,4 +1,4 @@
-RACE MODE 4.6.1
+RACE MODE 4.6.4
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -63,6 +63,8 @@ racing in VR. By default Race Mode closes it whenever you press Monitor Gaming
 or Close All Apps, whether or not it is on your list.
   - Closed: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual
     Desktop, PICO Connect, VIVE, Varjo Base, ALVR and Mixed Reality Portal.
+  - SteamVR is asked to close the normal way first, so it can turn your
+    controllers off (your SteamVR settings decide that).
   - Not closed by VR Gaming or by "Switch VR to Monitor".
   - Background Windows services from these makers are left running.
   - An app on your list is left open if it is not ticked for that kind of close,
@@ -131,8 +133,8 @@ and folders such as D:\Games. It knows these:
               NVIDIA Broadcast, TeamSpeak
   Monitoring  MSI Afterburner, RivaTuner, HWiNFO, CapFrameX, Fan Control, AIDA64,
               HWMonitor, Libre Hardware Monitor, NZXT CAM
-  VR          Virtual Desktop, Meta Quest Link, Pimax Play, PICO Connect,
-              Varjo Base, OpenKneeboard
+  VR          Bigscreen Beyond, Virtual Desktop, Meta Quest Link, Pimax Play,
+              PICO Connect, Varjo Base, ALVR, OpenKneeboard
   Everyday    Discord, Chrome, iRacing UI, Content Manager, OBS, Spotify
 Missing one? In Setup:
   - Open the app, then press "Find installed apps", or
@@ -188,6 +190,9 @@ START MINIMIZED
 Tick it in Setup for any app you want out of the way. Race Mode asks the app to
 start minimized, then watches for up to 45 seconds and minimizes its window if it
 opens anyway. Nothing else waits for this.
+  - VR programs and Trading Paints go to the tray: Race Mode clicks their X for
+    you. If X turns out to quit one, it is opened again and minimized instead.
+    A program you added yourself counts when it opens in VR and not in Monitor.
   - Not every app allows it. Some have no minimize button or restore themselves.
     Look for a "start minimized" option inside that app.
   - For an app running as administrator, use the app's own option.

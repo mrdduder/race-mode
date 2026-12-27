@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.6.1.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.6.4.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -60,7 +60,7 @@ Your settings stay.
 | Race tools | RaceLab, iOverlay, Kapps, Joel Real Timing, TinyPedal, GOFast, Garage 61, Trading Paints, VoiceAttack |
 | Sound and controls | SteelSeries GG, Razer Synapse, Corsair iCUE, Audeze HQ, Voicemeeter, Wave Link, Stream Deck, NVIDIA Broadcast, TeamSpeak |
 | Monitoring | MSI Afterburner, RivaTuner, HWiNFO, CapFrameX, Fan Control, AIDA64, HWMonitor, Libre Hardware Monitor, NZXT CAM |
-| VR | Virtual Desktop, Meta Quest Link, Pimax Play, PICO Connect, Varjo Base, OpenKneeboard |
+| VR | Bigscreen Beyond, Virtual Desktop, Meta Quest Link, Pimax Play, PICO Connect, Varjo Base, ALVR, OpenKneeboard |
 | Everyday | Discord, Chrome, iRacing UI, Content Manager, OBS, Spotify |
 
 Anything else can be added with **Add app**. Spotted one that is not found?

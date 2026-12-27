@@ -1,4 +1,4 @@
-# Race Mode 4.6.1 - one click switches between VR and monitor sim racing.
+# Race Mode 4.6.4 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.6.1'
+$AppVersion = '4.6.4'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -534,6 +534,9 @@ public static class RaceWindows
     // Asks the window to minimize exactly as a click on its minimize button does (WM_SYSCOMMAND,
     // SC_MINIMIZE), so apps that tidy themselves into the tray when minimized do it their own way.
     public static void Minimize(long window) { PostMessage(new IntPtr(window), 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
+
+    // The same as a click on the window's X (SC_CLOSE). Only used for apps that stay in the tray.
+    public static void Close(long window) { PostMessage(new IntPtr(window), 0x0112, new IntPtr(0xF060), IntPtr.Zero); }
 }
 '@
 
@@ -551,6 +554,7 @@ public static class RaceWindows
 # Where     = plain words for where it usually is, shown on the "Can't find one?" screen.
 # Quit      = the app's own command for closing itself. It also works while the app runs as administrator.
 # MinArg    = the app's own switch for starting out of the way, sent when "Start minimized" is ticked.
+# ToTray    = clicking X leaves it running in the tray, so "Start minimized" clicks X for it.
 # Start     = starting toggles: Open in VR, Open in Monitor, Close on switch, Close All.
 $Race       = @($true,  $true,  $true,  $true)
 $VrOnly     = @($true,  $false, $true,  $true)
@@ -606,7 +610,7 @@ $Catalog = [ordered]@{
     TinyPedal  = @{ Label = 'TinyPedal';      Processes = @('tinypedal'); Exe = @('tinypedal.exe'); Places = @('PF|TinyPedal'); Links = @('TinyPedal*'); Portable = $true; Start = $Race }
     GOFast     = @{ Label = 'GOFast';         Processes = @('GOFast*'); Exe = @('GOFast.App.exe'); Places = @('LOCAL|GOFast'); Folder = 'GOFast'; Where = 'AppData\Local\GOFast\current'; Start = $Race }
     Garage61   = @{ Label = 'Garage 61';      Processes = @('garage61*'); Exe = @('garage61*.exe'); Places = @('PF|Garage61','PF|garage61-agent'); Links = @('Garage 61*','Garage61*'); Start = $Race }
-    Paints     = @{ Label = 'Trading Paints'; Processes = @('Trading Paints'); Exe = @('Trading Paints.exe'); Places = @('PF|Rhinode LLC\Trading Paints'); Folder = 'Trading Paints'; Where = 'C:\Program Files (x86)\Rhinode LLC\Trading Paints'; Start = $Race }
+    Paints     = @{ Label = 'Trading Paints'; Processes = @('Trading Paints'); Exe = @('Trading Paints.exe'); Places = @('PF|Rhinode LLC\Trading Paints'); Folder = 'Trading Paints'; Where = 'C:\Program Files (x86)\Rhinode LLC\Trading Paints'; ToTray = $true; Start = $Race }
 
     # ---- Sound, voice and controls ----
     GHub       = @{ Label = 'Logitech G HUB'; Processes = @('lghub','lghub_agent'); CloseAlso = @('lghub_system_tray'); Exe = @('lghub.exe'); Places = @('PF|LGHUB'); Folder = 'LGHUB'; Where = 'C:\Program Files\LGHUB'; Start = $Peripheral }
@@ -633,12 +637,14 @@ $Catalog = [ordered]@{
     NZXT       = @{ Label = 'NZXT CAM';       Processes = @('NZXT CAM'); Exe = @('NZXT CAM.exe'); Places = @('PF|NZXT CAM'); Links = @('NZXT CAM*'); Start = $Monitoring }
 
     # ---- VR ----
-    VirtualDesktop = @{ Label = 'Virtual Desktop Streamer'; Processes = @('VirtualDesktop.Streamer'); Exe = @('VirtualDesktop.Streamer.exe'); Places = @('PF|Virtual Desktop Streamer'); Folder = 'Virtual Desktop Streamer'; Start = $VrOnly }
-    MetaLink   = @{ Label = 'Meta Quest Link'; Processes = @('OculusClient'); Exe = @('OculusClient.exe'); Places = @('PF|Oculus\Support\oculus-client','PF|Meta Horizon\Support\oculus-client'); Folder = 'oculus-client'; Start = $VrOnly }
-    Pimax      = @{ Label = 'Pimax Play';     Processes = @('PimaxClient'); Exe = @('PimaxClient.exe'); Places = @('PF|Pimax'); Links = @('Pimax Play*','PimaxPlay*'); Start = $VrOnly }
-    Pico       = @{ Label = 'PICO Connect';   Processes = @('PICO Connect'); Exe = @('PICO Connect.exe'); Places = @('PF|PICO Connect'); Links = @('PICO Connect*'); Start = $VrOnly }
-    Varjo      = @{ Label = 'Varjo Base';     Processes = @('VarjoBase'); Exe = @('VarjoBase.exe'); Places = @('PF|Varjo'); Links = @('Varjo Base*'); Start = $VrOnly }
-    Kneeboard  = @{ Label = 'OpenKneeboard';  Processes = @('OpenKneeboardApp'); Exe = @('OpenKneeboardApp.exe'); Places = @('PF|OpenKneeboard'); Links = @('OpenKneeboard*'); Start = $VrOnly }
+    Beyond     = @{ Label = 'Bigscreen Beyond'; Processes = @('BeyondHID'); Exe = @('BeyondHID.exe'); Places = @('PF|Steam\steamapps\common\Bigscreen Beyond Driver\bin','PF|SteamLibrary\steamapps\common\Bigscreen Beyond Driver\bin'); Where = 'your Steam library, in steamapps\common\Bigscreen Beyond Driver\bin'; ToTray = $true; Start = $VrOnly }
+    VirtualDesktop = @{ Label = 'Virtual Desktop Streamer'; Processes = @('VirtualDesktop.Streamer'); Exe = @('VirtualDesktop.Streamer.exe'); Places = @('PF|Virtual Desktop Streamer'); Folder = 'Virtual Desktop Streamer'; ToTray = $true; Start = $VrOnly }
+    MetaLink   = @{ Label = 'Meta Quest Link'; Processes = @('OculusClient'); Exe = @('OculusClient.exe'); Places = @('PF|Oculus\Support\oculus-client','PF|Meta Horizon\Support\oculus-client'); Folder = 'oculus-client'; ToTray = $true; Start = $VrOnly }
+    Pimax      = @{ Label = 'Pimax Play';     Processes = @('PimaxClient'); Exe = @('PimaxClient.exe'); Places = @('PF|Pimax'); Links = @('Pimax Play*','PimaxPlay*'); ToTray = $true; Start = $VrOnly }
+    Pico       = @{ Label = 'PICO Connect';   Processes = @('PICO Connect'); Exe = @('PICO Connect.exe'); Places = @('PF|PICO Connect'); Links = @('PICO Connect*'); ToTray = $true; Start = $VrOnly }
+    Varjo      = @{ Label = 'Varjo Base';     Processes = @('VarjoBase'); Exe = @('VarjoBase.exe'); Places = @('PF|Varjo'); Links = @('Varjo Base*'); ToTray = $true; Start = $VrOnly }
+    ALVR       = @{ Label = 'ALVR';           Processes = @('ALVR Dashboard','alvr_dashboard'); Exe = @('ALVR Dashboard.exe','alvr_dashboard.exe'); Places = @('PF|ALVR'); Links = @('ALVR*'); Portable = $true; Where = 'the folder you unzipped ALVR into'; ToTray = $true; Start = $VrOnly }
+    Kneeboard  = @{ Label = 'OpenKneeboard';  Processes = @('OpenKneeboardApp'); Exe = @('OpenKneeboardApp.exe'); Places = @('PF|OpenKneeboard'); Links = @('OpenKneeboard*'); ToTray = $true; Start = $VrOnly }
 
     # ---- Everyday ----
     Discord    = @{ Label = 'Discord';        Processes = @('Discord'); Exe = @('Discord.exe'); Places = @('LOCAL|Discord'); Start = $Personal }
@@ -1145,7 +1151,7 @@ function New-AppEntry([string]$Key, [string]$Path) {
     return @{
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
         Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
-        Minimized = $false; MinArg = $known.MinArg; Screen = ''
+        Minimized = $false; MinArg = $known.MinArg; ToTray = [bool]$known.ToTray; Screen = ''
         OnVR = $known.Start[0]; OnMonitor = $known.Start[1]; CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
@@ -1154,7 +1160,7 @@ function New-CustomEntry([string]$Label, [string]$Path) {
     return @{
         Label = $Label; Processes = @([WildcardPattern]::Escape((Get-ExeName $Path))); CloseAlso = $null; Url = $null; Path = $Path
         Folder = $null; Graceful = $false; Custom = $true
-        Minimized = $false; MinArg = $null; Screen = ''
+        Minimized = $false; MinArg = $null; ToTray = $false; Screen = ''
         OnVR = $true; OnMonitor = $true; CloseSwitch = $true; CloseAll = $true
     }
 }
@@ -1496,11 +1502,28 @@ function Stop-Apps([string]$Column) {
     Stop-AppList @($script:AppOrder | Where-Object { $Apps[$_].$Column })
 }
 
+# Asks SteamVR to close, like clicking X on its window. Only a normal close lets it turn the
+# controllers off (and do the rest of its own shutdown), so this always comes before force closing.
+function Close-SteamVr {
+    $monitor = @(Get-Process -Name 'vrmonitor' -ErrorAction SilentlyContinue)
+    if ($monitor.Count -eq 0) { return }
+    Write-Log 'Asking SteamVR to close, so it can turn the controllers off...'
+    foreach ($proc in $monitor) { try { [void]$proc.CloseMainWindow() } catch { } }
+    for ($i = 0; $i -lt 20; $i++) {
+        if (-not @(Get-Process -Name 'vrmonitor','vrserver' -ErrorAction SilentlyContinue).Count) { return }
+        Wait-Seconds 1
+    }
+    Write-Log 'SteamVR did not close by itself, so it is force closed. Check that the controllers are off.'
+}
+
 # Apps with their own close command are asked first, then browsers are closed politely,
 # and whatever is left is force closed.
 function Stop-AppList($List) {
     $keys = @($List)
+    Set-ClosingNow
     foreach ($key in $keys) { $script:MinWatch.Remove($key) }
+    # Closing Steam or SteamVR: SteamVR goes first, while Steam is still up.
+    if (@($keys | Where-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) -contains 'vrmonitor' }).Count) { Close-SteamVr }
     $asked = @($keys | Where-Object { Send-Quit $Apps[$_] })
     foreach ($key in @($keys | Where-Object { $Apps[$_].Graceful })) {
         # An administrator program cannot be asked to close. It is reported below instead.
@@ -1654,15 +1677,11 @@ function Stop-VrApps([string]$Column, $Open) {
     $keep = @(@($Open) + @($script:AppOrder | Where-Object { -not $Apps[$_].$Column }) | Where-Object { $_ })
     $found = @(Get-VrProcesses $keep)
     if ($found.Count -eq 0) { return }
+    Set-ClosingNow
     Write-Log "Closing VR apps: $((@($found | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')"
     # SteamVR is asked to close first, so that it does not think it crashed.
-    $steam = @($found | Where-Object { $_.ProcessName -eq 'vrmonitor' })
-    if ($steam.Count) {
-        foreach ($proc in $steam) { try { [void]$proc.CloseMainWindow() } catch { } }
-        for ($i = 0; $i -lt 8; $i++) {
-            if (-not @(Get-Process -Name 'vrmonitor','vrserver' -ErrorAction SilentlyContinue).Count) { break }
-            Wait-Seconds 1
-        }
+    if (@($found | Where-Object { $_.ProcessName -eq 'vrmonitor' }).Count) {
+        Close-SteamVr
         $found = @(Get-VrProcesses $keep)
     }
     # Later passes catch anything that was restarted by another process.
@@ -1870,7 +1889,8 @@ function Start-RigApp([string]$Key, [string]$Target, $Choice) {
         if ($app.Minimized -and $app.MinArg) { $arguments += $app.MinArg }
         if ($arguments.Count) { $start.ArgumentList = $arguments -join ' ' }
         # With a screen picked, the window has to be moved first and minimized afterwards.
-        if ($app.Minimized -and -not $app.Screen -and $Target -like '*.exe') { $start.WindowStyle = 'Minimized' }
+        # An app where X quits needs a real click on minimize, so it has to open normally first.
+        if ($app.Minimized -and -not $app.Screen -and $Target -like '*.exe' -and -not ($app.ToTray -and (Test-XQuits $Key))) { $start.WindowStyle = 'Minimized' }
         if (Test-StorePath $Target) { $start = @{ FilePath = 'explorer.exe'; ArgumentList = $Target } }
         Start-Process @start
         # Many apps ignore the request above, so their window is also watched for. The same
@@ -1916,11 +1936,54 @@ function Get-AppNames($App, [string]$Target) {
     return @($names | Where-Object { $_ })
 }
 
+# When Race Mode last closed apps. A desktop shortcut's window can still be watching apps while
+# another one closes them, and that must not look like X having quit them.
+function Get-ClosingFile { return [System.IO.Path]::Combine($SettingsDir, 'last-close.txt') }
+
+function Set-ClosingNow {
+    try {
+        [void](New-Item -ItemType Directory -Path $SettingsDir -Force)
+        Set-Content -LiteralPath (Get-ClosingFile) -Value ([DateTime]::UtcNow.Ticks) -Encoding ASCII
+    } catch { }
+}
+
+function Test-ClosedSince([long]$Ticks) {
+    $last = [long]0
+    [void][long]::TryParse("$(Get-Content -LiteralPath (Get-ClosingFile) -ErrorAction SilentlyContinue | Select-Object -First 1)", [ref]$last)
+    return ($last -gt $Ticks)
+}
+
+# Apps where clicking X turned out to end the program, one name on each line.
+function Get-XQuitsFile { return [System.IO.Path]::Combine($SettingsDir, 'x-quits.txt') }
+
+function Test-XQuits([string]$Key) {
+    return (@(Get-Content -LiteralPath (Get-XQuitsFile) -ErrorAction SilentlyContinue) -contains $Key)
+}
+
+function Add-XQuits([string]$Key) {
+    if (Test-XQuits $Key) { return }
+    try {
+        [void](New-Item -ItemType Directory -Path $SettingsDir -Force)
+        Add-Content -LiteralPath (Get-XQuitsFile) -Value $Key -Encoding UTF8
+    } catch { Write-Log "Could not remember that: $($_.Exception.Message)" }
+}
+
+# Whether "Start minimized" means sending this app to the tray with its X. VR programs do, and so
+# does a program you added yourself that opens in VR and not in Monitor. SteamVR never does,
+# because its X ends VR.
+function Test-ToTray([string]$Key) {
+    $app = $Apps[$Key]
+    if (-not $app.Minimized -or $app.Url) { return $false }
+    $tray = $app.ToTray -or ($app.Custom -and $app.OnVR -and -not $app.OnMonitor)
+    return [bool]($tray -and -not (Test-XQuits $Key))
+}
+
 # Nothing waits for this: the other apps keep opening while a timer looks for the window.
 function Add-MinimizeWatch([string]$Key, [string]$Target) {
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
         Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}
+        ToTray = (Test-ToTray $Key); ClosedAt = $null; Target = $Target; Started = [DateTime]::UtcNow.Ticks
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
@@ -1932,6 +1995,15 @@ function Update-MinimizeWatch {
         if (-not $watch) { continue }
         $running = @(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue)
         $ids = [int[]]@($running | ForEach-Object { $_.Id })
+        # Clicking X ended this program instead of sending it to the tray. It is opened again,
+        # and from now on it is only minimized.
+        if (-not $ids.Count -and $watch.ClosedAt -and (Get-Date) -lt $watch.ClosedAt.AddSeconds(10) -and -not (Test-ClosedSince $watch.Started)) {
+            $script:MinWatch.Remove($key)
+            Add-XQuits $key
+            Write-Log "  $($Apps[$key].Label): X quits it, so it is opened again and only minimized from now on."
+            Start-RigApp $key $watch.Target @{ Start = @(); Live = @(); Names = @(); Notes = @() }
+            continue
+        }
         if ($ids.Count) {
             foreach ($window in @([RaceWindows]::Find($ids))) {
                 if ($watch.Done -contains $window) { continue }
@@ -1942,7 +2014,8 @@ function Update-MinimizeWatch {
                     $soon = (Get-Date).AddSeconds(30)
                     if ($soon -lt $watch.Until) { $watch.Until = $soon }
                 }
-                if ([RaceWindows]::IsMinimized($window)) { $watch.Handled = $true; continue }
+                # An app headed for the tray still has to be closed when it is already minimized.
+                if (-not $watch.ToTray -and [RaceWindows]::IsMinimized($window)) { $watch.Handled = $true; continue }
                 # Windows hides every program file of an app that runs as administrator.
                 if (-not @($running | Where-Object { Get-ProcessFile $_ }).Count) {
                     # Removed first: writing to the log lets the timer run again.
@@ -1960,7 +2033,16 @@ function Update-MinimizeWatch {
                 elseif ((Get-Date) -ge $watch.Seen[$window]) { $watch.Done += $window; continue }
                 # Asked once, then given a few seconds to answer: a busy app that is still loading would
                 # otherwise get the request over and over, and act on every one of them late.
-                if ($watch.Minimize -and (-not $watch.Tried.ContainsKey($window) -or (Get-Date) -ge $watch.Tried[$window])) {
+                if ($watch.ToTray) {
+                    # A moment to finish opening first, so that the app is ready to go to the tray.
+                    if (-not $watch.Tried.ContainsKey($window)) { $watch.Tried[$window] = (Get-Date).AddSeconds(2) }
+                    elseif ((Get-Date) -ge $watch.Tried[$window]) {
+                        [RaceWindows]::Close($window)
+                        $watch.ClosedAt = Get-Date
+                        $watch.Tried[$window] = (Get-Date).AddSeconds(3)
+                    }
+                }
+                elseif ($watch.Minimize -and (-not $watch.Tried.ContainsKey($window) -or (Get-Date) -ge $watch.Tried[$window])) {
                     [RaceWindows]::Minimize($window)
                     $watch.Tried[$window] = (Get-Date).AddSeconds(3)
                 }
@@ -2503,6 +2585,8 @@ function Invoke-RigMode([string]$ModeName) {
     }
     # Right after the PC has started, whatever is open (SimHub starting with Windows, for example)
     # was not opened by a mode, so nothing is closed. Closing is for changing mode.
+    # Whatever was still being tidied away belongs to the mode being left.
+    $script:MinWatch.Clear()
     $fresh = Test-FreshStart
     Set-LastMode ''
 
@@ -2544,6 +2628,7 @@ function Invoke-SwitchScreen {
 function Invoke-CloseAll {
     if (-not (Test-Ready)) { return }
     Write-Log '--- Close all apps ---'
+    $script:MinWatch.Clear()
     Set-LastMode ''
     Stop-Apps 'CloseAll'
     Stop-VrApps 'CloseAll'

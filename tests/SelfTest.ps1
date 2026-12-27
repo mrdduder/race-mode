@@ -1438,6 +1438,28 @@ if ($stLoaded) {
             } finally { $script:Problems = 0 }
         }
 
+        Invoke-Case 'SteamVR is asked to close before Steam is force closed' {
+            $Apps.Clear()
+            $Apps['Steam'] = New-AppEntry 'Steam' ''
+            $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
+            $script:AppOrder = @('Steam', 'my_dummy')
+            $script:stOrder = @()
+            $script:stLeft = $true
+            function Close-SteamVr { $script:stOrder += 'ask' }
+            function Get-RigProcesses { if ($script:stLeft) { New-Object PSObject -Property @{ ProcessName = 'steam'; Id = 999999 } } }
+            function Get-Process { }
+            function Stop-Process { $script:stOrder += 'force'; $script:stLeft = $false }
+            function Wait-Seconds { }
+            try {
+                Stop-AppList @('Steam')
+                Assert-That (($script:stOrder -join ',') -eq 'ask,force') "Order was: $($script:stOrder -join ', ')"
+                $script:stOrder = @()
+                $script:stLeft = $true
+                Stop-AppList @('my_dummy')
+                Assert-That (($script:stOrder -join ',') -eq 'force') "Without Steam it did: $($script:stOrder -join ', ')"
+            } finally { $script:Problems = 0 }
+        }
+
         Invoke-Case 'Right after the PC starts nothing is closed, only when changing mode' {
             Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
             Assert-That (Test-FreshStart) 'No saved mode should count as a fresh start'
@@ -1547,6 +1569,77 @@ if ($stLoaded) {
                 Get-Process -Name 'RaceModeDummyOwned' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                 $script:MinWatch.Clear()
                 Start-Sleep -Milliseconds 500
+            }
+        }
+
+        Invoke-Case 'Start minimized sends a tray app to the tray' {
+            # Like Trading Paints: X hides the window and the program keeps running.
+            $tray = Join-Path $stTemp 'dummy\RaceModeDummyTray.exe'
+            $code = 'public static class RaceModeDummyTray { [System.STAThread] public static void Main(string[] args) { var form = new System.Windows.Forms.Form(); form.Text = "Race Mode tray test window"; form.FormClosing += delegate(object s, System.Windows.Forms.FormClosingEventArgs e) { e.Cancel = true; form.Hide(); }; System.Windows.Forms.Application.Run(form); } }'
+            Add-Type -TypeDefinition $code -OutputAssembly $tray -OutputType WindowsApplication -ReferencedAssemblies 'System', 'System.Windows.Forms'
+            Assert-That (New-AppEntry 'Paints' $tray).ToTray 'Trading Paints is not marked as a tray app'
+            $Apps.Clear()
+            $Apps['my_tray'] = New-CustomEntry 'Tray' $tray
+            $Apps['my_tray'].Minimized = $true
+            $Apps['my_tray'].ToTray = $true
+            try {
+                foreach ($style in 'Normal', 'Minimized') {
+                    Start-Process -FilePath $tray -WindowStyle $style
+                    Add-MinimizeWatch 'my_tray' $tray
+                    $shown = $false
+                    $hidden = $false
+                    for ($i = 0; $i -lt 150 -and -not $hidden; $i++) {
+                        $ids = [int[]]@(Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                        $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
+                        if ($found.Count) { $shown = $true } elseif ($shown) { $hidden = $true }
+                        Update-MinimizeWatch
+                        Start-Sleep -Milliseconds 100
+                        Update-Ui
+                    }
+                    Assert-That $hidden "Opened ${style}: the window did not go away"
+                    Assert-That (Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue) "Opened ${style}: the program closed"
+                    Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    $script:MinWatch.Clear()
+                    Start-Sleep -Milliseconds 500
+                }
+
+                # A VR program you added yourself counts too, and SteamVR never does.
+                $Apps['my_tray'].ToTray = $false
+                Assert-That (-not (Test-ToTray 'my_tray')) 'An app opened in both modes should only be minimized'
+                $Apps['my_tray'].OnMonitor = $false
+                Assert-That (Test-ToTray 'my_tray') 'A VR only app should go to the tray'
+                $Apps['SteamVR'] = New-AppEntry 'SteamVR' ''
+                $Apps['SteamVR'].Minimized = $true
+                Assert-That (-not (Test-ToTray 'SteamVR')) 'SteamVR must never have its X clicked'
+                foreach ($key in @($Catalog.Keys | Where-Object { -not $Catalog[$_].Manual })) {
+                    Assert-That (-not (New-AppEntry $key '').Minimized) "$key should start with Start minimized unticked"
+                }
+
+                # A program that X really quits is opened again and only minimized from then on.
+                Add-MinimizeWatch 'my_tray' $stDummy
+                $script:MinWatch['my_tray'].Names = @('RaceModeNothingRunning')
+                $script:MinWatch['my_tray'].ClosedAt = Get-Date
+                $script:stAgain = 0
+                function Start-RigApp { $script:stAgain++ }
+                Update-MinimizeWatch
+                Assert-That ($script:stAgain -eq 1) 'It was not opened again'
+                Assert-That (-not (Test-ToTray 'my_tray')) 'It was not remembered'
+
+                # Closed by another Race Mode window: that is not X quitting it.
+                Remove-Item -LiteralPath (Get-XQuitsFile) -Force
+                Add-MinimizeWatch 'my_tray' $stDummy
+                $script:MinWatch['my_tray'].Names = @('RaceModeNothingRunning')
+                $script:MinWatch['my_tray'].ClosedAt = Get-Date
+                Start-Sleep -Milliseconds 100
+                Set-ClosingNow
+                Update-MinimizeWatch
+                Assert-That ($script:stAgain -eq 1) 'It was opened again after being closed on purpose'
+                Assert-That (Test-ToTray 'my_tray') 'Closing it on purpose was taken for X quitting it'
+            } finally {
+                Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                $script:MinWatch.Clear()
+                Remove-Item -LiteralPath (Get-XQuitsFile) -Force -ErrorAction SilentlyContinue
+                $script:Problems = 0
             }
         }
 
