@@ -1911,11 +1911,12 @@ public static class RaceTestSize {
                 # The button on the main screen makes them all, without a second one of what is there.
                 New-DesktopShortcut
                 Assert-That (@(Get-ChildItem -LiteralPath $desk).Count -eq 8) "Icons: $(Get-Names)"
-                foreach ($pair in @('Race Mode', ''), @('VR Gaming', 'VR'), @('Monitor Gaming', 'Monitor'), @('Quiet PC', 'Quiet'), @('Back to normal screen', 'Screen'), @('Close All Apps', 'Close')) {
+                foreach ($pair in @('Race Mode', ''), @('VR Gaming', 'VR'), @('Monitor Gaming', 'Monitor'), @('Race Mode in VR', 'InVR'), @('Quiet PC', 'Quiet'), @('Back to normal screen', 'Screen'), @('Close All Apps', 'Close')) {
                     $link = $shell.CreateShortcut((Join-Path $desk "$($pair[0]).lnk"))
                     Assert-That ((Get-ShortcutRun $link) -ceq $pair[1]) "$($pair[0]) runs '$(Get-ShortcutRun $link)'"
                     Assert-That (Test-Path -LiteralPath ($link.IconLocation -replace ',0$', '')) "$($pair[0]) has no picture"
                 }
+                Assert-That ($shell.CreateShortcut((Join-Path $desk 'Race Mode in VR.lnk')).Hotkey -eq 'Alt+Ctrl+V') "Keys: $($shell.CreateShortcut((Join-Path $desk 'Race Mode in VR.lnk')).Hotkey)"
                 # One pinned to the taskbar, one renamed by hand.
                 Copy-Item -LiteralPath (Join-Path $desk 'Spa 24h wet.lnk') -Destination (Join-Path $pins 'Spa 24h wet.lnk')
                 Move-Item -LiteralPath (Join-Path $desk 'VR Gaming.lnk') -Destination (Join-Path $desk 'My headset.lnk')
@@ -1926,7 +1927,7 @@ public static class RaceTestSize {
                 Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq 'VR' })[0]
                 $script:Ui.ModeNameBox.Text = 'iRacing VR'
                 Invoke-Click $script:Ui.SaveButton
-                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode, Race Mode (2)') "After renaming: $(Get-Names)"
+                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode, Race Mode (2), Race Mode in VR') "After renaming: $(Get-Names)"
                 Assert-That ((Get-ShortcutRun $shell.CreateShortcut((Join-Path $desk 'Race Mode.lnk'))) -ceq '') 'The icon that opens Race Mode was replaced'
                 Assert-That ($shell.CreateShortcut((Join-Path $pins 'Spa 24h wet.lnk')).IconLocation -like '*Mode moon*') 'The pinned one did not get the new picture'
                 # Deleting the mode.
@@ -1934,7 +1935,7 @@ public static class RaceTestSize {
                 Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $id })[0]
                 Invoke-Click $script:Ui.DeleteModeButton
                 Invoke-Click $script:Ui.SaveButton
-                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode') "After deleting: $(Get-Names)"
+                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode, Race Mode in VR') "After deleting: $(Get-Names)"
             } finally {
                 Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
                 Remove-Item -LiteralPath $SettingsFile, (Join-Path $SettingsDir 'shortcuts.txt') -Force -ErrorAction SilentlyContinue
