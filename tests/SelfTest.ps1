@@ -2690,7 +2690,7 @@ if ($stLoaded) {
                 Set-DragSize 0 5000
                 Assert-That ($script:Window.Height -le 1032 * 0.9 + 1) 'It can be dragged taller than the screen'
                 Set-DragSize 0 -5000
-                Assert-That ($script:Extra -eq -90) "At its shortest it is $($script:Extra)"
+                Assert-That ($script:Extra -eq $MinExtra.Setup) "At its shortest it is $($script:Extra)"
                 $script:Window.UpdateLayout()
                 Assert-That ($script:Ui.AppScroll.ActualHeight -ge 60) 'No room is left for the list at its shortest'
                 Set-DragSize 0 20
