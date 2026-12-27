@@ -5463,6 +5463,7 @@ function Add-AppRow([string]$Key, $App) {
     $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$script:SetupMode]
     $row.FindName('Switch').IsChecked = [bool]$App.CloseSwitch
     $row.FindName('All').IsChecked = [bool]$App.CloseAll
+    foreach ($name in $RowTips.Keys) { $row.FindName($name).ToolTip = $RowTips[$name] }
     $min = $row.FindName('Min')
     $labels = @('No', 'Taskbar')
     $values = @('', 'taskbar')
@@ -6159,6 +6160,38 @@ $script:Window.Add_Closed({
 })
 $windowIcon = Get-Picture "Race Mode $IconTag.png"
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
+
+# What shows when you point at something. The styles have the rest.
+$Tips = @{
+    SetupButton     = "Your modes, their screens and apps, and the options"
+    ReportButton    = "Puts a zip on your desktop with your settings and the last log, without your name in it.`nNothing is sent."
+    AppsTab         = "Your racing apps. Lit up = running.`nStart, restart or close each one here."
+    LogTab          = "What Race Mode did, step by step. Look here when something did not work."
+    ModeNameBox     = "Shows on the main screen, and is the name of this mode's desktop icon"
+    ModeSim         = "Starts CrewChief and SimHub ready for this sim.`n`"Leave as it is`" changes nothing in them."
+    ModeScreen      = "The resolution and refresh rate your main screen gets in this mode"
+    ModeScale       = "How large Windows draws text and windows in this mode"
+    NumbersButton   = "Puts a big number on every screen, so you know which is which"
+    AddButton       = "Add any program, or its desktop shortcut"
+    FindButton      = "Adds every racing app found on this PC that is not in the list yet"
+    HelpButton      = "Shows where each app usually is, and lets you pick it"
+    SaveButton      = "Keeps everything you changed, in every mode"
+    CancelButton    = "Leaves everything as it was"
+    LightBox        = "Light colors instead of dark"
+    NormalPick      = "The screen you use when you are not racing.`n`"Choose for me`" takes your monitor mode."
+    QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
+    QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."
+    OtherButton     = "Pick a program that is not in this list"
+    SearchBox       = "Type part of an app's name"
+    AdminFixButton  = "Stops Windows from always running it as administrator, where Windows allows that"
+    AdminLeaveButton = "Changes nothing. You close it yourself."
+}
+foreach ($name in $Tips.Keys) { $script:Ui[$name].ToolTip = $Tips[$name] }
+$RowTips = @{
+    Open   = "Open this app when you start this mode"
+    Switch = "Close this app when you change to another mode.`nAn app the next mode needs too is opened again."
+    All    = "Close this app with Close All Apps"
+}
 
 $script:Relaunch = $false
 $script:Ui.StylePick.Content = $StyleName
