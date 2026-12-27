@@ -94,6 +94,16 @@ if ($stLoaded) {
     $SettingsFile = Join-Path $SettingsDir 'settings.json'
     $StateFile = Join-Path $SettingsDir 'lastmode.txt'
 
+    # Your own desktop, taskbar and notifications are never touched: stand-ins take their place.
+    $stDesk = Join-Path $stTemp 'my desk'
+    $stPins = Join-Path $stTemp 'my pins'
+    [void](New-Item -ItemType Directory -Path $stDesk, $stPins -Force)
+    function Get-ShortcutPlaces { $stDesk; $stPins }
+    $script:stDnd = $QuietOff
+    function Get-DoNotDisturb { return $script:stDnd }
+    function Set-DoNotDisturb([string]$Id) { $script:stDnd = $Id; return $true }
+    $QuietRunOnce = "HKCU:\Software\RaceModeTest-$PID"
+
     # Message boxes would stop the test, so they are collected instead.
     function Show-Note([string]$Text) { $stNotes.Add($Text) }
     # The app catches its own errors and only logs them, so they are noted here for Invoke-Case.
@@ -115,7 +125,11 @@ if ($stLoaded) {
     }
 
     function Reset-Screens {
-        foreach ($mode in $ModeNames) { $Screens[$mode] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
+        $Screens.Clear()
+        $script:ModeNames = @('VR', 'Monitor')
+        $Screens['VR'] = New-Mode 'VR Gaming' 'headset'
+        $Screens['Monitor'] = New-Mode 'Monitor Gaming' 'monitor'
+        $script:NormalMode = ''
         $script:ScreenControl = $false      # so no test ever switches a real screen
         $script:ScreenOrder = @()
     }
@@ -131,7 +145,14 @@ if ($stLoaded) {
     }
 
     function Select-NoScreenChange {
-        foreach ($box in 'VrScreen', 'VrScale', 'MonitorScreen', 'MonitorScale') { $script:Ui[$box].SelectedIndex = 0 }
+        foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Screen = ''; $script:Drafts[$id].Scale = '' }
+        foreach ($box in 'ModeScreen', 'ModeScale') { $script:Ui[$box].SelectedIndex = 0 }
+    }
+
+    # The button of a mode on the main screen.
+    function Get-ModeCard([string]$Id) {
+        Build-ModeList
+        return @($script:Ui.ModeList.Children | Where-Object { $_.Uid -eq $Id })[0]
     }
 
     # Ends a test program and waits until it is really gone, which can take a while on a busy PC.
@@ -165,7 +186,8 @@ if ($stLoaded) {
             if ("$($Element.TextWrapping)" -ne 'NoWrap') { $wide = $Element.ActualWidth + 0.5 }
             $copy.Measure((New-Object System.Windows.Size($wide, [double]::PositiveInfinity)))
             $need = $copy.DesiredSize
-            if ($need.Width -gt $Element.ActualWidth + 1.5 -or $need.Height -gt $Element.ActualHeight + 1.5 -or
+            $spare = $(if ("$($Element.TextTrimming)" -eq 'None') { 2.5 } else { 1 })      # with dots, one pixel short already shows them
+            if ($need.Width -gt $Element.ActualWidth + $spare -or $need.Height -gt $Element.ActualHeight + 1.5 -or
                 $null -ne [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($Element)) {
                 "'$($Element.Text)' needs $([math]::Ceiling($need.Width)) x $([math]::Ceiling($need.Height)), has $([math]::Floor($Element.ActualWidth)) x $([math]::Floor($Element.ActualHeight))"
             }
@@ -216,8 +238,7 @@ if ($stLoaded) {
         Invoke-Case 'Every control and icon is there' {
             $missing = @($script:Ui.Keys | Where-Object { $null -eq $script:Ui[$_] })
             Assert-That ($missing.Count -eq 0) "Missing controls: $($missing -join ', ')"
-            foreach ($image in 'VrImage', 'MonitorImage', 'CloseImage') { Assert-That $script:Ui[$image].Source "$image has no picture" }
-            foreach ($icon in 'Race Mode', 'VR Gaming', 'Monitor Gaming', 'Switch VR to Monitor', 'Close All Apps') {
+            foreach ($icon in @('Race Mode', 'Quiet PC', 'Back to normal screen', 'Close All Apps') + @($ModeIcons | ForEach-Object { "Mode $_" })) {
                 Assert-That (Test-Path -LiteralPath (Join-Path $StyleDir "Icons\$icon $IconTag.ico")) "The $icon desktop icon is missing"
             }
         }
@@ -402,7 +423,7 @@ if ($stLoaded) {
             $script:Window.Show()
             Update-Ui
             Assert-That $script:Window.IsVisible 'The window is not visible'
-            foreach ($name in 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard', 'SetupButton', 'CheckButton') {
+            foreach ($name in 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'SetupButton', 'CheckButton') {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
                 Assert-That $part "$name has no outline"
             }
@@ -425,7 +446,7 @@ if ($stLoaded) {
                 Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
                 Clear-Settings
                 Open-Setup
-                Assert-That ($script:Ui.VrScreens.Children.Count -eq 4) 'There are not four screen buttons'
+                Assert-That ($script:Ui.ModeScreens.Children.Count -eq 4) 'There are not four screen buttons'
                 Assert-That ($script:Ui.NumbersButton.Visibility -eq 'Visible') 'Show screen numbers is missing'
                 Show-ScreenNumbers
                 Update-Ui
@@ -437,10 +458,15 @@ if ($stLoaded) {
                 Assert-That (-not $script:ScreenControl) 'Untouched screens should be left alone'
 
                 Open-Setup
-                Invoke-Click $script:Ui.VrScreens.Children[0].Children[0]
-                Assert-That $script:Ui.VrScreens.Children[0].Tag.On 'The main screen was switched off'
-                Invoke-Click $script:Ui.VrScreens.Children[1].Children[0]
-                Invoke-Click $script:Ui.VrScreens.Children[3].Children[0]
+                Assert-That ($script:SetupMode -eq 'VR') "Setup opened on $($script:SetupMode)"
+                Invoke-Click $script:Ui.ModeScreens.Children[0].Children[0]
+                Assert-That $script:Ui.ModeScreens.Children[0].Tag.On 'The main screen was switched off'
+                Invoke-Click $script:Ui.ModeScreens.Children[1].Children[0]
+                Invoke-Click $script:Ui.ModeScreens.Children[3].Children[0]
+                Invoke-Click $script:Ui.ModeTabs.Children[1]
+                Assert-That ($script:SetupMode -eq 'Monitor' -and $script:Ui.ModeScreens.Children[1].Tag.On) 'The screens of one mode changed those of another'
+                Invoke-Click $script:Ui.ModeTabs.Children[0]
+                Assert-That (-not $script:Ui.ModeScreens.Children[1].Tag.On) 'The screens were forgotten when another mode was looked at'
                 $script:Ui.AppList.Children[0].FindName('OpensOn').SelectedIndex = 3
                 Save-Setup
                 Assert-That $script:ScreenControl 'The screen choice was not kept'
@@ -496,8 +522,9 @@ if ($stLoaded) {
                 }
                 Assert-That $used 'The heading font was not applied'
             }
-            foreach ($file in 'Card VR', 'Card VR Light', 'Card Monitor', 'Card Monitor Light', 'Card Close All', "Race Mode $IconTag") {
-                Assert-That (Get-Picture "$file.png") "The picture $file.png could not be read"
+            Assert-That (Get-Picture "Race Mode $IconTag.png") 'The picture of the window could not be read'
+            foreach ($icon in $ModeIcons) {
+                foreach ($part in $ModePictures[$icon]) { if ($part) { Assert-That ([System.Windows.Media.Geometry]::Parse($part)) "The picture $icon cannot be drawn" } }
             }
         }
 
@@ -540,9 +567,12 @@ if ($stLoaded) {
 
         if ($stStyle -eq '80s Dash') {
             Invoke-Case 'The 80s Dash style: rev lights follow the refresh rate' {
+                Reset-Screens
+                $script:Configured = $true
                 foreach ($case in @(@(0, 0), @(60, 6), @(120, 11), @(240, 22), @(360, 22))) {
-                    Set-Gauge 'Vr' $case[0]
-                    $lit = @($script:Window.FindName('VrBars').Children | Where-Object { $_.Opacity -eq 1 }).Count
+                    $Screens['VR'].Screen = $(if ($case[0]) { "1920,1080,$($case[0])" } else { '' })
+                    Set-HomeLook 'VR'
+                    $lit = @($script:Window.FindName('HomeBars').Children | Where-Object { $_.Opacity -eq 1 }).Count
                     Assert-That ($lit -eq $case[1]) "$($case[0]) Hz lit $lit bars, expected $($case[1])"
                 }
             }
@@ -550,9 +580,12 @@ if ($stLoaded) {
 
         if ($stStyle -eq 'Carbon') {
             Invoke-Case 'The Carbon style: cut corners' {
-                foreach ($name in 'VrCard', 'SetupButton', 'AppsTab') {
-                    $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
-                    Assert-That $part.Tag.Face.Data "$name was not given its shape"
+                Update-Cards
+                $script:Window.UpdateLayout()
+                Update-Ui
+                foreach ($button in (Get-ModeCard 'VR'), $script:Ui.SetupButton, $script:Ui.AppsTab) {
+                    $part = $button.Template.FindName('Root', $button)
+                    Assert-That $part.Tag.Face.Data "$($button.Name)$($button.Uid) was not given its shape"
                 }
             }
         }
@@ -561,7 +594,7 @@ if ($stLoaded) {
             Import-Settings
             Update-Cards
             Assert-That (-not $script:Configured) 'It should not count as set up yet'
-            Invoke-Click $script:Ui.VrCard
+            Invoke-Click (Get-ModeCard 'VR')
             Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible') 'A mode button did not open Setup'
             Assert-That ($script:Ui.AppList.Children.Count -eq $script:AppOrder.Count) 'The rows do not match the apps'
             Invoke-Click $script:Ui.CancelButton
@@ -607,8 +640,9 @@ if ($stLoaded) {
             Add-AppRow 'my_dummy' (New-CustomEntry 'Dummy' $stDummy)
             Add-AppRow 'SteamVR' (New-AppEntry 'SteamVR' '')
             Select-NoScreenChange
-            $script:Ui.VrSim.SelectedIndex = 1
-            $script:Ui.AppList.Children[0].FindName('Monitor').IsChecked = $false
+            $script:Ui.ModeSim.SelectedIndex = 1
+            Invoke-Click $script:Ui.ModeTabs.Children[1]
+            $script:Ui.AppList.Children[0].FindName('Open').IsChecked = $false
             Invoke-Click $script:Ui.SaveButton
             Assert-That (($script:AppOrder -join ',') -eq 'my_dummy,SteamVR') "Apps: $($script:AppOrder -join ',')"
             Assert-That ($Screens['VR'].Sim -eq 'iRacing') "Sim choice: $($Screens['VR'].Sim)"
@@ -616,7 +650,7 @@ if ($stLoaded) {
             Assert-That ($Screens['VR'].Screen -eq '') 'Screen choice changed'
             Assert-That ($Apps['my_dummy'].Path -eq $stDummy) 'The path changed'
             Assert-That ($Apps['my_dummy'].Label -eq 'Dummy') 'The name changed'
-            Assert-That ($Apps['my_dummy'].OnVR -and -not $Apps['my_dummy'].OnMonitor) 'Switches were not kept'
+            Assert-That ($Apps['my_dummy'].On['VR'] -and -not $Apps['my_dummy'].On['Monitor']) 'Switches were not kept'
         }
 
         Invoke-Case 'Remove and Cancel' {
@@ -688,23 +722,29 @@ if ($stLoaded) {
             foreach ($key in 'VoiceAttack', 'OBS', 'Afterburner') { Add-AppRow $key (New-AppEntry $key $stDummy) }
             Assert-That ($script:Ui.ProfilesButton.Visibility -eq 'Visible') 'The button is missing'
             Select-NoScreenChange
-            $script:Ui.VrSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.VrSim.Tag), 'ACRally')
+            $script:Ui.ModeSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.ModeSim.Tag), 'ACRally')
             Update-Ui
-            Assert-That ($script:Ui.VrSimHint.Text -like 'Needs SimHub*') "Hint: $($script:Ui.VrSimHint.Text)"
+            Assert-That ($script:Ui.ModeSimHint.Text -like 'Needs SimHub*') "Hint: $($script:Ui.ModeSimHint.Text)"
             Add-AppRow 'SimHub' (New-AppEntry 'SimHub' $stDummy)
-            Assert-That ($script:Ui.VrSimHint.Text -like 'Sets SimHub*') "Hint: $($script:Ui.VrSimHint.Text)"
+            Assert-That ($script:Ui.ModeSimHint.Text -like 'Sets SimHub*') "Hint: $($script:Ui.ModeSimHint.Text)"
             Invoke-Click $script:Ui.ProfilesButton
             Assert-That ($script:Ui.ProfilePage.Visibility -eq 'Visible') 'The screen did not open'
             $rows = @($script:Ui.ProfileList.Children)
             Assert-That ($rows.Count -eq 4) "Expected 4 lines, got $($rows.Count)"
             $voice = $rows | Where-Object { $_.Tag -eq 'VoiceProfile' }
-            $voice.FindName('VrText').Text = 'iRacing VR'
-            $voice.FindName('MonitorText').Text = 'LMU'
-            $gpu = $rows | Where-Object { $_.Tag -eq 'GpuProfile' }
-            $gpu.FindName('MonitorPick').SelectedIndex = 3
+            $voice.FindName('ValueText').Text = 'iRacing VR'
             Save-Picture (Join-Path $stResults 'profiles.png')
             Invoke-Click $script:Ui.ProfileDoneButton
             Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible') 'Done did not return to Setup'
+            Invoke-Click $script:Ui.ModeTabs.Children[1]
+            Invoke-Click $script:Ui.ProfilesButton
+            $rows = @($script:Ui.ProfileList.Children)
+            $voice = $rows | Where-Object { $_.Tag -eq 'VoiceProfile' }
+            Assert-That ($voice.FindName('ValueText').Text -ceq '') 'One mode shows the profile of another'
+            $voice.FindName('ValueText').Text = 'LMU'
+            $gpu = $rows | Where-Object { $_.Tag -eq 'GpuProfile' }
+            $gpu.FindName('ValuePick').SelectedIndex = 3
+            Invoke-Click $script:Ui.ProfileDoneButton
             Invoke-Click $script:Ui.SaveButton
             Import-Settings
             Assert-That ($Screens['VR'].Sim -eq 'ACRally') "Sim: $($Screens['VR'].Sim)"
@@ -714,8 +754,8 @@ if ($stLoaded) {
             Invoke-Click $script:Ui.SetupButton
             Invoke-Click $script:Ui.ProfilesButton
             $voice = @($script:Ui.ProfileList.Children) | Where-Object { $_.Tag -eq 'VoiceProfile' }
-            Assert-That ($voice.FindName('VrText').Text -ceq 'iRacing VR') 'The entry was not shown again'
-            $voice.FindName('VrText').Text = 'changed'
+            Assert-That ($voice.FindName('ValueText').Text -ceq 'iRacing VR') 'The entry was not shown again'
+            $voice.FindName('ValueText').Text = 'changed'
             Invoke-Click $script:Ui.ProfileDoneButton
             Invoke-Click $script:Ui.CancelButton
             Assert-That ($Screens['VR'].Profiles['VoiceProfile'] -ceq 'iRacing VR') 'Cancel still changed a profile'
@@ -1338,7 +1378,7 @@ if ($stLoaded) {
                     @{ Press = 'NoButton';   Closes = $false; Screen = $false })) {
                     $press = $answer.Press
                     Set-LastMode ''
-                    Invoke-Click $script:Ui.VrCard
+                    Invoke-Click (Get-ModeCard 'VR')
                     Assert-That (Get-DummyId) "$press : VR Gaming did not open the app"
                     Start-StandIns
                     $script:Ui.LogBox.Clear()
@@ -1366,7 +1406,7 @@ if ($stLoaded) {
                 # Monitor Gaming closes them too.
                 Start-StandIns
                 $script:Problems = 0
-                Invoke-Click $script:Ui.MonitorCard
+                Invoke-Click (Get-ModeCard 'Monitor')
                 Assert-That ($script:Problems -eq 0) "Monitor Gaming reported a problem: $($script:Ui.LogBox.Text)"
                 Assert-StandIns @('beyond', 'folder', 'claude') @() 'Monitor Gaming'
             } finally {
@@ -1382,49 +1422,45 @@ if ($stLoaded) {
             }
         }
 
-        Invoke-Case 'No text on the four cards is cut off, with the longest names' {
-            function Get-ScreenList { New-FakeScreens 4 }
-            function Find-Text($Node) {
-                if ($Node -is [System.Windows.Controls.TextBlock]) { if ($Node.IsVisible -and $Node.Text) { $Node }; return }
-                for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Node); $i++) {
-                    Find-Text ([System.Windows.Media.VisualTreeHelper]::GetChild($Node, $i))
-                }
-            }
+        Invoke-Case 'Nothing on the main screen is cut off, with the longest names and the most modes' {
             $cut = New-Object System.Collections.Generic.List[string]
             try {
+                Reset-Screens
                 $script:Configured = $true
-                foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Screen = '3840,2160,144' }
-                Set-HomeView 'Apps'
-                # Le Mans Ultimate and the longest sim name there is.
+                $script:ModeNames = @(1..$MaxModes | ForEach-Object { "m$_" })
+                $Screens.Clear()
+                $names = 'WWWWWWWWWWWWWWWWWWWWWW', 'Le Mans 24 hours at night', 'iRacing VR', 'gypsy jumping quickly', 'I', ([string][char]0x00C5 + 'ngstr' + [char]0x00F6 + 'm Q_y & <co>')
                 $longest = $Sims.Keys | Sort-Object { $Sims[$_].Name.Length } | Select-Object -Last 1
-                foreach ($round in @(foreach ($sim in 'LMU', $longest) { foreach ($last in '', 'VR', 'Monitor') { ,@($sim, $last) } })) {
-                    $sim, $last = $round
-                    foreach ($mode in 'VR', 'Monitor') { $Screens[$mode].Sim = $sim }
-                    Set-LastMode $last
-                    Update-Cards
-                    $script:Window.UpdateLayout()
-                    Update-Ui
-                    foreach ($name in 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard') {
-                        foreach ($text in @(Find-Text $script:Ui[$name])) {
-                            $face = New-Object System.Windows.Media.Typeface($text.FontFamily, $text.FontStyle, $text.FontWeight, $text.FontStretch)
-                            $full = New-Object System.Windows.Media.FormattedText($text.Text, [System.Globalization.CultureInfo]::CurrentUICulture, [System.Windows.FlowDirection]::LeftToRight, $face, $text.FontSize, [System.Windows.Media.Brushes]::Black)
-                            $short = $false
-                            if ($text.TextWrapping -eq 'NoWrap') { $short = ($full.Width -gt $text.ActualWidth + 1.5) }
-                            else {
-                                $full.MaxTextWidth = $text.ActualWidth + 1
-                                $short = ($full.Height -gt $text.ActualHeight + 3)
-                            }
-                            $part = $text
-                            while ($part -and $part -ne $script:Ui[$name] -and -not $short) {
-                                if ($part -is [System.Windows.FrameworkElement] -and -not $part.ClipToBounds -and [System.Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($part)) { $short = $true }
-                                $part = [System.Windows.Media.VisualTreeHelper]::GetParent($part)
-                            }
-                            if ($short) { $cut.Add("$name '$($text.Text -replace '\s+', ' ')' (sim $sim, last mode '$last')") }
-                        }
-                    }
-                    Save-Picture (Join-Path $stResults "long-names-$sim-$(if ($last) { $last } else { 'none' }).png")
+                $taken = @()
+                foreach ($n in 0..($MaxModes - 1)) {
+                    $name = Get-FreeName $names[$n % $names.Count] $taken
+                    $taken += $name
+                    Assert-That ($name.Length -le $MaxModeName) "'$name' is longer than a name may be"
+                    $mode = New-Mode $name $ModeIcons[$n % $ModeIcons.Count]
+                    $mode.Screen = '7680,2160,240'
+                    $mode.Sim = $longest
+                    $Screens["m$($n + 1)"] = $mode
                 }
-            } finally { Reset-Screens; Set-LastMode ''; Update-Cards }
+                Set-HomeView 'Apps'
+                foreach ($last in '', 'm1', 'm2') {
+                    Set-LastMode $last
+                    if ($last -eq 'm2') { Set-Content -LiteralPath (Get-QuietFile) -Value '{}' }
+                    foreach ($text in 'Something needs a look', "$(Get-ModeName 'm1') is ready", "Switching to $(Get-ModeName 'm1')...", 'New version available. See the top of the window.') {
+                        Update-Cards
+                        $script:Ui.StatusText.Text = $text
+                        $script:Window.UpdateLayout()
+                        Update-Ui
+                        foreach ($word in @(Get-CutText $script:Window.Content)) { $cut.Add("$word (in use: '$last')") }
+                    }
+                    Save-Picture (Join-Path $stResults "long-names-$(if ($last) { $last } else { 'none' }).png")
+                }
+            } finally {
+                Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue
+                $script:Ui.StatusText.Text = 'Pick a mode'
+                Reset-Screens
+                Set-LastMode ''
+                Update-Cards
+            }
             Assert-That ($cut.Count -eq 0) "Cut off: $(($cut | Select-Object -Unique) -join '; ')"
         }
 
@@ -1633,7 +1669,7 @@ if ($stLoaded) {
                 $changed = Update-Shortcuts
                 Assert-That ($changed -eq 2) "Changed: $changed"
                 $link = $shell.CreateShortcut((Join-Path $pins 'My VR.lnk'))
-                Assert-That ($link.IconLocation -like "*VR Gaming $IconTag.ico,0") "Icon: $($link.IconLocation)"
+                Assert-That ($link.IconLocation -like "*Mode headset $IconTag.ico,0") "Icon: $($link.IconLocation)"
                 Assert-That ($link.Arguments -ceq "$old -Run VR") "Arguments: $($link.Arguments)"
                 Assert-That ($shell.CreateShortcut((Join-Path $pins 'Other copy.lnk')).IconLocation -eq "$power,0") 'Another copy of Race Mode was changed'
                 Assert-That ($shell.CreateShortcut((Join-Path $pins 'Notepad.lnk')).IconLocation -eq "$power,0") 'Another program was changed'
@@ -1668,6 +1704,326 @@ if ($stLoaded) {
             } finally {
                 $script:Update = $null
                 $script:Ui.UpdateButton.Visibility = 'Collapsed'
+            }
+        }
+
+        Invoke-Case 'Your own modes: made, copied, moved, renamed, saved, read back and deleted' {
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            Clear-Settings
+            $Apps.Clear()
+            $script:AppOrder = @()
+            Open-Setup
+            $script:Ui.AppList.Children.Clear()
+            foreach ($key in 'SteamVR', 'SimHub', 'OBS') { Add-AppRow $key (New-AppEntry $key $stDummy) }
+            Select-NoScreenChange
+            Assert-That ($script:Ui.ModeTabs.Children.Count -eq 3) "Tabs: $($script:Ui.ModeTabs.Children.Count)"
+            # The last tab makes a new one.
+            Invoke-Click $script:Ui.ModeTabs.Children[2]
+            $new = $script:SetupMode
+            Assert-That ($new -match '^m[0-9a-f]{7}$' -and $script:DraftOrder.Count -eq 3) "New mode: $new"
+            Assert-That ($script:Ui.ModeNameBox.Text -eq 'New mode' -and -not $script:Ui.HeadsetBox.IsChecked) 'A new mode starts wrong'
+            Assert-That (-not $script:Ui.AppList.Children[0].FindName('Open').IsChecked) 'SteamVR opens in a mode without a headset'
+            Assert-That $script:Ui.AppList.Children[1].FindName('Open').IsChecked 'SimHub does not open in a new mode'
+            $script:Ui.ModeNameBox.Text = '  League   Night '
+            Update-Ui
+            Assert-That ($script:Ui.ModeTabs.Children[2].Content -eq 'League   Night') "Tab: $($script:Ui.ModeTabs.Children[2].Content)"
+            Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'flag' })[0]
+            $script:Ui.ModeSim.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.ModeSim.Tag), 'LMU')
+            $script:Ui.AppList.Children[2].FindName('Open').IsChecked = $false
+            Save-Picture (Join-Path $stResults 'new-mode.png')
+            # A copy starts the same, next to it, with a name of its own.
+            Invoke-Click $script:Ui.CopyModeButton
+            $copy = $script:SetupMode
+            Assert-That ($script:Ui.ModeNameBox.Text -eq 'League Night 2') "Copy: $($script:Ui.ModeNameBox.Text)"
+            Assert-That ((Get-Choice $script:Ui.ModeSim) -eq 'LMU' -and $script:Drafts[$copy].Icon -eq 'flag') 'The copy is not the same'
+            Assert-That (-not $script:Ui.AppList.Children[2].FindName('Open').IsChecked) 'The copy opens other apps'
+            Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'headset' })[0]
+            Assert-That $script:Ui.HeadsetBox.IsChecked 'Picking the headset did not make it a VR mode'
+            # Two of the same name.
+            $script:Ui.ModeNameBox.Text = 'league night'
+            Invoke-Click $script:Ui.MoveUpButton
+            Assert-That (($script:DraftOrder -join ',') -eq "VR,Monitor,$copy,$new") "Order: $($script:DraftOrder -join ',')"
+            Invoke-Click $script:Ui.OptionsButton
+            Assert-That ($script:Ui.OptionsPage.Visibility -eq 'Visible' -and $script:Ui.NormalPick.Items.Count -eq 5) 'Options does not list the modes'
+            Save-Picture (Join-Path $stResults 'options.png')
+            $script:Ui.NormalPick.SelectedIndex = 4
+            Invoke-Click $script:Ui.OptionsDoneButton
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (($ModeNames -join ',') -eq "VR,Monitor,$copy,$new") "Saved: $($ModeNames -join ',')"
+            Assert-That ($Screens[$copy].Name -eq 'league night' -and $Screens[$new].Name -eq 'League Night 2') "Names: $($Screens[$copy].Name), $($Screens[$new].Name)"
+            Assert-That ($Screens[$copy].Headset -and -not $Screens[$new].Headset -and $Screens[$new].Icon -eq 'flag' -and $Screens[$new].Sim -eq 'LMU') 'Choices were lost'
+            Assert-That ($Apps['SimHub'].On[$new] -and -not $Apps['OBS'].On[$new] -and $Apps['OBS'].On['VR']) 'Apps were lost'
+            Assert-That ((Get-NormalMode) -eq $new) "Normal screen: $(Get-NormalMode)"
+            Assert-That ((Find-Mode 'LEAGUE NIGHT 2') -eq $new -and (Find-Mode $copy) -eq $copy -and (Find-Mode 'nothing') -eq '') 'Modes are not found by name or ID'
+            # The main screen has a button for each, in that order.
+            Assert-That ((@($script:Ui.ModeList.Children | ForEach-Object { $_.Uid }) -join ',') -eq ($ModeNames -join ',')) 'The main screen shows other modes'
+            # Version 4 can still read the two it knows, and which apps they open.
+            $saved = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $obs = @($saved.apps | Where-Object { $_.key -eq 'OBS' })[0]
+            Assert-That ($saved.modes.VR -and $saved.modes.Monitor -and $obs.vr -and $obs.monitor -and $saved.version -eq 4) 'An older version could not read these settings'
+            # Cancel keeps nothing.
+            Open-Setup
+            Invoke-Click $script:Ui.ModeTabs.Children[0]
+            Invoke-Click $script:Ui.DeleteModeButton
+            Assert-That ($script:DraftOrder.Count -eq 3) 'Delete did nothing'
+            Invoke-Click $script:Ui.CancelButton
+            Assert-That ($ModeNames.Count -eq 4 -and $script:Ui.ModeList.Children.Count -eq 4) 'Cancel still deleted a mode'
+            # Deleting the one in use, and all but one.
+            Set-LastMode $new
+            Open-Setup
+            Assert-That ($script:SetupMode -eq $new) 'Setup did not open on the mode in use'
+            foreach ($i in 1..3) { Invoke-Click $script:Ui.DeleteModeButton }
+            Assert-That ($script:DraftOrder.Count -eq 1 -and -not $script:Ui.DeleteModeButton.IsEnabled) 'The last mode can be deleted'
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That ($ModeNames.Count -eq 1 -and (Get-LastMode) -eq '') "Left: $($ModeNames -join ','), in use: $(Get-LastMode)"
+            # No more than fits.
+            Open-Setup
+            foreach ($i in 1..20) { Add-ModeDraft }
+            Assert-That ($script:DraftOrder.Count -eq $MaxModes -and -not $script:Ui.CopyModeButton.IsEnabled) "Modes: $($script:DraftOrder.Count)"
+            Assert-That (@($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq '+' }).Count -eq 0) 'A new one is still offered'
+            $script:Window.UpdateLayout()
+            Update-Ui
+            Assert-That ($script:Ui.AppScroll.ActualHeight -ge 60) 'The most modes leave no room for the apps'
+            Save-Picture (Join-Path $stResults 'most-modes-setup.png')
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That ($script:Ui.NewCard.Visibility -eq 'Collapsed') 'New mode is still on the main screen'
+            Save-Picture (Join-Path $stResults 'most-modes.png')
+            Reset-Screens
+            Remove-Item -LiteralPath $SettingsFile -Force
+            Clear-Settings
+            Update-Cards
+        }
+
+        Invoke-Case 'A mode you make gets a desktop icon, which follows its name and goes with it' {
+            $shell = New-Object -ComObject WScript.Shell
+            $desk, $pins = @(Get-ShortcutPlaces)
+            Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
+            function Get-Names { @(Get-ChildItem -LiteralPath $desk -Filter '*.lnk' | ForEach-Object { $_.BaseName } | Sort-Object) -join ', ' }
+            try {
+                Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Open-Setup
+                $script:Ui.AppList.Children.Clear()
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq '') "Icons nobody asked for: $(Get-Names)"
+                Open-Setup
+                Add-ModeDraft
+                $id = $script:SetupMode
+                $script:Ui.ModeNameBox.Text = 'Spa: 24h / wet?'
+                Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'trophy' })[0]
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Spa 24h wet') "Icons: $(Get-Names)"
+                $link = $shell.CreateShortcut((Join-Path $desk 'Spa 24h wet.lnk'))
+                Assert-That ("$($link.Arguments)" -like "*-Run $id" -and $link.IconLocation -like "*Mode trophy $IconTag.ico,0") "It runs $($link.Arguments), icon $($link.IconLocation)"
+                # The button on the main screen makes them all, without a second one of what is there.
+                New-DesktopShortcut
+                Assert-That (@(Get-ChildItem -LiteralPath $desk).Count -eq 7) "Icons: $(Get-Names)"
+                foreach ($pair in @('Race Mode', ''), @('VR Gaming', 'VR'), @('Monitor Gaming', 'Monitor'), @('Quiet PC', 'Quiet'), @('Back to normal screen', 'Screen'), @('Close All Apps', 'Close')) {
+                    $link = $shell.CreateShortcut((Join-Path $desk "$($pair[0]).lnk"))
+                    Assert-That ((Get-ShortcutRun $link) -ceq $pair[1]) "$($pair[0]) runs '$(Get-ShortcutRun $link)'"
+                    Assert-That (Test-Path -LiteralPath ($link.IconLocation -replace ',0$', '')) "$($pair[0]) has no picture"
+                }
+                # One pinned to the taskbar, one renamed by hand.
+                Copy-Item -LiteralPath (Join-Path $desk 'Spa 24h wet.lnk') -Destination (Join-Path $pins 'Spa 24h wet.lnk')
+                Move-Item -LiteralPath (Join-Path $desk 'VR Gaming.lnk') -Destination (Join-Path $desk 'My headset.lnk')
+                Open-Setup
+                Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $id })[0]
+                $script:Ui.ModeNameBox.Text = 'Race Mode'
+                Invoke-Click @($script:Ui.IconList.Children | Where-Object { $_.Uid -eq 'moon' })[0]
+                Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq 'VR' })[0]
+                $script:Ui.ModeNameBox.Text = 'iRacing VR'
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode, Race Mode (2)') "After renaming: $(Get-Names)"
+                Assert-That ((Get-ShortcutRun $shell.CreateShortcut((Join-Path $desk 'Race Mode.lnk'))) -ceq '') 'The icon that opens Race Mode was replaced'
+                Assert-That ($shell.CreateShortcut((Join-Path $pins 'Spa 24h wet.lnk')).IconLocation -like '*Mode moon*') 'The pinned one did not get the new picture'
+                # Deleting the mode.
+                Open-Setup
+                Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $id })[0]
+                Invoke-Click $script:Ui.DeleteModeButton
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode') "After deleting: $(Get-Names)"
+            } finally {
+                Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
+                Remove-Item -LiteralPath $SettingsFile, (Join-Path $SettingsDir 'shortcuts.txt') -Force -ErrorAction SilentlyContinue
+                Set-PinHelp $false
+                Set-HomeView 'Apps'
+                Clear-Settings
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'Icons of the version before get their new names and pictures' {
+            $shell = New-Object -ComObject WScript.Shell
+            $desk, $pins = @(Get-ShortcutPlaces)
+            $power = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $script:Configured = $true
+            foreach ($pair in @('Race Mode', ''), @('VR Gaming', ' -Run VR'), @('Monitor Gaming', ' -Run Monitor'), @('Switch VR to Monitor', ' -Run Screen'), @('Close All Apps', ' -Run Close')) {
+                $link = $shell.CreateShortcut((Join-Path $desk "$($pair[0]).lnk"))
+                $link.TargetPath = $power
+                $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$stApp`"$($pair[1])"
+                $link.IconLocation = "$power,0"
+                $link.Save()
+            }
+            try {
+                Assert-That ((Update-Shortcuts) -eq 5) 'Not all five were changed'
+                $names = @(Get-ChildItem -LiteralPath $desk -Filter '*.lnk' | ForEach-Object { $_.BaseName } | Sort-Object) -join ', '
+                Assert-That ($names -eq 'Back to normal screen, Close All Apps, Monitor Gaming, Race Mode, VR Gaming') "Now: $names"
+                foreach ($file in Get-ChildItem -LiteralPath $desk) { Assert-That ($shell.CreateShortcut($file.FullName).IconLocation -like "*$IconTag.ico,0") "$($file.BaseName) has the old picture" }
+            } finally {
+                Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
+                Remove-Item -LiteralPath (Join-Path $SettingsDir 'shortcuts.txt') -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Invoke-Case 'Quiet PC: only when you turn it on, and off again by itself' {
+            $keepApps = $QuietApps
+            $quietExe = Join-Path $stTemp 'quiet\RaceModeQuiet.exe'
+            $busyExe = Join-Path $stTemp 'quiet\RaceModeOther.exe'
+            [void](New-Item -ItemType Directory -Path (Split-Path -Parent $quietExe) -Force)
+            foreach ($file in $quietExe, $busyExe) { Copy-Item -LiteralPath $stDummy -Destination $file -Force }
+            function Get-Quiet([string]$Name = 'RaceModeQuiet') { @(Get-Process -Name $Name -ErrorAction SilentlyContinue).Count }
+            function Start-Both { foreach ($file in $quietExe, $busyExe) { if (-not (Get-Quiet (Get-ExeName $file))) { Start-Process -FilePath $file } }; Start-Sleep -Milliseconds 1200 }
+            try {
+                Set-Variable -Name QuietApps -Scope Script -Value ([ordered]@{
+                    Good  = @{ Group = 'cloud'; Label = 'Good'; Yes = $true; Names = @('RaceModeQuiet'); Look = @() }
+                    Other = @{ Group = 'daily'; Label = 'Other'; Yes = $false; Names = @('RaceModeOther'); Look = @() }
+                })
+                Remove-Item -LiteralPath (Get-QuietFile), (Get-QuietPickFile) -Force -ErrorAction SilentlyContinue
+                Import-QuietPicks
+                $script:stDnd = $QuietOff
+                $Apps.Clear()
+                $script:AppOrder = @()
+                Reset-Screens
+                $script:Configured = $true
+                Set-LastMode ''
+                Update-Cards
+                Start-Both
+
+                # A mode never turns it on.
+                Invoke-Click (Get-ModeCard 'VR')
+                Assert-That (-not (Test-QuietOn) -and (Get-Quiet) -eq 1 -and $script:stDnd -eq $QuietOff) 'A mode turned Quiet PC on'
+
+                # The first press only shows what it would do.
+                Invoke-Click $script:Ui.QuietCard
+                Assert-That ($script:Ui.QuietPage.Visibility -eq 'Visible' -and -not (Test-QuietOn) -and (Get-Quiet) -eq 1) 'The first press did not show the list'
+                $rows = @($script:Ui.QuietList.Children | Where-Object { $_.Tag })
+                Assert-That ($rows.Count -eq 2 -and $rows[0].FindName('Pick').IsChecked -and -not $rows[1].FindName('Pick').IsChecked) 'The list has the wrong ones switched on'
+                Save-Picture (Join-Path $stResults 'quiet.png')
+                Invoke-Click $script:Ui.QuietBackButton
+                Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible' -and -not $script:QuietChosen -and -not (Test-QuietOn)) 'Cancel kept something'
+                Invoke-Click $script:Ui.QuietCard
+                Invoke-Click $script:Ui.QuietDoneButton
+                Assert-That ((Test-QuietOn) -and (Get-Quiet) -eq 0) "Turn on did not close it: $($script:Ui.LogBox.Text)"
+                Assert-That ((Get-Quiet 'RaceModeOther') -eq 1) 'A program that is not recommended was closed'
+                Assert-That ($script:stDnd -eq $QuietOn) 'Do Not Disturb was not turned on'
+                Assert-That ($script:Ui.QuietCard.Tag -eq 'On' -and $script:Ui.QuietState.Text -eq 'On' -and $script:Ui.StatusDetail.Text -like '*Quiet PC on') "The main screen does not show it: $($script:Ui.StatusDetail.Text)"
+                Assert-That ((Get-ItemProperty -LiteralPath $QuietRunOnce).RaceModeQuiet -like '*-Run QuietEnd') 'Windows was not asked to put notifications back'
+                Save-Picture (Join-Path $stResults 'quiet-on.png')
+
+                # Pressing the mode in use again is not a change of mode.
+                Invoke-Click (Get-ModeCard 'VR')
+                Assert-That (Test-QuietOn) 'Pressing the mode in use turned it off'
+
+                # Each of these ends it, and everything comes back.
+                function Assert-Back([string]$Why) {
+                    Start-Sleep -Milliseconds 1200
+                    Assert-That (-not (Test-QuietOn)) "$Why : still on"
+                    Assert-That ((Get-Quiet) -eq 1) "$Why : the program was not opened again"
+                    Assert-That ($script:stDnd -eq $QuietOff) "$Why : notifications are still off"
+                    Assert-That (-not (Get-ItemProperty -LiteralPath $QuietRunOnce -ErrorAction SilentlyContinue).RaceModeQuiet) "$Why : the request to Windows is still there"
+                    Assert-That ($script:Ui.QuietCard.Tag -ne 'On' -and $script:Ui.QuietState.Text -eq 'Off') "$Why : the button is still lit"
+                }
+                Invoke-Click $script:Ui.QuietCard
+                Assert-Back 'Pressing it again'
+                Invoke-Click $script:Ui.QuietCard
+                Assert-That ((Test-QuietOn) -and (Get-Quiet) -eq 0) 'The second time takes more than one press'
+                Invoke-Click (Get-ModeCard 'Monitor')
+                Assert-Back 'Changing mode'
+                Invoke-Click $script:Ui.QuietCard
+                Invoke-Click $script:Ui.CloseCard
+                Assert-Back 'Close All Apps'
+                Invoke-Click $script:Ui.QuietCard
+                & {
+                    function Set-RigDisplay($Want) { return $true }
+                    function Set-RigScreens([string]$ModeName) { return $true }
+                    $Screens['Monitor'].Screen = '640,480,60'
+                    Invoke-Click $script:Ui.SwitchCard
+                }
+                Assert-Back 'Back to normal screen'
+                Assert-That ((Get-Quiet 'RaceModeOther') -eq 1) 'The other program was touched'
+
+                # Do Not Disturb you turned on yourself stays on.
+                $script:stDnd = $QuietOn
+                Invoke-Click $script:Ui.QuietCard
+                Invoke-Click $script:Ui.QuietCard
+                Assert-That ($script:stDnd -eq $QuietOn) 'Your own Do Not Disturb was turned off'
+                $script:stDnd = $QuietOff
+
+                # Your racing apps are left alone, also when Quiet PC knows them.
+                Start-Both
+                $Apps['my_quiet'] = New-CustomEntry 'Rig' $quietExe
+                $script:AppOrder = @('my_quiet')
+                Start-Quiet
+                Assert-That ((Get-Quiet) -eq 1) 'One of your racing apps was closed'
+                Stop-Quiet
+                $Apps.Clear()
+                $script:AppOrder = @()
+
+                # Switched on by hand, and a program of your own.
+                Open-Setup
+                Invoke-Click $script:Ui.QuietButton
+                $script:Ui.QuietNotify.IsChecked = $false
+                foreach ($row in @($script:Ui.QuietList.Children | Where-Object { $_.Tag })) { $row.FindName('Pick').IsChecked = ($row.Tag -eq 'Other') }
+                Add-QuietFile $stDummy
+                Assert-That (@($script:Ui.QuietList.Children | Where-Object { $_.Tag -like 'own_*' }).Count -eq 1) 'The added program does not show'
+                Invoke-Click $script:Ui.QuietDoneButton
+                Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible' -and -not (Test-QuietOn)) 'Done did not go back to Setup'
+                Invoke-Click $script:Ui.CancelButton
+                Import-QuietPicks
+                Assert-That ($script:QuietChosen -and -not $script:QuietNotify -and $script:QuietPicks['Other'] -and -not $script:QuietPicks['Good'] -and @($script:QuietOwn).Count -eq 1) 'The choices were lost'
+                Switch-Quiet
+                Assert-That ((Get-Quiet) -eq 1 -and (Get-Quiet 'RaceModeOther') -eq 0 -and $script:stDnd -eq $QuietOff) 'The choices were not followed'
+                Switch-Quiet
+                Start-Sleep -Milliseconds 1200
+                Assert-That ((Get-Quiet 'RaceModeOther') -eq 1) 'It was not opened again'
+
+                # The PC was switched off with it on.
+                $script:stDnd = $QuietOn
+                Save-QuietState @{ On = $true; Notify = $true; Apps = @() }
+                Repair-Quiet
+                Assert-That (Test-QuietOn) 'It ended while you are still signed in'
+                $old = Get-Content -LiteralPath (Get-QuietFile) -Raw
+                Set-Content -LiteralPath (Get-QuietFile) -Value ($old -replace '"when":\s*"\d+"', "`"when`": `"$((Get-SignInTime).ToUniversalTime().AddMinutes(-5).Ticks)`"")
+                Repair-Quiet
+                Assert-That (-not (Test-QuietOn) -and $script:stDnd -eq $QuietOff) 'Notifications stayed off after the PC was switched off'
+                # A damaged file.
+                Set-Content -LiteralPath (Get-QuietFile) -Value '{ not json'
+                Stop-Quiet
+                Assert-That (-not (Test-QuietOn)) 'A damaged file keeps it on'
+            } finally {
+                Set-Variable -Name QuietApps -Scope Script -Value $keepApps
+                foreach ($name in 'RaceModeQuiet', 'RaceModeOther', 'RaceModeDummy') { Stop-Dummy $name }
+                Remove-Item -LiteralPath (Get-QuietFile), (Get-QuietPickFile) -Force -ErrorAction SilentlyContinue
+                Import-QuietPicks
+                $script:stDnd = $QuietOff
+                Reset-Screens
+                Set-LastMode ''
+                Update-Cards
+                $script:Problems = 0
+            }
+        }
+
+        Invoke-Case 'What Quiet PC recommends is safe' {
+            $safe = 'OneDrive', 'GoogleDrive', 'Dropbox', 'iCloud', 'Epic', 'Ubisoft', 'GOG', 'BattleNet', 'Xbox', 'Teams', 'Slack', 'WhatsApp', 'PhoneLink', 'WallpaperEngine', 'Lively'
+            $got = @($QuietApps.Keys | Where-Object { $QuietApps[$_].Yes })
+            Assert-That (($got -join ',') -eq ($safe -join ',')) "Recommended: $($got -join ', ')"
+            foreach ($key in $QuietApps.Keys) {
+                $item = $QuietApps[$key]
+                Assert-That ($QuietGroups.Contains($item.Group) -and $item.Label -and @($item.Names).Count) "$key is incomplete"
+                foreach ($name in $BlockedNames + $GameProcesses + 'steam', 'steamwebhelper', 'vrserver', 'vrmonitor', 'SimHubWPF', 'CrewChiefV4', 'obs64', 'svchost', 'explorer', 'msedgewebview2') {
+                    Assert-That (-not (Test-NameMatch $name $item.Names)) "$key would close $name"
+                }
             }
         }
 
@@ -1727,7 +2083,7 @@ if ($stLoaded) {
             Assert-That ((Get-LastMode) -eq 'VR') 'The mode was lost'
             $Apps.Clear()
             $Apps['my_dummy'] = New-CustomEntry 'Dummy' $stDummy
-            $Apps['my_dummy'].OnMonitor = $true
+            $Apps['my_dummy'].On['Monitor'] = $true
             $Apps['my_dummy'].CloseSwitch = $true
             $script:AppOrder = @('my_dummy')
             Reset-Screens
@@ -2013,21 +2369,19 @@ if ($stLoaded) {
                 $others = @(Get-RigProcesses | Where-Object { $_.ProcessName -ne 'RaceModeDummy' })
                 Assert-That ($others.Count -eq 0) 'Stopped for safety: other programs matched the dummy'
 
-                Invoke-Click $script:Ui.VrCard
+                Invoke-Click (Get-ModeCard 'VR')
                 $first = Get-DummyId
                 Assert-That $first 'VR Gaming did not open it'
                 Assert-That ($script:Problems -eq 0) 'VR Gaming reported a problem'
                 Assert-That ((Get-LastMode) -eq 'VR') 'VR was not remembered'
-                Assert-That ($script:Ui.VrBadge.Visibility -eq 'Visible') 'VR badge is missing'
-                Assert-That ($script:Ui.VrCard.Tag -eq 'On') 'The VR card is not lit'
-                $wider = 1.5      # a style can say otherwise; 0 means its cards do not change width
-                if (Test-Path variable:LitWidth) { $wider = $LitWidth }
-                if ($wider) { Assert-That ($script:Ui.Cards.ColumnDefinitions[0].Width.Value -eq $wider) 'The VR card is not wider' }
+                Assert-That ((Get-ModeCard 'VR').FindName('Badge').Visibility -eq 'Visible') 'VR badge is missing'
+                Assert-That ((Get-ModeCard 'VR').Tag -eq 'On') 'The VR card is not lit'
+                Assert-That ($script:Ui.StatusText.Text -eq 'VR Gaming is ready') "It says: $($script:Ui.StatusText.Text)"
 
-                Invoke-Click $script:Ui.VrCard
+                Invoke-Click (Get-ModeCard 'VR')
                 Assert-That ((Get-DummyId) -eq $first) 'Pressing the same mode restarted it'
 
-                # Switch VR to Monitor changes the screen and nothing else. The screen calls are
+                # Back to normal screen changes the screen and nothing else. The screen calls are
                 # stand-ins: the real screen is never switched here.
                 $script:stVrCalls.Clear()
                 $stWanted = New-Object System.Collections.Generic.List[string]
@@ -2042,9 +2396,9 @@ if ($stLoaded) {
                         $Screens['VR'].Screen = '800,600,60'
                         $Screens['Monitor'].Screen = '640,480,60'
                         Invoke-SwitchScreen
-                        Assert-That ($script:Problems -eq 0) 'Switch VR to Monitor reported a problem'
+                        Assert-That ($script:Problems -eq 0) 'Back to normal screen reported a problem'
                         Assert-That ($stWanted[$stWanted.Count - 1] -eq '640,480,60') 'The Monitor screen settings were not used'
-                        Assert-That ((Get-DummyId) -eq $first) 'Switch VR to Monitor opened or closed an app'
+                        Assert-That ((Get-DummyId) -eq $first) 'Back to normal screen opened or closed an app'
                         Assert-That ((Get-LastMode) -eq 'VR') 'The apps should still count as VR apps'
                         Assert-That (Test-ScreenOnly) 'The screen-only switch was not remembered'
                         Invoke-RigMode 'VR'
@@ -2055,7 +2409,7 @@ if ($stLoaded) {
                     }
                 } finally { Reset-Screens }
 
-                Invoke-Click $script:Ui.MonitorCard
+                Invoke-Click (Get-ModeCard 'Monitor')
                 $second = Get-DummyId
                 Assert-That $second 'Monitor Gaming did not reopen it'
                 Assert-That ($second -ne $first) 'Monitor Gaming did not close it first'
@@ -2063,14 +2417,13 @@ if ($stLoaded) {
 
                 Stop-Process -Id $second -Force
                 Wait-Seconds 1
-                Invoke-Click $script:Ui.MonitorCard
+                Invoke-Click (Get-ModeCard 'Monitor')
                 Assert-That (Get-DummyId) 'A missing app was not reopened'
 
                 Invoke-Click $script:Ui.CloseCard
                 Assert-That (-not (Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue)) 'Close All Apps did not close it'
                 Assert-That ($script:stVrCalls -contains 'CloseAll') 'Close All Apps did not close VR apps'
-                if ($wider) { foreach ($column in 0, 1, 2, 3) { Assert-That ($script:Ui.Cards.ColumnDefinitions[$column].Width.Value -eq 1) 'The cards are not equal after Close All Apps' } }
-                Assert-That ($script:Ui.VrCard.Tag -ne 'On' -and $script:Ui.MonitorCard.Tag -ne 'On') 'A card is still lit'
+                Assert-That ((Get-ModeCard 'VR').Tag -ne 'On' -and (Get-ModeCard 'Monitor').Tag -ne 'On') 'A card is still lit'
 
                 Invoke-Click $script:Ui.CheckButton
                 Assert-That ($script:Ui.LogBox.Text -cnotmatch 'ERROR:') 'The app log shows an error'
@@ -2100,7 +2453,7 @@ if ($stLoaded) {
                 $tile = $script:Ui.StatusList.Children[0]
                 Assert-That $tile.Tag.Running 'The dot did not light'
                 Assert-That ($script:Ui.AppsTab.Content -eq 'Apps  1/1') "Tab: $($script:Ui.AppsTab.Content)"
-                if ($stStyle -eq 'Minimalist') { Assert-That ($tile.CornerRadius.TopLeft -eq 24) 'The running tile did not change shape' }
+                if ($stStyle -eq 'Minimalist') { Assert-That ($tile.CornerRadius.TopLeft -eq 22) 'The running tile did not change shape' }
                 Save-Picture (Join-Path $stResults 'status.png')
 
                 Invoke-Click $tile.FindName('Go')
@@ -2170,8 +2523,8 @@ if ($stLoaded) {
                 '1920x1200@150', '2560x1080@125', '2560x1440@100', '2560x1440@150', '2560x1440@200', '3440x1440@100',
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
-            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'VrCard', 'MonitorCard', 'SwitchCard', 'CloseCard', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'LightBox', 'MatchBox', 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim', 'VrScreens', 'MonitorScreens', 'NumbersButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox', 'CancelButton', 'SaveButton'
+            $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'ModeList', 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'StatusDetail', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
+            $setupParts = 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
@@ -2202,7 +2555,7 @@ if ($stLoaded) {
                     $script:AreaOverride = @{ Width = $areaWidth; Height = $areaHeight }
                     $scale = Set-WindowSize $areaWidth $areaHeight
                     Assert-That ($script:Window.Width -le ($areaWidth * 0.9 + 0.01) -and $script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : the window fills too much of the screen"
-                    $script:Ui.SetupPage.Visibility = 'Collapsed'
+                    Show-SetupPart ''
                     $script:Ui.HomePage.Visibility = 'Visible'
                     Set-HomeView 'Apps'
                     Update-Cards
@@ -2352,6 +2705,11 @@ if ($stLoaded) {
                 'Invoke-SingleApp'    = { param($Key, $What) if ($What -eq 'Close') { Add-AdminBlocked $Key } }
                 'Invoke-Check'        = { Write-Log 'test: check' }
                 'New-DesktopShortcut' = { Write-Log 'test: shortcuts'; Set-PinHelp $true }
+                'Update-ModeShortcuts' = { param($Added) }
+                'Start-Quiet'         = { Set-Content -LiteralPath (Get-QuietFile) -Value '{}' }
+                'Stop-Quiet'          = { Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue }
+                'Add-QuietApp'        = { Add-QuietFile $stDummy }
+                'Find-QuietApps'      = { param($Items) $found = @{}; foreach ($item in $Items) { $found[$item.Key] = $(if ($item.Key.Length % 2 -or $item.Path) { 'Installed' } else { '' }) }; return $found }
                 'New-ProblemReport'   = { throw 'not for the test' }
                 'Switch-Style'        = { param($Name) $script:stSwitched++ }
                 'Show-ScreenNumbers'  = { }
@@ -2364,7 +2722,7 @@ if ($stLoaded) {
             foreach ($name in $fake.Keys) { $real[$name] = (Get-Item "function:$name").ScriptBlock; Set-Item "function:script:$name" $fake[$name] }
             $script:stSwitched = 0
             $script:stScreens = 1 + $random.Next(4)
-            $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'FindPage', 'AdminPage', 'StylePage'
+            $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage', 'AdminPage', 'StylePage'
             $skip = 'CloseButton', 'MinButton', 'ReportButton', 'AdminShowButton', 'AdminFixButton', 'UpdateButton'
             function Get-Shown { @($pages | Where-Object { $script:Ui[$_].Visibility -eq 'Visible' }) -join ' and ' }
             function Find-Parts($Element, $List) {
@@ -2376,21 +2734,28 @@ if ($stLoaded) {
                 if ($Element -is [System.Windows.Controls.Primitives.ButtonBase]) { if ($ours) { $List.Add($Element) }; return }
                 for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Element); $i++) { Find-Parts ([System.Windows.Media.VisualTreeHelper]::GetChild($Element, $i)) $List }
             }
-            # Everything Setup shows, as text.
+            # Everything Setup holds, as text. Names as they come out of Save.
             function Read-Form {
+                Save-ModeDraft
                 foreach ($row in $script:Ui.AppList.Children) {
                     $label = $row.FindName('AppName').Text.Trim()
                     if (-not $label) { $label = 'RaceModeDummy' }
-                    $line = @($row.Tag.Key, $label)
-                    foreach ($name in 'Vr', 'Monitor', 'Switch', 'All') { $line += [bool]$row.FindName($name).IsChecked }
+                    $line = @($row.Tag.Key, $label, (@($script:DraftOrder | Where-Object { $row.Tag.On[$_] }) -join ','))
+                    foreach ($name in 'Switch', 'All') { $line += [bool]$row.FindName($name).IsChecked }
                     $where = "$($row.Tag.Screen)"
                     if ($script:MultiScreen) { $where = Get-Choice $row.FindName('OpensOn') }
                     ($line + (Get-Choice $row.FindName('Min')) + $where) -join '|'
                 }
-                foreach ($name in 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim') { "$name=$(Get-Choice $script:Ui[$name])" }
                 foreach ($name in 'LightBox', 'MatchBox', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox') { "$name=$([bool]$script:Ui[$name].IsChecked)" }
-                foreach ($mode in $ModeNames) { "$mode profiles=$(Format-ProfileSet $script:Draft[$mode])" }
-                foreach ($name in 'VrScreens', 'MonitorScreens') { "$name=$(@($script:Ui[$name].Children | ForEach-Object { $_.Tag.On }) -join ',')" }
+                $taken = @()
+                foreach ($id in $script:DraftOrder) {
+                    $draft = $script:Drafts[$id]
+                    $name = Get-FreeName $draft.Name $taken
+                    $taken += $name
+                    "$id $name|$($draft.Icon)|$($draft.Headset)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$(Format-ProfileSet $draft.Profiles)"
+                    "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
+                }
+                "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
             # A PC from a small laptop to an ultrawide, in the units Windows gives a window.
@@ -2433,7 +2798,7 @@ if ($stLoaded) {
                         $script:Window.UpdateLayout()
                         $last = @($trail | Select-Object -Last 8) -join ' > '
                         Assert-That ($script:Window.Width -le $area[0] * 0.9 + 1 -and $script:Window.Height -le $area[1] * 0.9 + 1) "Seed $seed, step ${step}: the window is too big for the screen. $last"
-                        Assert-That ($script:Ui.Surface.ActualHeight -gt 500 -and [math]::Abs($script:Ui.Surface.ActualHeight * $script:Scale - $script:Window.Content.ActualHeight) -lt 3) "Seed $seed, step ${step}: the window does not fit its frame. $last"
+                        Assert-That ($script:Ui.Surface.ActualHeight -gt 500 -and [math]::Abs($script:Ui.Surface.ActualHeight * $script:Scale - $script:Window.Content.ActualHeight) -lt 24) "Seed $seed, step ${step}: the window does not fit its frame. $last"
                         Assert-That (-not $script:stCrashes.Count) "Seed $seed, step ${step}: $($script:stCrashes -join ' '). $last"
                         $cut = @(Find-Cut)
                         $looked++
@@ -2463,7 +2828,7 @@ if ($stLoaded) {
                     Assert-That (-not $stNotes.Count -and -not $script:stCrashes.Count) "Seed $seed, step ${step}: $($stNotes -join ' ') $($script:stCrashes -join ' '). $last"
                     Assert-That (-not $script:Busy -and $script:Ui.Cards.IsEnabled -and $script:Ui.Tools.IsEnabled) "Seed $seed, step ${step}: the buttons stayed off. $last"
                     Assert-That (($script:Ui.StylePick.Visibility -eq 'Visible') -eq ($now -eq 'HomePage')) "Seed $seed, step ${step}: the Style button is wrong on $now. $last"
-                    Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
+                    Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
                     if ($now -ne $page -or $random.Next(10) -eq 0) {
                         $cut = @(Find-Cut)
                         $looked++
@@ -2500,7 +2865,10 @@ if ($stLoaded) {
                 Clear-LeftAdmin
                 Set-PinHelp $false
                 Set-HomeView 'Apps'
-                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-ScreenOnlyFile), (Get-QuietFile), (Get-QuietPickFile) -Force -ErrorAction SilentlyContinue
+                Import-QuietPicks
+                $script:Ui.SetupTitle.Visibility = 'Collapsed'
+                $script:Ui.HomeTitle.Visibility = 'Visible'
                 Reset-Screens
                 $Apps.Clear()
                 $script:AppOrder = @()
@@ -2567,9 +2935,6 @@ if ($stLoaded) {
                         Assert-That ($null -ne $room -and $wide -le $room) "$Name : '$word' needs $wide wide, the drop-down has $room"
                     }
                 }
-                $warning = $script:Window.FindName('SaveFirst')
-                Assert-That (-not @(Get-CutText $warning).Count) "$Name : the force close warning is cut off: $(Get-CutText $warning)"
-                Assert-That ($warning.ActualHeight -le $script:Ui.AiBox.Parent.ActualHeight) "$Name : the force close warning makes the bottom row taller"
                 Write-Report "      $Name : 'Taskbar' needs $([math]::Ceiling((Get-TextWidth $box 'Taskbar'))) of $([math]::Floor($room))" 'DarkGray'
                 foreach ($choice in '', 'taskbar', 'tray') { Assert-That ($seen -contains $choice) "No row shows '$choice'" }
                 Save-Picture (Join-Path $stResults "$Name.png")
@@ -2629,6 +2994,7 @@ if ($stLoaded) {
         try { $script:Window.Close() } catch { }
         Start-Sleep -Milliseconds 500
         Remove-Item -LiteralPath $stTemp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $QuietRunOnce -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

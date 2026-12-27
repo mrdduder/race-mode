@@ -123,6 +123,55 @@ Step 'The old shortcuts now open the program' {
         Check ($link.WindowStyle -eq 1) "$($pair[0]) would open minimized"
     }
 }
+Step 'It opens at least as fast as the version from before, and so does one click on a mode' {
+    [void]$script:first.CloseMainWindow()
+    for ($i = 0; $i -lt 40 -and (Get-App); $i++) { Start-Sleep -Milliseconds 500 }
+    $was = Join-Path $base 'before'
+    Expand-Archive -LiteralPath $OldZip -DestinationPath $was -Force
+    $was = Join-Path $was 'RaceMode'
+    [void][System.IO.Directory]::CreateDirectory((Join-Path $was 'Settings'))
+    $plain = '{ "version": 3, "modes": { "VR": { "screen": "" }, "Monitor": { "screen": "" } }, "apps": [], "checkUpdates": false }'
+    $power = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $ways = [ordered]@{
+        Before = @{ Folder = $was; File = $power; Told = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$was\RaceMode.ps1`""; Look = 'Hidden' }
+        Now    = @{ Folder = $home1; File = (Join-Path $home1 'RaceMode.exe'); Told = '-ErrorFile "none"'; Look = 'Normal' }
+    }
+    $kept = [System.IO.File]::ReadAllText((Join-Path $home1 'Settings\settings.json'))
+    $took = @{ Before = @(); Now = @(); BeforeClick = @(); NowClick = @() }
+    try {
+        foreach ($round in 0..3) {
+            foreach ($name in @($ways.Keys)) {
+                $way = $ways[$name]
+                [System.IO.File]::WriteAllText((Join-Path $way.Folder 'Settings\settings.json'), $plain)
+                Remove-Item -LiteralPath (Join-Path $way.Folder 'Settings\lastmode.txt') -Force -ErrorAction SilentlyContinue
+                # Just opening it.
+                $watch = [System.Diagnostics.Stopwatch]::StartNew()
+                $run = Start-Process -FilePath $way.File -ArgumentList $way.Told -WindowStyle $way.Look -PassThru
+                while ($watch.Elapsed.TotalSeconds -lt 60) { $run.Refresh(); if ($run.HasExited -or $run.MainWindowTitle -eq 'Race Mode') { break }; Start-Sleep -Milliseconds 30 }
+                $open = $watch.Elapsed.TotalSeconds
+                Start-Sleep -Seconds 6
+                [void]$run.CloseMainWindow()
+                if (-not $run.WaitForExit(15000)) { $run.Kill() }
+                # One click: into a mode, and closed again by itself.
+                $watch = [System.Diagnostics.Stopwatch]::StartNew()
+                $run = Start-Process -FilePath $way.File -ArgumentList "$($way.Told) -Run VR" -WindowStyle $way.Look -PassThru
+                if (-not $run.WaitForExit(60000)) { Save-Screen "click-$name"; $run.Kill(); throw "$name : one click did not close by itself" }
+                $mode = "$(Get-Content -LiteralPath (Join-Path $way.Folder 'Settings\lastmode.txt') -ErrorAction SilentlyContinue)".Trim()
+                Check ($mode -eq 'VR') "$name : one click ended in mode '$mode'"
+                # The first round only warms up the PC.
+                if ($round) { $took[$name] += $open; $took["${name}Click"] += $watch.Elapsed.TotalSeconds }
+            }
+        }
+    } finally { [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), $kept) }
+    $mid = { param($list) [math]::Round(($list | Sort-Object)[[int][math]::Floor($list.Count / 2)], 1) }
+    Say "      Opening: $(& $mid $took.Before) s before, $(& $mid $took.Now) s now"
+    Say "      One click on a mode, until it has closed itself: $(& $mid $took.BeforeClick) s before, $(& $mid $took.NowClick) s now"
+    Check ((& $mid $took.Now) -le (& $mid $took.Before) + 0.3) 'It opens slower than before'
+    Check ((& $mid $took.NowClick) -le (& $mid $took.BeforeClick) + 0.5) 'One click takes longer than before'
+    Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`""
+    $script:first = Wait-Window
+    Start-Sleep -Seconds 6
+}
 Step 'Updating while it is open closes it, installs, and opens it again' {
     $old = $script:first.Id
     Install '/REOPEN=1'

@@ -262,6 +262,50 @@ $MainXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="QuietMode" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Lime}"/>
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Setter Property="Height" Value="52"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Glow" Margin="4,3" BorderBrush="{DynamicResource LitEdge}" BorderThickness="5" CornerRadius="10" Opacity="0"><Border.Effect><BlurEffect Radius="12"/></Border.Effect></Border>
+              <Border x:Name="Face" Margin="4,3" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+              <Border x:Name="Shade" Margin="4,3" Background="{DynamicResource Overlay}" CornerRadius="10" Opacity="0.6" Visibility="Collapsed"/>
+              <ContentPresenter Margin="4,3"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="On">
+                <Setter TargetName="Face" Property="Background" Value="{DynamicResource LitBg}"/>
+                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource LitEdge}"/>
+                <Setter TargetName="Glow" Property="Opacity" Value="0.7"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Root" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="On"><Setter Property="Foreground" Value="{DynamicResource LitText}"/></Trigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="CloseMode" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource CloseInk}"/>
       <Setter Property="Background" Value="{DynamicResource CloseFill}"/>
@@ -628,7 +672,7 @@ $MainXaml = @'
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="26" FontStyle="Italic" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>
-          <TextBlock x:Name="SetupIntro" FontSize="13.5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,7,0,0"/>
+          <TextBlock x:Name="SetupIntro" FontSize="13.5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,7,0,0" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -636,6 +680,8 @@ $MainXaml = @'
             <TextBlock x:Name="StyleLabel" Text="Style" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Button x:Name="StylePick" Style="{StaticResource Pill}" Height="30" FontSize="13" Padding="10,0" Margin="0,0,10,0" VerticalAlignment="Center"
                     ToolTip="See every style and pick one"/>
+            <Button x:Name="QuietButton" Style="{StaticResource Pill}" Content="Quiet PC" Height="30" FontSize="13" Padding="14,0" Margin="0,0,7,0" VerticalAlignment="Center"
+                    ToolTip="Pick what Quiet PC closes when you turn it on" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
             <Button x:Name="OptionsButton" Style="{StaticResource Pill}" Content="Options" Height="30" FontSize="13" Padding="14,0" Margin="0,0,10,0" VerticalAlignment="Center"
                     ToolTip="Colors, updates and closing" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
             <Button x:Name="MinButton" Style="{StaticResource Chrome}" Content="&#x2013;" ToolTip="Minimize"/>
@@ -659,11 +705,20 @@ $MainXaml = @'
             </Grid>
           </Button>
           <Button x:Name="SwitchCard" DockPanel.Dock="Bottom" Style="{StaticResource SwitchMode}" Margin="0,8,0,0"
-                  ToolTip="Puts your normal screen back. No apps are opened or closed.">
+                  ToolTip="Puts your normal screen back. Your racing apps stay as they are.">
             <Grid Margin="18,0,12,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M7 11H31M25 5L31 11L25 17M33 24H9M15 18L9 24L15 30" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
               <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0"><TextBlock Text="BACK TO NORMAL SCREEN" FontSize="14" FontWeight="Bold"/></Viewbox>
+            </Grid>
+          </Button>
+          <Button x:Name="QuietCard" DockPanel.Dock="Bottom" Style="{StaticResource QuietMode}" Margin="0,8,0,0"
+                  ToolTip="Closes background programs and turns on Do Not Disturb. Turns itself off when you change mode or close all apps.">
+            <Grid Margin="18,0,18,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M10 25H30L27.5 21V14A7.5 7.5 0 0 0 12.5 14V21ZM17.5 28.5A2.6 2.6 0 0 0 22.5 28.5M6 4L34 31" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+              <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,8,0"><TextBlock Text="QUIET PC" FontSize="14" FontWeight="Bold"/></Viewbox>
+              <TextBlock x:Name="QuietState" Grid.Column="2" Text="Off" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
             </Grid>
           </Button>
           <ScrollViewer x:Name="ModeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
@@ -712,7 +767,7 @@ $MainXaml = @'
             <Grid>
               <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto" Margin="-1,-1,-1,0">
                 <StackPanel>
-                  <UniformGrid x:Name="StatusList" Columns="2" VerticalAlignment="Top" Margin="1,1,-7,0"/>
+                  <UniformGrid x:Name="StatusList" Columns="2" VerticalAlignment="Top" Margin="1,1,-6,0"/>
                   <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="2,4,10,0"/>
                 </StackPanel>
               </ScrollViewer>
@@ -743,7 +798,7 @@ $MainXaml = @'
       <Grid x:Name="SetupPage" TextElement.FontFamily="Segoe UI" Grid.Row="1" Visibility="Collapsed">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <WrapPanel x:Name="ModeTabs" Margin="0,0,-6,4"/>
@@ -792,32 +847,7 @@ $MainXaml = @'
           </Border>
         </Grid>
 
-        <Border x:Name="QuietPanel" Grid.Row="3" Margin="0,10,0,0" Background="{DynamicResource Panel}" CornerRadius="8" Padding="18,8,14,5">
-          <DockPanel>
-            <Button x:Name="QuietButton" Style="{StaticResource Pill}" Content="Choose apps" DockPanel.Dock="Right" Height="32" FontSize="13" Padding="16,0" Margin="12,0,0,3" VerticalAlignment="Center"
-                    ToolTip="See what was found on this PC, and pick what Quiet PC may close"/>
-            <StackPanel>
-              <DockPanel Margin="0,0,0,5">
-                <TextBlock Text="Quiet PC" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" DockPanel.Dock="Left"/>
-                <TextBlock Text="Paused while you race. Put back by Close All Apps." Foreground="{DynamicResource Soft}" FontSize="12" VerticalAlignment="Center" Margin="12,3,0,0"/>
-              </DockPanel>
-              <WrapPanel>
-              <CheckBox x:Name="QuietNotify" Style="{StaticResource Tick}" Content="Pop-up notifications" Margin="0,0,22,4"
-                        ToolTip="Turns on Do Not Disturb in Windows"/>
-              <CheckBox x:Name="QuietCloud" Style="{StaticResource Tick}" Content="Cloud syncing" Margin="0,0,22,4"
-                        ToolTip="OneDrive, Google Drive, Dropbox and others"/>
-              <CheckBox x:Name="QuietLaunch" Style="{StaticResource Tick}" Content="Launchers and updaters" Margin="0,0,22,4"
-                        ToolTip="Epic, EA, Ubisoft, Xbox and others, and programs that check for updates. Never Steam."/>
-              <CheckBox x:Name="QuietDaily" Style="{StaticResource Tick}" Content="Everyday apps" Margin="0,0,22,4"
-                        ToolTip="Teams, Slack, WhatsApp, animated wallpapers and others. Choose apps shows them all."/>
-              <CheckBox x:Name="QuietAi" Style="{StaticResource Tick}" Content="AI apps" Margin="0,0,22,4"
-                        ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan. They stay closed until you open them."/>
-              </WrapPanel>
-            </StackPanel>
-          </DockPanel>
-        </Border>
-
-        <DockPanel Grid.Row="4" Margin="0,10,0,6" LastChildFill="False">
+        <DockPanel Grid.Row="3" Margin="0,10,0,6" LastChildFill="False">
           <TextBlock Text="Your apps" FontSize="20" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="10,0,0,0"/>
           <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Padding="16,0"/>
           <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,8,0"/>
@@ -826,7 +856,7 @@ $MainXaml = @'
                   ToolTip="Pick which profile an app loads in this mode"/>
         </DockPanel>
 
-        <Grid x:Name="AppHead" Grid.Row="5" Margin="18,0,26,4">
+        <Grid x:Name="AppHead" Grid.Row="4" Margin="18,0,26,4">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="100"/><ColumnDefinition Width="80"/>
             <ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
@@ -839,11 +869,11 @@ $MainXaml = @'
           <TextBlock x:Name="OpensHead" Text="Opens on" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
         </Grid>
 
-        <ScrollViewer x:Name="AppScroll" Grid.Row="6" VerticalScrollBarVisibility="Visible">
+        <ScrollViewer x:Name="AppScroll" Grid.Row="5" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="AppList"/>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="7" Margin="0,10,0,0" LastChildFill="False">
+        <DockPanel Grid.Row="6" Margin="0,10,0,0" LastChildFill="False">
           <Button x:Name="CopyModeButton" Style="{StaticResource Pill}" Content="Copy this mode" Height="42" ToolTip="Makes a new mode that starts the same as this one"/>
           <Button x:Name="DeleteModeButton" Style="{StaticResource Pill}" Content="Delete this mode" Height="42" Margin="8,0,0,0" ToolTip="Gone once you press Save. Its desktop icon goes too."/>
           <Button x:Name="MoveUpButton" Style="{StaticResource Pill}" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Height="42" Padding="14,0" Margin="8,0,0,0" ToolTip="Move this mode up on the main screen"/>
@@ -870,7 +900,9 @@ $MainXaml = @'
               <TextBlock Text="Back to normal screen and Close All Apps put this mode's screen back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
             </DockPanel>
             <TextBlock Text="Closing and switching" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps in modes without a headset, and on Close All" Margin="0,7,0,0"
+            <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps when you change mode, and on Close All" Margin="0,7,0,0"
+                      ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan"/>
+            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps in modes without a headset, and on Close All" Margin="0,8,0,0"
                       ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR"/>
             <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate Le Mans Ultimate graphics for VR and monitor" Margin="0,8,0,0"
                       ToolTip="Keeps LMU's own graphics settings for both and swaps them when you switch. A backup is made each time."/>
@@ -891,15 +923,16 @@ $MainXaml = @'
         <StackPanel Margin="10,0,10,6">
           <TextBlock Text="Quiet PC" FontSize="24" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
           <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
-                     Text="Found on this PC. A mode closes the ones switched on here if their group is ticked for that mode, and Close All Apps opens them again. Your racing apps are never touched."/>
+                     Text="Turn it on when you want nothing in the way. It closes what is switched on here, and opens it again when you turn it off, change mode or close all apps. Your racing apps are never touched."/>
+          <CheckBox x:Name="QuietNotify" Style="{StaticResource Tick}" Content="Also turn on Do Not Disturb, so no pop-ups show" Margin="0,10,0,2" HorizontalAlignment="Left"/>
         </StackPanel>
         <ScrollViewer x:Name="QuietScroll" Grid.Row="1" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="QuietList"/>
         </ScrollViewer>
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
-          <Button x:Name="QuietAddButton" Style="{StaticResource Pill}" Content="+  Add another program" Height="44" Padding="20,0"/>
-          <Button x:Name="QuietDoneButton" Style="{StaticResource Primary}" Content="Done" Width="140" DockPanel.Dock="Right"/>
-          <TextBlock Text="Press Done, then Save." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="0,0,14,0"/>
+          <Button x:Name="QuietAddButton" Style="{StaticResource Pill}" Content="+  Add another program" Height="42" Padding="20,0"/>
+          <Button x:Name="QuietDoneButton" Style="{StaticResource Primary}" Content="Done" Height="42" Width="140" DockPanel.Dock="Right"/>
+          <Button x:Name="QuietBackButton" Style="{StaticResource Pill}" Content="Cancel" Height="42" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,8,0"/>
         </DockPanel>
       </Grid>
 
@@ -1007,7 +1040,7 @@ $MainXaml = @'
 $ModeXaml = @'
 <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Style="{DynamicResource Mode}" Margin="0,0,0,4">
+        Margin="0,0,0,4">
   <Grid Margin="16,0,12,0">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Viewbox Grid.Column="0" Width="41" Height="29" VerticalAlignment="Center">

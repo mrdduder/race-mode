@@ -46,7 +46,7 @@ function Find-QuietApps($Items) {
     $found = @{}
     foreach ($item in $Items) { $found[$item.Key] = '' }
     foreach ($key in 'OneDrive', 'Dropbox', 'Epic', 'Teams', 'Discord') { $found[$key] = 'Running now' }
-    foreach ($key in 'CreativeCloud', 'EA', 'Xbox', 'Updaters', 'WhatsApp', 'WallpaperEngine', 'Spotify', 'Chrome', 'Edge') { $found[$key] = 'Installed' }
+    foreach ($key in 'CreativeCloud', 'EA', 'Xbox', 'WhatsApp', 'WallpaperEngine', 'Spotify', 'Chrome', 'Edge') { $found[$key] = 'Installed' }
     return $found
 }
 
@@ -72,7 +72,6 @@ try {
     $Screens['m2'].Screen = '3840,2160,120'
     $Screens['VR'].Sim = 'iRacing'
     $Screens['Monitor'].Sim = 'LMU'
-    foreach ($group in 'notify', 'cloud', 'launch') { $Screens['VR'].Quiet[$group] = $true }
     foreach ($key in 'Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'GoFast', 'Paints', 'VNM', 'Beyond') {
         if (-not $Catalog.Contains($key)) { continue }
         $Apps[$key] = New-AppEntry $key 'C:\Windows\System32\notepad.exe'
@@ -83,25 +82,33 @@ try {
     $script:Configured = $true
     Set-LastMode 'VR'
     $lkOpen = @($script:AppOrder | Select-Object -First 7 | ForEach-Object { @($Apps[$_].Processes)[0] })
+    $script:Ui.StylePick.IsEnabled = $true
     Update-Cards
     $script:Ui.StatusText.Text = 'iRacing VR is ready'
     Save-Look '1 main'
+    Set-Content -LiteralPath (Get-QuietFile) -Value '{}'
+    Update-Cards
+    $script:Ui.StatusText.Text = 'Quiet PC is on'
+    Save-Look '1 main, Quiet PC on'
+    Remove-Item -LiteralPath (Get-QuietFile)
+    Update-Cards
     Set-HomeView 'Log'
     Write-Log '--- iRacing VR ---'
-    Write-Log 'Quiet PC: pop-up notifications are off (Do Not Disturb).'
     Write-Log 'READY TO RACE.'
     Set-PinHelp $true
     Save-Look '2 activity'
     Set-PinHelp $false
     Set-HomeView 'Apps'
     Open-Setup
+    $lkRoom = $script:Ui.AppScroll.ViewportHeight
     Save-Look '3 setup'
+    Write-Host "      Setup: extra $($script:SetupExtra), list $lkRoom then $($script:Ui.AppScroll.ViewportHeight), window $($script:Window.Height), parts $(@($script:Ui.SetupPage.RowDefinitions | ForEach-Object { [math]::Round($_.ActualHeight, 1) }) -join ' ')"
     Open-OptionsPage
     Save-Look '4 options'
     Close-OptionsPage
     Open-QuietPage
     Save-Look '5 quiet'
-    Close-QuietPage
+    Exit-QuietPage
     Open-ProfilePage
     Save-Look '6 profiles'
     Close-ProfilePage

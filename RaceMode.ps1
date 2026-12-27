@@ -5,7 +5,8 @@
 # Your settings are kept in the Settings folder next to this file.
 #
 # -Run Screen, -Run Close or -Run <mode> does that straight away (used by the desktop shortcuts).
-# -Run Quiet only puts back what Quiet PC changed (used once, when Windows starts after a race).
+# -Run Quiet turns Quiet PC on, or off when it is on.
+# -Run QuietEnd only puts back what Quiet PC changed (used once, when Windows starts after a race).
 # -NoShow loads everything without opening the window (used by the self-test).
 # -StyleName picks a style from the Styles folder instead of the saved one (used by the self-test).
 # -Restyled is passed when Race Mode reopens itself after a new style is picked.
@@ -877,7 +878,7 @@ $OtherSettingsDirs = @(
     [System.IO.Path]::Combine($env:APPDATA, 'RaceMode')
 )
 # Everything kept there, so that all of it moves along when the settings do.
-$SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'window-size.txt', 'window-height.txt',
+$SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
     'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
 $LmuBackups = 'LMU backups'
 
@@ -888,6 +889,7 @@ $script:Configured = $false
 $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:CheckUpdates = $true
+$script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
 $script:CloseVr = $true       # close VR headset apps on Close All and when switching to Monitor
 $script:LmuSwap = $false      # keep separate LMU graphics for VR and Monitor
 $script:LmuFolderOverride = ''   # used by the self-test
@@ -1349,9 +1351,6 @@ function Find-AppTarget($App) {
 
 # ===================== SETTINGS =====================
 
-# What Quiet PC does in a mode, by group. AI apps were closed in every mode before there was a choice.
-function New-QuietSet { return @{ notify = $false; cloud = $false; launch = $false; daily = $false; ai = $true } }
-
 function Get-CurrentScreen {
     $now = [RaceDisplay]::Current()
     return "$($now.dmPelsWidth),$($now.dmPelsHeight),$($now.dmDisplayFrequency)"
@@ -1367,8 +1366,7 @@ function Clear-Settings {
     $script:AppOrder = @()
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
-    $script:QuietPicks = @{}            # your own yes or no for a program Quiet PC can close, by its key
-    $script:QuietOwn = @()              # programs you added to Quiet PC yourself
+    $script:CloseAi = $true
     $script:CloseVr = $true
     $script:LmuSwap = $false
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
@@ -1395,7 +1393,7 @@ $ModeIcons = @($ModePictures.Keys)
 
 function New-Mode([string]$Name, [string]$Icon = 'wheel') {
     if ($ModeIcons -notcontains $Icon) { $Icon = 'wheel' }
-    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = (New-QuietSet) }
+    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() }
 }
 
 # A new ID, never one that means something else on the command line.
@@ -1467,6 +1465,7 @@ function Import-Settings {
             $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
+            $script:CloseAi = ($saved.closeAi -ne $false)
             $script:CloseVr = ($saved.closeVr -ne $false)
             $script:LmuSwap = ($saved.lmuSwap -eq $true)
             $script:ScreenControl = [bool]$saved.screenControl
@@ -1498,16 +1497,9 @@ function Import-Settings {
                     if ($value) { $mode.Profiles[$field] = $value }
                 }
                 $mode.Off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
-                foreach ($group in @($QuietGroups.Keys)) {
-                    if ($from.quiet -and $null -ne $from.quiet.$group) { $mode.Quiet[$group] = [bool]$from.quiet.$group }
-                    elseif ($group -eq 'ai') { $mode.Quiet.ai = ($saved.closeAi -ne $false) }
-                }
                 $Screens[$id] = $mode
             }
             $script:NormalMode = "$($saved.normalMode)"
-            if ($saved.quietPicks) { foreach ($item in $saved.quietPicks.PSObject.Properties) { $script:QuietPicks[$item.Name] = [bool]$item.Value } }
-            $script:QuietOwn = @($saved.quietOwn | Where-Object { $_ -and $_.key -and $_.path -and -not (Get-PickProblem "$($_.path)") } |
-                ForEach-Object { @{ Key = "$($_.key)"; Label = "$($_.label)"; Path = "$($_.path)" } })
             foreach ($row in @($saved.apps)) {
                 $key = "$($row.key)"
                 $path = "$($row.path)"
@@ -1852,10 +1844,8 @@ function Get-AiLabel($Process) {
 
 # Closes the AI apps that are running. They are force closed like the other apps, because most
 # of them only hide in the tray when their window is closed.
-# With a mode, only if that mode asks for it. Without one, on Close All, if any mode does.
-function Stop-AiApps([string]$ModeName) {
-    $asked = @($ModeNames | Where-Object { (-not $ModeName -or $_ -eq $ModeName) -and $Screens[$_].Quiet.ai })
-    if (-not $asked.Count) { return }
+function Stop-AiApps {
+    if (-not $script:CloseAi) { return }
     $found = @(Get-AiProcesses)
     if ($found.Count -eq 0) { return }
     Write-Log "Closing AI apps: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
@@ -1870,78 +1860,78 @@ function Stop-AiApps([string]$ModeName) {
 
 # ===================== QUIET PC =====================
 
-# What a mode can pause while you race, in groups. Each mode has its own ticks for them in Setup.
-$QuietGroups = [ordered]@{
-    notify = 'Pop-up notifications'; cloud = 'Cloud syncing'; launch = 'Launchers and updaters'; daily = 'Everyday apps'; ai = 'AI apps'
-}
+# Quiet PC closes background programs and turns on Do Not Disturb, only while you want it to: it is a
+# switch on the main screen. Close All Apps, "Back to normal screen" and changing mode turn it off by
+# themselves and put everything back. It never turns itself on.
+$QuietGroups = [ordered]@{ cloud = 'Cloud syncing'; launch = 'Game launchers'; daily = 'Everyday apps' }
 
-# Programs Quiet PC knows, by group. What is found on your PC is listed under "Choose apps" in Setup.
-# Names = program names (wildcards allowed). Where = a pattern the file path must match.
-# Look = how it is called in the Start menu and the list of installed apps.
-# Yes = suggested. The others are only closed when you tick them. Quit = how the program is asked to
-# close. Gone = started again by Windows itself, so it is not opened again afterwards.
+# Programs Quiet PC knows, by group. What is found on your PC is listed on its screen.
+# Yes = recommended: common programs that lose nothing when they are closed. The others are only closed
+# when you switch them on. Names = program names (wildcards allowed). Where = a pattern the file path
+# must match. Look = how it is called in the Start menu and the list of installed apps.
+# Quit = how the program is asked to close.
 $QuietApps = [ordered]@{
-    OneDrive      = @{ Group = 'cloud';  Label = 'OneDrive';          Yes = $true;  Names = @('OneDrive'); Look = @('*OneDrive*'); Quit = '/shutdown' }
-    GoogleDrive   = @{ Group = 'cloud';  Label = 'Google Drive';      Yes = $true;  Names = @('GoogleDriveFS'); Look = @('Google Drive*') }
-    Dropbox       = @{ Group = 'cloud';  Label = 'Dropbox';           Yes = $true;  Names = @('Dropbox'); Look = @('Dropbox*') }
-    iCloud        = @{ Group = 'cloud';  Label = 'iCloud';            Yes = $true;  Names = @('iCloud*', 'ApplePhotoStreams'); Look = @('iCloud*', '*AppleInc.iCloud*') }
-    Box           = @{ Group = 'cloud';  Label = 'Box Drive';         Yes = $true;  Names = @('Box', 'BoxUI', 'Box.Desktop*'); Where = '\\Box\\'; Look = @('Box', 'Box Drive*', 'Box Sync*') }
-    Mega          = @{ Group = 'cloud';  Label = 'MEGA';              Yes = $true;  Names = @('MEGAsync'); Look = @('MEGAsync*') }
-    Nextcloud     = @{ Group = 'cloud';  Label = 'Nextcloud';         Yes = $true;  Names = @('nextcloud'); Look = @('Nextcloud*') }
-    PCloud        = @{ Group = 'cloud';  Label = 'pCloud Drive';      Yes = $true;  Names = @('pCloud'); Look = @('pCloud*') }
-    ProtonDrive   = @{ Group = 'cloud';  Label = 'Proton Drive';      Yes = $true;  Names = @('ProtonDrive*'); Look = @('Proton Drive*') }
-    Synology      = @{ Group = 'cloud';  Label = 'Synology Drive';    Yes = $true;  Names = @('cloud-drive-*'); Look = @('Synology Drive*') }
-    CreativeCloud = @{ Group = 'cloud';  Label = 'Adobe Creative Cloud'; Yes = $true; Names = @('Creative Cloud', 'Creative Cloud Helper', 'Creative Cloud UI Helper', 'CoreSync', 'CCXProcess', 'CCLibrary'); Look = @('Adobe Creative Cloud*') }
-    Torrents      = @{ Group = 'cloud';  Label = 'Torrent downloads'; Yes = $true;  Names = @('qbittorrent', 'uTorrent*', 'BitTorrent*', 'transmission-qt', 'deluge*'); Look = @('qBittorrent*', '*Torrent*', 'Transmission*', 'Deluge*') }
-    Epic          = @{ Group = 'launch'; Label = 'Epic Games Launcher'; Yes = $true; Names = @('EpicGamesLauncher', 'EpicWebHelper'); Look = @('Epic Games Launcher*') }
-    EA            = @{ Group = 'launch'; Label = 'EA app';            Yes = $true;  Names = @('EADesktop', 'EALauncher', 'EACefSubProcess', 'Origin'); Look = @('EA app*', 'EA', 'Origin'); Sims = @('F125', 'F124', 'F123'); Note = 'Left open in a mode set to an F1 game, which needs it.' }
-    Ubisoft       = @{ Group = 'launch'; Label = 'Ubisoft Connect';   Yes = $true;  Names = @('UbisoftConnect', 'upc', 'UplayWebCore'); Look = @('Ubisoft Connect*') }
-    GOG           = @{ Group = 'launch'; Label = 'GOG Galaxy';        Yes = $true;  Names = @('GalaxyClient', 'GalaxyClient Helper'); Look = @('GOG GALAXY*') }
-    BattleNet     = @{ Group = 'launch'; Label = 'Battle.net';        Yes = $true;  Names = @('Battle.net'); Look = @('Battle.net*') }
-    Rockstar      = @{ Group = 'launch'; Label = 'Rockstar Games Launcher'; Yes = $true; Names = @('Launcher', 'LauncherPatcher', 'SocialClubHelper'); Where = '\\Rockstar Games\\'; Look = @('Rockstar Games Launcher*') }
-    Xbox          = @{ Group = 'launch'; Label = 'Xbox app';          Yes = $true;  Names = @('XboxPcApp', 'XboxPcAppFT', 'XboxPcTray'); Look = @('*GamingApp*') }
-    Riot          = @{ Group = 'launch'; Label = 'Riot Client';       Yes = $true;  Names = @('RiotClientServices', 'RiotClientUx*', 'Riot Client'); Look = @('Riot Client*') }
-    AmazonGames   = @{ Group = 'launch'; Label = 'Amazon Games';      Yes = $true;  Names = @('Amazon Games*'); Look = @('Amazon Games*') }
-    Updaters      = @{ Group = 'launch'; Label = 'Edge, Chrome, Adobe and Java updaters'; Yes = $true; Gone = $true; Names = @('MicrosoftEdgeUpdate', 'GoogleUpdate', 'GoogleUpdater', 'AdobeARM', 'jusched', 'jucheck'); Look = @('*Microsoft Edge*', 'Google Chrome*') }
-    Teams         = @{ Group = 'daily';  Label = 'Microsoft Teams';   Yes = $true;  Names = @('ms-teams', 'Teams', 'msteams*'); Look = @('Microsoft Teams*', 'MSTeams*') }
-    Slack         = @{ Group = 'daily';  Label = 'Slack';             Yes = $true;  Names = @('slack'); Look = @('Slack*') }
-    Zoom          = @{ Group = 'daily';  Label = 'Zoom';              Yes = $true;  Names = @('Zoom'); Look = @('Zoom*') }
-    WhatsApp      = @{ Group = 'daily';  Label = 'WhatsApp';          Yes = $true;  Names = @('WhatsApp*'); Look = @('WhatsApp*', '*WhatsAppDesktop*') }
-    Telegram      = @{ Group = 'daily';  Label = 'Telegram';          Yes = $true;  Names = @('Telegram'); Look = @('Telegram*') }
-    Signal        = @{ Group = 'daily';  Label = 'Signal';            Yes = $true;  Names = @('Signal'); Look = @('Signal*') }
-    Messenger     = @{ Group = 'daily';  Label = 'Messenger';         Yes = $true;  Names = @('Messenger'); Look = @('Messenger*', 'FACEBOOK.317180B0BB486*') }
-    PhoneLink     = @{ Group = 'daily';  Label = 'Phone Link';        Yes = $true;  Names = @('PhoneExperienceHost'); Look = @('Microsoft.YourPhone*') }
-    Widgets       = @{ Group = 'daily';  Label = 'Windows Widgets';   Yes = $true;  Gone = $true; Names = @('Widgets', 'WidgetService'); Where = '\\WindowsApps\\'; Look = @() }
-    WallpaperEngine = @{ Group = 'daily'; Label = 'Wallpaper Engine'; Yes = $true;  Names = @('wallpaper32', 'wallpaper64', 'webwallpaper32'); Look = @('Wallpaper Engine*') }
-    Lively        = @{ Group = 'daily';  Label = 'Lively Wallpaper';  Yes = $true;  Names = @('Lively', 'livelywpf', 'Lively.*'); Look = @('Lively*', '*LivelyWallpaper*') }
-    Rainmeter     = @{ Group = 'daily';  Label = 'Rainmeter';         Yes = $false; Names = @('Rainmeter'); Look = @('Rainmeter*') }
-    Outlook       = @{ Group = 'daily';  Label = 'Outlook';           Yes = $false; Names = @('OUTLOOK', 'olk'); Look = @('Outlook*', '*OutlookForWindows*'); Note = 'Finish what you are writing first.' }
-    Thunderbird   = @{ Group = 'daily';  Label = 'Thunderbird';       Yes = $false; Names = @('thunderbird'); Look = @('*Thunderbird*'); Note = 'Finish what you are writing first.' }
-    Discord       = @{ Group = 'daily';  Label = 'Discord';           Yes = $false; Names = @('Discord', 'DiscordPTB', 'DiscordCanary'); Look = @('Discord*'); Note = 'Leave it off if you talk while racing.' }
-    Spotify       = @{ Group = 'daily';  Label = 'Spotify';           Yes = $false; Names = @('Spotify'); Look = @('Spotify*', 'SpotifyAB*'); Note = 'Stops your music.' }
-    Medal         = @{ Group = 'daily';  Label = 'Medal';             Yes = $false; Names = @('Medal', 'MedalEncoder'); Look = @('Medal*'); Note = 'Stops recording clips.' }
-    Chrome        = @{ Group = 'daily';  Label = 'Google Chrome';     Yes = $false; Names = @('chrome'); Look = @('Google Chrome*'); Note = 'Save your work in it first.' }
-    Edge          = @{ Group = 'daily';  Label = 'Microsoft Edge';    Yes = $false; Names = @('msedge'); Look = @('Microsoft Edge'); Note = 'Save your work in it first.' }
-    Firefox       = @{ Group = 'daily';  Label = 'Firefox';           Yes = $false; Names = @('firefox'); Look = @('Firefox*', 'Mozilla Firefox*'); Note = 'Save your work in it first.' }
-    Brave         = @{ Group = 'daily';  Label = 'Brave';             Yes = $false; Names = @('brave'); Look = @('Brave*'); Note = 'Save your work in it first.' }
-    Opera         = @{ Group = 'daily';  Label = 'Opera';             Yes = $false; Names = @('opera'); Look = @('Opera*'); Note = 'Save your work in it first.' }
+    OneDrive        = @{ Group = 'cloud'; Label = 'OneDrive'; Yes = $true; Names = @('OneDrive'); Look = @('*OneDrive*'); Quit = '/shutdown' }
+    GoogleDrive     = @{ Group = 'cloud'; Label = 'Google Drive'; Yes = $true; Names = @('GoogleDriveFS'); Look = @('Google Drive*') }
+    Dropbox         = @{ Group = 'cloud'; Label = 'Dropbox'; Yes = $true; Names = @('Dropbox'); Look = @('Dropbox*') }
+    iCloud          = @{ Group = 'cloud'; Label = 'iCloud'; Yes = $true; Names = @('iCloud*', 'ApplePhotoStreams'); Look = @('iCloud*', '*AppleInc.iCloud*') }
+    Box             = @{ Group = 'cloud'; Label = 'Box Drive'; Yes = $false; Names = @('Box', 'BoxUI', 'Box.Desktop*'); Look = @('Box', 'Box Drive*', 'Box Sync*'); Where = '\\Box\\' }
+    Mega            = @{ Group = 'cloud'; Label = 'MEGA'; Yes = $false; Names = @('MEGAsync'); Look = @('MEGAsync*') }
+    Nextcloud       = @{ Group = 'cloud'; Label = 'Nextcloud'; Yes = $false; Names = @('nextcloud'); Look = @('Nextcloud*') }
+    PCloud          = @{ Group = 'cloud'; Label = 'pCloud Drive'; Yes = $false; Names = @('pCloud'); Look = @('pCloud*') }
+    ProtonDrive     = @{ Group = 'cloud'; Label = 'Proton Drive'; Yes = $false; Names = @('ProtonDrive*'); Look = @('Proton Drive*') }
+    Synology        = @{ Group = 'cloud'; Label = 'Synology Drive'; Yes = $false; Names = @('cloud-drive-*'); Look = @('Synology Drive*') }
+    CreativeCloud   = @{ Group = 'cloud'; Label = 'Adobe Creative Cloud'; Yes = $false; Names = @('Creative Cloud', 'Creative Cloud Helper', 'Creative Cloud UI Helper', 'CoreSync', 'CCXProcess', 'CCLibrary'); Look = @('Adobe Creative Cloud*'); Note = 'Close your Adobe programs first.' }
+    Torrents        = @{ Group = 'cloud'; Label = 'Torrent downloads'; Yes = $false; Names = @('qbittorrent', 'uTorrent*', 'BitTorrent*', 'transmission-qt', 'deluge*'); Look = @('qBittorrent*', '*Torrent*', 'Transmission*', 'Deluge*') }
+    Epic            = @{ Group = 'launch'; Label = 'Epic Games Launcher'; Yes = $true; Names = @('EpicGamesLauncher', 'EpicWebHelper'); Look = @('Epic Games Launcher*') }
+    Ubisoft         = @{ Group = 'launch'; Label = 'Ubisoft Connect'; Yes = $true; Names = @('UbisoftConnect', 'upc', 'UplayWebCore'); Look = @('Ubisoft Connect*') }
+    GOG             = @{ Group = 'launch'; Label = 'GOG Galaxy'; Yes = $true; Names = @('GalaxyClient', 'GalaxyClient Helper'); Look = @('GOG GALAXY*') }
+    BattleNet       = @{ Group = 'launch'; Label = 'Battle.net'; Yes = $true; Names = @('Battle.net'); Look = @('Battle.net*') }
+    Xbox            = @{ Group = 'launch'; Label = 'Xbox app'; Yes = $true; Names = @('XboxPcApp', 'XboxPcAppFT', 'XboxPcTray'); Look = @('*GamingApp*') }
+    EA              = @{ Group = 'launch'; Label = 'EA app'; Yes = $false; Names = @('EADesktop', 'EALauncher', 'EACefSubProcess', 'Origin'); Look = @('EA app*', 'EA', 'Origin'); Note = 'EA games such as F1 need it to run.' }
+    Rockstar        = @{ Group = 'launch'; Label = 'Rockstar Games Launcher'; Yes = $false; Names = @('Launcher', 'LauncherPatcher', 'SocialClubHelper'); Look = @('Rockstar Games Launcher*'); Where = '\\Rockstar Games\\' }
+    Riot            = @{ Group = 'launch'; Label = 'Riot Client'; Yes = $false; Names = @('RiotClientServices', 'RiotClientUx*', 'Riot Client'); Look = @('Riot Client*') }
+    AmazonGames     = @{ Group = 'launch'; Label = 'Amazon Games'; Yes = $false; Names = @('Amazon Games*'); Look = @('Amazon Games*') }
+    Teams           = @{ Group = 'daily'; Label = 'Microsoft Teams'; Yes = $true; Names = @('ms-teams', 'Teams', 'msteams*'); Look = @('Microsoft Teams*', 'MSTeams*') }
+    Slack           = @{ Group = 'daily'; Label = 'Slack'; Yes = $true; Names = @('slack'); Look = @('Slack*') }
+    WhatsApp        = @{ Group = 'daily'; Label = 'WhatsApp'; Yes = $true; Names = @('WhatsApp*'); Look = @('WhatsApp*', '*WhatsAppDesktop*') }
+    PhoneLink       = @{ Group = 'daily'; Label = 'Phone Link'; Yes = $true; Names = @('PhoneExperienceHost'); Look = @('Microsoft.YourPhone*') }
+    WallpaperEngine = @{ Group = 'daily'; Label = 'Wallpaper Engine'; Yes = $true; Names = @('wallpaper32', 'wallpaper64', 'webwallpaper32'); Look = @('Wallpaper Engine*') }
+    Lively          = @{ Group = 'daily'; Label = 'Lively Wallpaper'; Yes = $true; Names = @('Lively', 'livelywpf', 'Lively.*'); Look = @('Lively*', '*LivelyWallpaper*') }
+    Zoom            = @{ Group = 'daily'; Label = 'Zoom'; Yes = $false; Names = @('Zoom'); Look = @('Zoom*'); Note = 'Ends a call you are in.' }
+    Telegram        = @{ Group = 'daily'; Label = 'Telegram'; Yes = $false; Names = @('Telegram'); Look = @('Telegram*') }
+    Signal          = @{ Group = 'daily'; Label = 'Signal'; Yes = $false; Names = @('Signal'); Look = @('Signal*') }
+    Messenger       = @{ Group = 'daily'; Label = 'Messenger'; Yes = $false; Names = @('Messenger'); Look = @('Messenger*', 'FACEBOOK.317180B0BB486*') }
+    Rainmeter       = @{ Group = 'daily'; Label = 'Rainmeter'; Yes = $false; Names = @('Rainmeter'); Look = @('Rainmeter*') }
+    Discord         = @{ Group = 'daily'; Label = 'Discord'; Yes = $false; Names = @('Discord', 'DiscordPTB', 'DiscordCanary'); Look = @('Discord*'); Note = 'Leave it off if you talk while racing.' }
+    Spotify         = @{ Group = 'daily'; Label = 'Spotify'; Yes = $false; Names = @('Spotify'); Look = @('Spotify*', 'SpotifyAB*'); Note = 'Stops your music.' }
+    Medal           = @{ Group = 'daily'; Label = 'Medal'; Yes = $false; Names = @('Medal', 'MedalEncoder'); Look = @('Medal*'); Note = 'Stops recording clips.' }
+    Outlook         = @{ Group = 'daily'; Label = 'Outlook'; Yes = $false; Names = @('OUTLOOK', 'olk'); Look = @('Outlook*', '*OutlookForWindows*'); Note = 'Finish what you are writing first.' }
+    Thunderbird     = @{ Group = 'daily'; Label = 'Thunderbird'; Yes = $false; Names = @('thunderbird'); Look = @('*Thunderbird*'); Note = 'Finish what you are writing first.' }
+    Chrome          = @{ Group = 'daily'; Label = 'Google Chrome'; Yes = $false; Names = @('chrome'); Look = @('Google Chrome*'); Note = 'Save your work in it first.' }
+    Edge            = @{ Group = 'daily'; Label = 'Microsoft Edge'; Yes = $false; Names = @('msedge'); Look = @('Microsoft Edge'); Note = 'Save your work in it first.' }
+    Firefox         = @{ Group = 'daily'; Label = 'Firefox'; Yes = $false; Names = @('firefox'); Look = @('Firefox*', 'Mozilla Firefox*'); Note = 'Save your work in it first.' }
+    Brave           = @{ Group = 'daily'; Label = 'Brave'; Yes = $false; Names = @('brave'); Look = @('Brave*'); Note = 'Save your work in it first.' }
+    Opera           = @{ Group = 'daily'; Label = 'Opera'; Yes = $false; Names = @('opera'); Look = @('Opera*'); Note = 'Save your work in it first.' }
 }
 $QuietOn = 'Microsoft.QuietHoursProfile.PriorityOnly'
 $QuietOff = 'Microsoft.QuietHoursProfile.Unrestricted'
 $QuietRunOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
-$script:QuietPicks = @{}
-$script:QuietOwn = @()
+$script:QuietPicks = @{}            # your own yes or no for a program, by its key
+$script:QuietOwn = @()              # programs you added yourself
+$script:QuietNotify = $true         # turn on Do Not Disturb too
+$script:QuietChosen = $false        # $true once you have been to its screen and pressed the button there
 
 # Everything Quiet PC can close: what it knows, and the programs you added.
 function Get-QuietItems($Own = $script:QuietOwn) {
     foreach ($key in $QuietApps.Keys) {
         $known = $QuietApps[$key]
         @{ Key = $key; Group = $known.Group; Label = $known.Label; Yes = $known.Yes; Names = $known.Names; Where = "$($known.Where)"; Look = $known.Look
-           Quit = "$($known.Quit)"; Gone = [bool]$known.Gone; Sims = @($known.Sims | Where-Object { $_ }); Note = "$($known.Note)"; Path = '' }
+           Quit = "$($known.Quit)"; Note = "$($known.Note)"; Path = '' }
     }
     foreach ($mine in @($Own | Where-Object { $_ })) {
         @{ Key = $mine.Key; Group = 'daily'; Label = $mine.Label; Yes = $true; Names = @([WildcardPattern]::Escape((Get-ExeName $mine.Path))); Where = ''; Look = @()
-           Quit = ''; Gone = $false; Sims = @(); Note = ''; Path = $mine.Path }
+           Quit = ''; Note = ''; Path = $mine.Path }
     }
 }
 
@@ -1950,9 +1940,33 @@ function Test-QuietPicked($Item, $Picks = $script:QuietPicks) {
     return [bool]$Item.Yes
 }
 
-# $true if this mode pauses that program.
-function Test-QuietWanted($Item, $Mode) {
-    return [bool]($Mode.Quiet[$Item.Group] -and (Test-QuietPicked $Item) -and -not ($Mode.Sim -and $Item.Sims -contains $Mode.Sim))
+function Get-QuietPickFile { return [System.IO.Path]::Combine($SettingsDir, 'quiet-apps.json') }
+
+function Import-QuietPicks {
+    $script:QuietPicks = @{}
+    $script:QuietOwn = @()
+    $script:QuietNotify = $true
+    $script:QuietChosen = $false
+    try {
+        if (-not (Test-Path -LiteralPath (Get-QuietPickFile))) { return }
+        $saved = Get-Content -LiteralPath (Get-QuietPickFile) -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $saved) { return }
+        $script:QuietNotify = ($saved.notify -ne $false)
+        if ($saved.picks) { foreach ($item in $saved.picks.PSObject.Properties) { $script:QuietPicks[$item.Name] = [bool]$item.Value } }
+        $script:QuietOwn = @($saved.own | Where-Object { $_ -and $_.key -and $_.path -and -not (Get-PickProblem "$($_.path)") } |
+            ForEach-Object { @{ Key = "$($_.key)"; Label = "$($_.label)"; Path = "$($_.path)" } })
+        $script:QuietChosen = $true
+    } catch { }
+}
+
+function Export-QuietPicks {
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $picks = [ordered]@{}
+    foreach ($key in @($script:QuietPicks.Keys | Sort-Object)) { $picks[$key] = [bool]$script:QuietPicks[$key] }
+    $data = [ordered]@{ notify = [bool]$script:QuietNotify; picks = $picks
+        own = @($script:QuietOwn | Where-Object { $_ } | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; path = $_.Path } }) }
+    Set-Content -LiteralPath (Get-QuietPickFile) -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8
+    $script:QuietChosen = $true
 }
 
 # The running programs of each of these items, as pairs of Item and Procs. Never Windows itself, a game,
@@ -1996,10 +2010,11 @@ function Get-StartupArguments([string]$File) {
 function Get-QuietFile { return [System.IO.Path]::Combine($SettingsDir, 'quiet.json') }
 
 function Read-QuietState {
-    $state = @{ When = [datetime]::MinValue; Notify = $false; Apps = @() }
+    $state = @{ On = $false; When = [datetime]::MinValue; Notify = $false; Apps = @() }
     try {
         if (-not (Test-Path -LiteralPath (Get-QuietFile))) { return $state }
         $saved = Get-Content -LiteralPath (Get-QuietFile) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $state.On = $true
         if ($saved.when) { $state.When = New-Object DateTime ([long]$saved.when), ([DateTimeKind]::Utc) }
         $state.Notify = ($saved.notify -eq $true)
         $state.Apps = @($saved.apps | Where-Object { $_ -and $_.key } | ForEach-Object {
@@ -2009,26 +2024,26 @@ function Read-QuietState {
     return $state
 }
 
+function Test-QuietOn { return (Test-Path -LiteralPath (Get-QuietFile)) }
+
 function Save-QuietState($State) {
-    $apps = @($State.Apps | Where-Object { $_ })
-    if (-not $State.Notify -and -not $apps.Count) {
-        Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue
-    } else {
+    if (-not $State.On) { Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue }
+    else {
         [void][System.IO.Directory]::CreateDirectory($SettingsDir)
         $data = [ordered]@{ when = "$([datetime]::UtcNow.Ticks)"; notify = [bool]$State.Notify
-            apps = @($apps | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; file = $_.File; arguments = $_.Arguments; app = $_.App } }) }
+            apps = @($State.Apps | Where-Object { $_ } | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; file = $_.File; arguments = $_.Arguments; app = $_.App } }) }
         Set-Content -LiteralPath (Get-QuietFile) -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8
     }
-    Set-QuietReminder ([bool]$State.Notify)
+    Set-QuietReminder ([bool]($State.On -and $State.Notify))
 }
 
 # Do Not Disturb stays on when the PC is switched off, and Race Mode does not keep running. So
-# Windows is asked to run Race Mode once, at the next sign-in, to put it back. Close All Apps takes
-# that request away again.
+# Windows is asked to run Race Mode once, at the next sign-in, to put it back. Turning Quiet PC off
+# takes that request away again.
 function Set-QuietReminder([bool]$On) {
     try {
         if ($On) {
-            $start = Get-StartCommand '-Run Quiet'
+            $start = Get-StartCommand '-Run QuietEnd'
             if (-not (Test-Path -LiteralPath $QuietRunOnce)) { [void](New-Item -Path $QuietRunOnce -Force) }
             Set-ItemProperty -LiteralPath $QuietRunOnce -Name 'RaceModeQuiet' -Value "`"$($start.File)`" $($start.Arguments)"
         } else { Remove-ItemProperty -LiteralPath $QuietRunOnce -Name 'RaceModeQuiet' -ErrorAction SilentlyContinue }
@@ -2045,13 +2060,13 @@ function Set-DoNotDisturb([string]$Id) { return [RaceQuiet]::Set($Id) }
 function Stop-QuietApps($Items) {
     $running = @(Get-QuietRunning $Items)
     if (-not $running.Count) { return }
-    Write-Log "Quiet PC: closing $((@($running | ForEach-Object { $_.Item.Label })) -join ', ')"
+    Write-Log "Closing: $((@($running | ForEach-Object { $_.Item.Label })) -join ', ')"
     $notes = @()
     foreach ($one in $running) {
         $main = @($one.Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1)
         if (-not $main.Count) { $main = @($one.Procs | Sort-Object { try { $_.StartTime } catch { [datetime]::MaxValue } } | Select-Object -First 1) }
         $file = Get-ProcessFile $main[0]
-        $notes += @{ Key = $one.Item.Key; Label = $one.Item.Label; File = $file; Arguments = (Get-StartupArguments $file); App = [RaceShell]::AppId($main[0].Id); Gone = $one.Item.Gone }
+        $notes += @{ Key = $one.Item.Key; Label = $one.Item.Label; File = $file; Arguments = (Get-StartupArguments $file); App = [RaceShell]::AppId($main[0].Id) }
         # Asked nicely first, so that it can save what it was doing.
         if ($one.Item.Quit) { try { Start-Process -FilePath $file -ArgumentList $one.Item.Quit -WindowStyle Hidden } catch { } }
         else { foreach ($proc in $one.Procs) { try { [void]$proc.CloseMainWindow() } catch { } } }
@@ -2065,8 +2080,8 @@ function Stop-QuietApps($Items) {
         if ($try -ge 2) { Stop-Process -Id @($left | ForEach-Object { $_.Procs.Id }) -Force -ErrorAction SilentlyContinue }
     }
     $stuck = @($left | ForEach-Object { $_.Item.Key })
-    if ($stuck.Count) { Write-Log "Quiet PC: still open: $((@($left | ForEach-Object { $_.Item.Label })) -join ', ')" }
-    return @($notes | Where-Object { -not $_.Gone -and $stuck -notcontains $_.Key })
+    if ($stuck.Count) { Write-Log "Still open: $((@($left | ForEach-Object { $_.Item.Label })) -join ', ')" }
+    return @($notes | Where-Object { $stuck -notcontains $_.Key })
 }
 
 function Open-QuietApps($Closed) {
@@ -2086,78 +2101,64 @@ function Open-QuietApps($Closed) {
     }
 }
 
-# Pauses what this mode asks for. Something the last mode paused and this one does not is put back.
-# $Open holds the apps this mode opens. Nothing here is worth stopping a mode for, so a failure is only logged.
-function Start-Quiet([string]$ModeName, $Open) {
-    try {
-        $mode = $Screens[$ModeName]
-        $state = Read-QuietState
-        $items = @(Get-QuietItems)
-        $want = @($items | Where-Object { Test-QuietWanted $_ $mode })
-        $keys = @($want | ForEach-Object { $_.Key })
-        $back = @($state.Apps | Where-Object { $keys -notcontains $_.Key })
-        if ($back.Count) {
-            Write-Log 'Quiet PC: this mode does not pause these, so they open again:'
-            Open-QuietApps $back
-            $state.Apps = @($state.Apps | Where-Object { $keys -contains $_.Key })
+# Turns Quiet PC on. Nothing here is worth stopping for, so a failure is only logged.
+function Start-Quiet {
+    Write-Log '--- Quiet PC on ---'
+    $state = Read-QuietState
+    $state.On = $true
+    Save-QuietState $state
+    if ($script:QuietNotify -and -not $state.Notify) {
+        $now = Get-DoNotDisturb
+        if (-not $now) { Write-Log 'This Windows does not let Race Mode turn on Do Not Disturb. Turn it on yourself.' }
+        elseif ($now -ne $QuietOff) { Write-Log 'Do Not Disturb was already on.' }
+        elseif (Set-DoNotDisturb $QuietOn) {
+            $state.Notify = $true
             Save-QuietState $state
-        }
-        if ($state.Notify -and -not $mode.Quiet.notify) {
-            Undo-DoNotDisturb
-            $state.Notify = $false
-            Save-QuietState $state
-        } elseif ($mode.Quiet.notify -and -not $state.Notify) {
-            $now = Get-DoNotDisturb
-            if (-not $now) { Write-Log 'Quiet PC: this Windows does not let Race Mode turn on Do Not Disturb. Turn it on yourself.' }
-            elseif ($now -ne $QuietOff) { Write-Log 'Quiet PC: Do Not Disturb was already on.' }
-            elseif (Set-DoNotDisturb $QuietOn) {
-                $state.Notify = $true
-                Save-QuietState $state
-                Write-Log 'Quiet PC: pop-up notifications are off (Do Not Disturb).'
-            } else { Write-Log 'Quiet PC: Windows did not turn on Do Not Disturb. Turn it on yourself.' }
-        }
-        if ($want.Count) {
-            $closed = @(Stop-QuietApps $want)
-            if ($closed.Count) {
-                $new = @($closed | ForEach-Object { $_.Key })
-                $state.Apps = @(@($state.Apps | Where-Object { $new -notcontains $_.Key }) + $closed)
-                Save-QuietState $state
-            }
-        }
-    } catch { Write-Log "Quiet PC: $($_.Exception.Message)" }
+            Write-Log 'Pop-up notifications are off (Do Not Disturb).'
+        } else { Write-Log 'Windows did not turn on Do Not Disturb. Turn it on yourself.' }
+    }
+    $closed = @(Stop-QuietApps @(Get-QuietItems | Where-Object { Test-QuietPicked $_ }))
+    if ($closed.Count) {
+        $new = @($closed | ForEach-Object { $_.Key })
+        $state.Apps = @(@($state.Apps | Where-Object { $new -notcontains $_.Key }) + $closed)
+        Save-QuietState $state
+    } elseif (-not $state.Apps.Count) { Write-Log 'None of the programs you picked were open.' }
+    Write-Log 'Quiet PC turns itself off when you change mode or close all apps.'
 }
 
 # Only if it is still on the way Race Mode set it.
 function Undo-DoNotDisturb {
     if ((Get-DoNotDisturb) -eq $QuietOn) {
-        if (Set-DoNotDisturb $QuietOff) { Write-Log 'Quiet PC: pop-up notifications are on again.' }
-        else { Write-Log 'Quiet PC: Windows did not turn off Do Not Disturb. Turn it off yourself.' }
+        if (Set-DoNotDisturb $QuietOff) { Write-Log 'Pop-up notifications are on again.' }
+        else { Write-Log 'Windows did not turn off Do Not Disturb. Turn it off yourself.' }
     }
 }
 
-# Puts everything back, on Close All Apps.
-function Undo-Quiet {
+# Turns Quiet PC off and puts everything back. Does nothing when it is not on.
+function Stop-Quiet {
+    if (-not (Test-QuietOn)) { return }
     try {
+        Write-Log '--- Quiet PC off ---'
         $state = Read-QuietState
         if ($state.Notify) { Undo-DoNotDisturb }
         if ($state.Apps.Count) {
-            Write-Log 'Quiet PC: opening what was paused:'
+            Write-Log 'Opening what it had closed:'
             Open-QuietApps $state.Apps
         }
-        Save-QuietState @{ Notify = $false; Apps = @() }
+        Save-QuietState @{ On = $false }
     } catch { Write-Log "Quiet PC: $($_.Exception.Message)" }
 }
 
-# When Race Mode opens: after the PC was switched off without Close All Apps, notifications are put back.
+# When Race Mode opens: if the PC was switched off with Quiet PC on, that ends here and notifications are put back.
 # What starts with Windows is running again by itself, so no programs are opened.
 function Repair-Quiet {
     try {
         $state = Read-QuietState
-        if (-not $state.Notify -and -not $state.Apps.Count) { return }
+        if (-not $state.On) { return }
         $since = Get-SignInTime
         if (-not $since -or $state.When -ge $since.ToUniversalTime()) { return }
         if ($state.Notify) { Undo-DoNotDisturb }
-        Save-QuietState @{ Notify = $false; Apps = @() }
+        Save-QuietState @{ On = $false }
     } catch { }
 }
 
@@ -3299,7 +3300,7 @@ function Invoke-RigMode([string]$ModeName) {
     # part of the rig.
     if ($fresh -and (Get-LastMode) -eq $ModeName) {
         Set-ModeUsed
-        Stop-AiApps $ModeName
+        Stop-AiApps
         if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     }
 
@@ -3308,7 +3309,6 @@ function Invoke-RigMode([string]$ModeName) {
         Switch-LmuGraphics $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
-        Start-Quiet $ModeName $keys
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count) {
             Write-Log 'Opening only what is not running:'
@@ -3320,7 +3320,6 @@ function Invoke-RigMode([string]$ModeName) {
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
-        Start-Quiet $ModeName $keys
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count -eq 0) { Write-Log "Already in $($want.Name). Nothing to do."; return }
         Write-Log "Already in $($want.Name). Opening only what is not running:"
@@ -3336,7 +3335,7 @@ function Invoke-RigMode([string]$ModeName) {
     if ($fresh) { Write-Log 'Just started, so apps that are already open are left open.' }
     else { Stop-Apps 'CloseSwitch' }
     # AI apps are not part of the rig, so these are closed even right after the PC has started.
-    Stop-AiApps $ModeName
+    Stop-AiApps
     # Headset software has no use on the monitor. Apps that Monitor mode opens are left alone.
     if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     Switch-LmuGraphics $ModeName
@@ -3346,8 +3345,8 @@ function Invoke-RigMode([string]$ModeName) {
 
     if ($keys.Count) { Write-Log 'Opening apps:' }
     Open-RigApps $keys $targets $ModeName
-    Start-Quiet $ModeName $keys
     if ($screenOk) { Set-LastMode $ModeName }
+    Stop-Quiet          # last, so that it never holds up your apps
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
     else { Write-Log 'READY TO RACE.' }
@@ -3367,7 +3366,8 @@ function Invoke-SwitchScreen {
     Set-ScreenOnly
     Switch-LmuGraphics $id
     $sidesOk = Set-RigScreens $id
-    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. No apps were opened or closed." }
+    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. Your racing apps were left alone." }
+    Stop-Quiet
 }
 
 # End of session: close the apps and leave them closed. Screen and PC are left alone.
@@ -3380,7 +3380,7 @@ function Invoke-CloseAll {
     Stop-Apps 'CloseAll'
     Stop-VrApps 'CloseAll'
     Stop-AiApps
-    Undo-Quiet
+    Stop-Quiet
 }
 
 # ===================== CLOSE ALL: ASK ABOUT THE SCREEN =====================
@@ -3520,7 +3520,7 @@ function Invoke-Check {
     $script:Closing = @($script:AppOrder | Where-Object { $Apps[$_].CloseSwitch })
     $running = @(Get-RigProcesses)
     if ($running.Count) { Write-Log "Running now and closed on a switch: $(($running.ProcessName | Sort-Object -Unique) -join ', ')" }
-    if (@($ModeNames | Where-Object { $Screens[$_].Quiet.ai }).Count) {
+    if ($script:CloseAi) {
         $ai = @(Get-AiProcesses)
         if ($ai.Count) { Write-Log "AI apps running now, closed on a switch and on Close All: $((@($ai | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')" }
     }
@@ -3560,13 +3560,14 @@ function Get-FileTitle([string]$Name, $Taken) {
 
 # The desktop shortcuts there can be: what each is called, what it runs and its picture.
 function Get-ShortcutSet {
-    $taken = @('Race Mode', 'Back to normal screen', 'Close All Apps')
+    $taken = @('Race Mode', 'Quiet PC', 'Back to normal screen', 'Close All Apps')
     @{ Name = 'Race Mode'; Run = ''; Picture = 'Race Mode' }
     foreach ($id in $ModeNames) {
         $name = Get-FileTitle $Screens[$id].Name $taken
         $taken += $name
         @{ Name = $name; Run = $id; Picture = "Mode $($Screens[$id].Icon)" }
     }
+    @{ Name = 'Quiet PC'; Run = 'Quiet'; Picture = 'Quiet PC' }
     @{ Name = 'Back to normal screen'; Run = 'Screen'; Picture = 'Back to normal screen' }
     @{ Name = 'Close All Apps'; Run = 'Close'; Picture = 'Close All Apps' }
 }
@@ -3776,15 +3777,14 @@ try {
 }
 
 $script:Ui = @{}
-foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
-        'HomePage','Cards','ModeScroll','ModeList','NewCard','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
+foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','QuietButton','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
+        'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
         'SetupPage','SetupWelcome','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
-        'QuietPanel','QuietNotify','QuietCloud','QuietLaunch','QuietDaily','QuietAi','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
-        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','VrBox','LmuBox','NormalPick','OptionsDoneButton',
-        'QuietPage','QuietScroll','QuietList','QuietAddButton','QuietDoneButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','OptionsDoneButton',
+        'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
         'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
         'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
         'AdminPage','AdminPanel','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
@@ -4205,7 +4205,7 @@ function Set-ModePicture($Owner, [string]$Icon) {
     $Owner.FindName('IconFine').Data = $(if ($fine) { [System.Windows.Media.Geometry]::Parse($fine) } else { $null })
 }
 
-# "3840 x 2160 | 60 Hz | Quiet PC on": what a mode does, in one line.
+# "3840 x 2160 | 60 Hz | iRacing": what a mode does, in one line.
 function Get-ModeDetail([string]$Id) {
     $want = $Screens[$Id]
     $parts = @()
@@ -4215,7 +4215,6 @@ function Get-ModeDetail([string]$Id) {
     } elseif ($want.Scale) { $parts += "Scaling $($want.Scale)%" }
     else { $parts += 'Screen stays as it is' }
     if ($want.Sim -and $Sims.Contains($want.Sim)) { $parts += $Sims[$want.Sim].Name }
-    if (@('notify', 'cloud', 'launch', 'daily' | Where-Object { $want.Quiet[$_] }).Count) { $parts += 'Quiet PC on' }
     return $parts -join ' | '
 }
 
@@ -4235,6 +4234,7 @@ function Build-ModeList {
     foreach ($id in $ModeNames) {
         $card = [System.Windows.Markup.XamlReader]::Parse($ModeXaml)
         $card.Uid = $id
+        $card.Style = $script:Window.FindResource('Mode')
         $name = $Screens[$id].Name
         if ($ModeCaps) { $name = $name.ToUpper() }
         $card.FindName('Title').Text = $name
@@ -4254,6 +4254,12 @@ function Start-Mode([string]$Id) {
     Invoke-Locked { Invoke-RigMode $Id } "Switching to $(Get-ModeName $Id)..."
 }
 
+# The Quiet PC button and its desktop icon: on when it is off, off when it is on.
+function Switch-Quiet {
+    if (Test-QuietOn) { Invoke-Locked { $script:DoneText = 'Quiet PC is off'; Stop-Quiet } 'Turning Quiet PC off...' }
+    else { Invoke-Locked { $script:DoneText = 'Quiet PC is on'; Start-Quiet } 'Turning Quiet PC on...' }
+}
+
 function Update-Cards {
     Build-ModeList
     $last = Get-LastMode
@@ -4270,7 +4276,11 @@ function Update-Cards {
     if (-not $script:Configured) { $text = 'Run Setup first' }
     elseif ($shown) { $text = Get-ModeDetail $shown }
     else { $text = 'Your apps are below' }
+    $quiet = Test-QuietOn
+    if ($quiet) { $text = "$text | Quiet PC on" }
     $script:Ui.StatusDetail.Text = $text
+    $script:Ui.QuietCard.Tag = $(if ($quiet) { 'On' } else { '' })
+    $script:Ui.QuietState.Text = $(if ($quiet) { 'On' } else { 'Off' })
     Set-HomeLook $shown
     try { Build-StatusList } catch { Write-Log "Could not show which apps are running: $($_.Exception.Message)" }
 }
@@ -4529,17 +4539,14 @@ $script:Drafts = @{}            # by mode ID
 $script:DraftOrder = @()
 $script:SetupMode = ''          # the mode that shows
 $script:NormalDraft = ''        # the mode whose screen is the usual one, as picked under Options
-$script:QuietDraft = @{ Picks = @{}; Own = @() }
 $script:ScreenList = @()        # connected screens while Setup is open
 $script:MultiScreen = $false
 $script:Loading = $false        # $true while the boxes are being filled in
-$QuietBoxes = [ordered]@{ notify = 'QuietNotify'; cloud = 'QuietCloud'; launch = 'QuietLaunch'; daily = 'QuietDaily'; ai = 'QuietAi' }
 
 function Copy-Mode($Mode) {
     $copy = New-Mode $Mode.Name $Mode.Icon
     foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim') { $copy[$part] = $Mode[$part] }
     foreach ($id in @($Mode.Profiles.Keys)) { $copy.Profiles[$id] = $Mode.Profiles[$id] }
-    foreach ($group in @($QuietGroups.Keys)) { $copy.Quiet[$group] = [bool]$Mode.Quiet[$group] }
     $copy.Off = @($Mode.Off | Where-Object { $_ })
     foreach ($part in 'Chips', 'ChipStart') {
         if (-not $Mode[$part]) { continue }
@@ -4616,7 +4623,7 @@ function Get-DraftOnSet([string]$Key, $App) {
 $IconXaml = @'
 <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Style="{DynamicResource Tab}" Height="32" Padding="0" Margin="0,0,4,0">
+        Height="32" Padding="0" Margin="0,0,4,0">
   <Viewbox Width="25" Height="18">
     <Canvas Width="48" Height="34">
       <Path x:Name="Icon" StrokeThickness="3.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -4633,6 +4640,7 @@ function Build-IconList {
     foreach ($icon in $ModeIcons) {
         $button = [System.Windows.Markup.XamlReader]::Parse($IconXaml)
         $button.Uid = $icon
+        $button.Style = $script:Window.FindResource('Tab')
         $button.ToolTip = $icon.Substring(0, 1).ToUpper() + $icon.Substring(1)
         Set-ModePicture $button $icon
         Initialize-Tab $button
@@ -4680,11 +4688,7 @@ function Add-ModeTab($Tab) {
     [void]$script:Ui.ModeTabs.Children.Add($Tab)
 }
 
-# Two underscores show as one: a single one would underline the next letter instead.
-function Get-TabText([string]$Name) {
-    if (-not $Name.Trim()) { return 'My mode' }
-    return $Name.Trim().Replace('_', '__')
-}
+function Get-TabText([string]$Name) { if ($Name.Trim()) { return $Name.Trim() } else { return 'My mode' } }
 
 function Select-Choice($Box, [string]$Value, [string]$Label) {
     $values = @($Box.Tag)
@@ -4704,7 +4708,6 @@ function Save-ModeDraft {
     $draft.Screen = Get-Choice $script:Ui.ModeScreen
     $draft.Scale = Get-Choice $script:Ui.ModeScale
     $draft.Sim = Get-Choice $script:Ui.ModeSim
-    foreach ($group in @($QuietBoxes.Keys)) { $draft.Quiet[$group] = [bool]$script:Ui[$QuietBoxes[$group]].IsChecked }
     foreach ($chip in $script:Ui.ModeScreens.Children) { $draft.Chips[$chip.Tag.Id] = [bool]$chip.Tag.On }
     foreach ($row in $script:Ui.AppList.Children) { $row.Tag.On[$script:SetupMode] = [bool]$row.FindName('Open').IsChecked }
 }
@@ -4729,7 +4732,6 @@ function Show-ModeDraft([string]$Id) {
                 [void]$script:Ui.ModeScreens.Children.Add((New-ScreenChip $screen ([bool]$draft.Chips[$screen.Id])))
             }
         }
-        foreach ($group in @($QuietBoxes.Keys)) { $script:Ui[$QuietBoxes[$group]].IsChecked = [bool]$draft.Quiet[$group] }
         foreach ($row in $script:Ui.AppList.Children) { $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$Id] }
         foreach ($tab in $script:Ui.ModeTabs.Children) { $tab.Tag = $(if ($tab.Uid -eq $Id) { 'On' } else { '' }) }
         $place = [Array]::IndexOf([string[]]$script:DraftOrder, $Id)
@@ -4993,7 +4995,11 @@ function Close-OptionsPage {
     Show-SetupPart 'SetupPage'
 }
 
-# ---------------- Quiet PC page ----------------
+# ---------------- Quiet PC screen ----------------
+
+# It has a file of its own, so it can be opened from the main screen as well as from Setup.
+$script:QuietDraft = @{ Picks = @{}; Own = @() }
+$script:QuietFrom = 'HomePage'
 
 function New-QuietHeading([string]$Text, [string]$Color, [double]$Size) {
     $line = New-Object System.Windows.Controls.TextBlock
@@ -5005,57 +5011,87 @@ function New-QuietHeading([string]$Text, [string]$Color, [double]$Size) {
     [void]$script:Ui.QuietList.Children.Add($line)
 }
 
-# Lists what is on this PC first, then names what else it knows.
+function Add-QuietRow($Item, [string]$Found) {
+    $row = [System.Windows.Markup.XamlReader]::Parse($PickXaml)
+    $row.Tag = $Item.Key
+    $row.FindName('PickName').Text = $Item.Label
+    $note = $(if ($Item.Path) { $Found } else { "$($QuietGroups[$Item.Group]). $Found" })
+    if ($Item.Note) { $note = "$note. $($Item.Note)" }
+    $row.FindName('PickNote').Text = $note.TrimEnd('.')
+    $row.FindName('Pick').IsChecked = Test-QuietPicked $Item $script:QuietDraft.Picks
+    Initialize-Row $row
+    [void]$script:Ui.QuietList.Children.Add($row)
+}
+
+# Recommended ones first, then what else was found on this PC.
 function Build-QuietList {
     $script:Ui.QuietList.Children.Clear()
-    $items = @(Get-QuietItems $script:QuietDraft.Own)
+    # Your racing apps are never closed by Quiet PC, so they are not offered.
+    $rig = @($script:AppOrder | ForEach-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) } | Where-Object { $_ })
+    $items = @(Get-QuietItems $script:QuietDraft.Own | Where-Object { -not @($_.Names | Where-Object { Test-NameMatch $_ $rig }).Count })
     $found = Find-QuietApps $items
-    $rest = @()
-    foreach ($group in 'cloud', 'launch', 'daily') {
-        $here = @($items | Where-Object { $_.Group -eq $group -and $found[$_.Key] })
-        $rest += @($items | Where-Object { $_.Group -eq $group -and -not $found[$_.Key] } | ForEach-Object { $_.Label })
-        New-QuietHeading $QuietGroups[$group] 'Lime' 15.5
-        if (-not $here.Count) { New-QuietHeading 'None of these are on this PC.' 'Soft' 12.5; continue }
-        # Suggested ones first.
-        foreach ($item in @(@($here | Where-Object { $_.Yes }) + @($here | Where-Object { -not $_.Yes }))) {
-            $row = [System.Windows.Markup.XamlReader]::Parse($PickXaml)
-            $row.Tag = $item.Key
-            $row.FindName('PickName').Text = $item.Label
-            $note = $found[$item.Key]
-            if ($item.Yes -and -not $item.Path) { $note = "$note. Suggested" }
-            if ($item.Note) { $note = "$note. $($item.Note)" }
-            $row.FindName('PickNote').Text = $note.TrimEnd('.')
-            $row.FindName('Pick').IsChecked = Test-QuietPicked $item $script:QuietDraft.Picks
-            Initialize-Row $row
-            [void]$script:Ui.QuietList.Children.Add($row)
-        }
+    $here = @($items | Where-Object { $found[$_.Key] })
+    $good = @($here | Where-Object { $_.Yes -and -not $_.Path })
+    $mine = @($here | Where-Object { $_.Path })
+    $rest = @($here | Where-Object { -not $_.Yes })
+    New-QuietHeading 'Recommended: common and safe to close' 'Lime' 15.5
+    foreach ($item in $good) { Add-QuietRow $item $found[$item.Key] }
+    if (-not $good.Count) { New-QuietHeading 'None of the recommended programs are on this PC.' 'Soft' 12.5 }
+    if ($mine.Count) {
+        New-QuietHeading 'Added by you' 'Lime' 15.5
+        foreach ($item in $mine) { Add-QuietRow $item $found[$item.Key] }
     }
-    if ($rest.Count) { New-QuietHeading "Also known, once they are on this PC: $($rest -join ', ')." 'Soft' 12 }
+    if ($rest.Count) {
+        New-QuietHeading 'Also found. Left open unless you switch them on' 'Lime' 15.5
+        foreach ($item in $rest) { Add-QuietRow $item $found[$item.Key] }
+    }
 }
 
 function Open-QuietPage {
-    Save-ModeDraft
+    $script:QuietFrom = $(if ($script:Ui.SetupPage.Visibility -eq 'Visible') { 'SetupPage' } else { 'HomePage' })
+    if ($script:QuietFrom -eq 'SetupPage') { Save-ModeDraft }
+    $script:QuietDraft = @{ Picks = @{}; Own = @($script:QuietOwn) }
+    foreach ($key in @($script:QuietPicks.Keys)) { $script:QuietDraft.Picks[$key] = $script:QuietPicks[$key] }
+    $script:Ui.QuietNotify.IsChecked = $script:QuietNotify
+    # From the main screen it is there to turn Quiet PC on, the first time.
+    $script:Ui.QuietDoneButton.Content = $(if ($script:QuietFrom -eq 'HomePage') { 'Turn on' } else { 'Done' })
     $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
     try { Build-QuietList } finally { $script:Window.Cursor = $null }
     $script:Ui.QuietScroll.ScrollToTop()
+    if ($script:QuietFrom -eq 'SetupPage') { Show-SetupPart 'QuietPage'; return }
+    $script:Ui.HomeTitle.Visibility = 'Collapsed'
+    $script:Ui.SetupTitle.Visibility = 'Visible'
+    $script:Ui.HomePage.Visibility = 'Collapsed'
     Show-SetupPart 'QuietPage'
+    Set-WindowPage 'Setup'
 }
 
-function Save-QuietPicks {
+function Save-QuietRows {
     foreach ($row in $script:Ui.QuietList.Children) {
         if ($row -is [System.Windows.Controls.Border] -and $row.Tag) { $script:QuietDraft.Picks["$($row.Tag)"] = [bool]$row.FindName('Pick').IsChecked }
     }
 }
 
+function Exit-QuietPage {
+    if ($script:QuietFrom -eq 'SetupPage') { Show-SetupPart 'SetupPage' } else { Close-Setup }
+}
+
+# "Turn on" or "Done": the choices are kept. "Cancel" only goes back.
 function Close-QuietPage {
-    Save-QuietPicks
-    Show-SetupPart 'SetupPage'
+    Save-QuietRows
+    $script:QuietPicks = $script:QuietDraft.Picks
+    $script:QuietOwn = @($script:QuietDraft.Own | Where-Object { $_ })
+    $script:QuietNotify = [bool]$script:Ui.QuietNotify.IsChecked
+    Export-QuietPicks
+    $home1 = ($script:QuietFrom -eq 'HomePage')
+    Exit-QuietPage
+    if ($home1 -and -not (Test-QuietOn)) { Switch-Quiet }
 }
 
 # A program of your own for Quiet PC to close.
 function Add-QuietApp {
     $pick = New-Object Microsoft.Win32.OpenFileDialog
-    $pick.Title = 'Pick a program to close while you race, or its desktop shortcut'
+    $pick.Title = 'Pick a program for Quiet PC to close, or its desktop shortcut'
     $pick.Filter = 'Programs and shortcuts|*.exe;*.lnk'
     if ($pick.ShowDialog($script:Window) -ne $true) { return }
     Add-QuietFile $pick.FileName
@@ -5065,8 +5101,9 @@ function Add-QuietFile([string]$Path) {
     $problem = Get-PickProblem $Path
     if ($problem) { Show-Note $problem; return }
     $name = Get-ExeName $Path
-    if (Find-ListedRow $Path) { Show-Note 'That is one of your racing apps, so its own ticks in Setup decide when it closes.'; return }
-    Save-QuietPicks
+    $rig = @($script:AppOrder | Where-Object { Test-NameMatch $name (@($Apps[$_].Processes) + @($Apps[$_].CloseAlso) | Where-Object { $_ }) })
+    if ($rig.Count) { Show-Note "$($Apps[$rig[0]].Label) is one of your racing apps, so Quiet PC never closes it."; return }
+    Save-QuietRows
     foreach ($item in @(Get-QuietItems $script:QuietDraft.Own)) {
         if (-not (Test-NameMatch $name $item.Names) -or ($item.Where -and $Path -notmatch $item.Where)) { continue }
         $script:QuietDraft.Picks[$item.Key] = $true
@@ -5080,7 +5117,6 @@ function Add-QuietFile([string]$Path) {
     } catch { }
     $script:QuietDraft.Own = @(@($script:QuietDraft.Own) + @{ Key = 'own_' + [guid]::NewGuid().ToString('N').Substring(0, 8); Label = $label; Path = $Path } | Where-Object { $_ })
     Build-QuietList
-    $script:Ui.QuietScroll.ScrollToEnd()
 }
 
 # ---------------- opening and closing Setup ----------------
@@ -5101,8 +5137,6 @@ function Open-Setup {
     $script:DraftOrder = @($ModeNames)
     foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
     $script:NormalDraft = $script:NormalMode
-    $script:QuietDraft = @{ Picks = @{}; Own = @($script:QuietOwn) }
-    foreach ($key in @($script:QuietPicks.Keys)) { $script:QuietDraft.Picks[$key] = $script:QuietPicks[$key] }
     # The mode you used last shows first.
     $script:SetupMode = $ModeNames[0]
     if ($ModeNames -contains (Get-LastMode)) { $script:SetupMode = Get-LastMode }
@@ -5119,6 +5153,7 @@ function Open-Setup {
     $script:Ui.MatchBox.IsChecked = $script:Look.Match
     $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
     $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
+    $script:Ui.AiBox.IsChecked = $script:CloseAi
     $script:Ui.VrBox.IsChecked = $script:CloseVr
     $script:Ui.LmuBox.IsChecked = $script:LmuSwap
 
@@ -5304,13 +5339,11 @@ function Save-Setup {
             screen = $draft.Screen; scale = $draft.Scale; sim = $draft.Sim
             profiles = [ordered]@{}
             screensOff = @($screenSet.Off[$id])
-            quiet = [ordered]@{}
         }
         foreach ($field in $ProfileFields.Keys) {
             $value = "$($draft.Profiles[$field])"
             if ($value) { $modes[$id].profiles[$field] = $value }
         }
-        foreach ($group in $QuietGroups.Keys) { $modes[$id].quiet[$group] = [bool]$draft.Quiet[$group] }
     }
     # The mode in use no longer matches the screen and apps once something about it has changed.
     $last = Get-LastMode
@@ -5326,15 +5359,11 @@ function Save-Setup {
     $added = @($order | Where-Object { $ModeNames -notcontains $_ })
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
-    $picks = [ordered]@{}
-    foreach ($key in @($script:QuietDraft.Picks.Keys | Sort-Object)) { $picks[$key] = [bool]$script:QuietDraft.Picks[$key] }
     Save-Settings ([ordered]@{
         version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@($order | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
         apps = @($rows); look = $look
         checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
-        closeAi = [bool]@($order | Where-Object { $script:Drafts[$_].Quiet.ai }).Count
-        quietPicks = $picks
-        quietOwn = @($script:QuietDraft.Own | Where-Object { $_ } | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; path = $_.Path } })
+        closeAi = [bool]$script:Ui.AiBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
     })
     foreach ($saved in @($rows | Where-Object { $_.toTray })) { Remove-XQuits $saved.key }
@@ -5555,6 +5584,8 @@ $script:Ui.OptionsDoneButton.Add_Click({ Invoke-Safely { Close-OptionsPage } })
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
 $script:Ui.QuietAddButton.Add_Click({ Invoke-Safely { Add-QuietApp } })
 $script:Ui.QuietDoneButton.Add_Click({ Invoke-Safely { Close-QuietPage } })
+$script:Ui.QuietBackButton.Add_Click({ Invoke-Safely { Exit-QuietPage } })
+$script:Ui.QuietCard.Add_Click({ Invoke-Safely { if ($script:QuietChosen -or (Test-QuietOn)) { Switch-Quiet } else { Open-QuietPage } } })
 $script:Ui.BackButton.Add_Click({ Invoke-Safely { Close-FindPage } })
 $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.SearchBox.Add_TextChanged({ Invoke-Safely { Search-FindPage } })
@@ -5580,6 +5611,7 @@ $script:Window.Add_ContentRendered({
             Initialize-SettingsFolder
             try { Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value "Race Mode $AppVersion, $(Get-Date)" -Encoding UTF8 } catch { }
             Import-Settings
+            Import-QuietPicks
             Repair-Quiet
         }
         finally { $script:Ui.HomePage.IsEnabled = $true; $script:Ui.StylePick.IsEnabled = $true }
@@ -5595,9 +5627,13 @@ $script:Window.Add_ContentRendered({
 
         Update-Cards
         if (-not $script:Configured) { Open-Setup; return }
-        $asked = $(if ('Screen', 'Close' -contains $Run) { '' } else { Find-Mode $Run })
+        $asked = $(if ('Screen', 'Close', 'Quiet' -contains $Run) { '' } else { Find-Mode $Run })
         if ($asked) {
             Invoke-Locked { Invoke-RigMode $asked } "Switching to $(Get-ModeName $asked)..."
+        } elseif ($Run -eq 'Quiet') {
+            # The first time you see what it would close before anything is.
+            if (-not $script:QuietChosen -and -not (Test-QuietOn)) { Open-QuietPage; return }
+            Switch-Quiet
         } elseif ($Run -eq 'Screen') {
             Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...'
         } elseif ($Run -eq 'Close') {
@@ -5613,7 +5649,7 @@ $script:Window.Add_ContentRendered({
 })
 
 # Windows asks for this once, the first time it starts after a race that did not end with Close All Apps.
-if ($Run -eq 'Quiet' -and -not $NoShow) {
+if ($Run -eq 'QuietEnd' -and -not $NoShow) {
     Initialize-SettingsFolder
     Repair-Quiet
     exit
