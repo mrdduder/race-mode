@@ -223,7 +223,8 @@ but nothing is closed.
 
 
 START MINIMIZED
-Pick it in Setup for any app you want out of the way:
+Pick it in Setup for any app you want out of the way. Each mode has its own choice, so an
+app can go to the tray in VR and to the taskbar on the monitor:
   No        The app opens as usual.
   Taskbar   It is minimized. Overlays need this to keep working.
   Tray      Race Mode clicks the app's X for you. Pick this only if X leaves the

@@ -1766,6 +1766,14 @@ public static class RaceTestSize {
             Assert-That ($script:Ui.ModeNameBox.Text -eq 'New mode' -and -not $script:Ui.HeadsetBox.IsChecked) 'A new mode starts wrong'
             Assert-That (-not $script:Ui.AppList.Children[0].FindName('Open').IsChecked) 'SteamVR opens in a mode without a headset'
             Assert-That $script:Ui.AppList.Children[1].FindName('Open').IsChecked 'SimHub does not open in a new mode'
+            # Start minimized is each mode's own: one app in the tray here, on the taskbar or as usual there.
+            $sim = $script:Ui.AppList.Children[1]
+            Select-Choice $sim.FindName('Min') 'tray' 'Tray'
+            Invoke-Click $script:Ui.ModeTabs.Children[0]
+            Assert-That ((Get-Choice $sim.FindName('Min')) -eq '') 'Start minimized went to another mode too'
+            Select-Choice $sim.FindName('Min') 'taskbar' 'Taskbar'
+            Invoke-Click $script:Ui.ModeTabs.Children[2]
+            Assert-That ($script:SetupMode -eq $new -and (Get-Choice $sim.FindName('Min')) -eq 'tray') 'Start minimized was lost between modes'
             $script:Ui.ModeNameBox.Text = '  League   Night '
             Update-Ui
             Assert-That ($script:Ui.ScreenTitle.Text -eq 'Screen settings for League   Night') "Title: $($script:Ui.ScreenTitle.Text)"
@@ -1797,6 +1805,12 @@ public static class RaceTestSize {
             Assert-That ($Screens[$copy].Name -eq 'league night' -and $Screens[$new].Name -eq 'League Night 2') "Names: $($Screens[$copy].Name), $($Screens[$new].Name)"
             Assert-That ($Screens[$copy].Headset -and -not $Screens[$new].Headset -and $Screens[$new].Icon -eq 'flag' -and $Screens[$new].Sim -eq 'LMU' -and $Screens[$new].Quiet -and $Screens[$copy].Quiet -and -not $Screens['VR'].Quiet) 'Choices were lost'
             Assert-That ($Apps['SimHub'].On[$new] -and -not $Apps['OBS'].On[$new] -and $Apps['OBS'].On['VR']) 'Apps were lost'
+            $minimized = $Apps['SimHub'].Min
+            Assert-That ($minimized['VR'] -eq 'taskbar' -and $minimized['Monitor'] -eq '' -and $minimized[$new] -eq 'tray' -and $minimized[$copy] -eq 'tray') "Start minimized: $(@($minimized.Keys | ForEach-Object { "$_=$($minimized[$_])" }) -join ', ')"
+            foreach ($try in @('VR', $true, $false), @($new, $true, $true), @('Monitor', $false, $true)) {
+                Set-ModeMinimize 'SimHub' $try[0]
+                Assert-That ($Apps['SimHub'].Minimized -eq $try[1] -and (-not $try[1] -or (Test-ToTray 'SimHub') -eq $try[2])) "In $($try[0]) it starts wrong"
+            }
             Assert-That ((Get-NormalMode) -eq $new) "Normal screen: $(Get-NormalMode)"
             Assert-That ((Find-Mode 'LEAGUE NIGHT 2') -eq $new -and (Find-Mode $copy) -eq $copy -and (Find-Mode 'nothing') -eq '') 'Modes are not found by name or ID'
             # The main screen has a button for each, in that order.
@@ -2996,7 +3010,7 @@ public static class RaceTestSize {
                     foreach ($name in 'Switch', 'All') { $line += [bool]$row.FindName($name).IsChecked }
                     $where = "$($row.Tag.Screen)"
                     if ($script:MultiScreen) { $where = Get-Choice $row.FindName('OpensOn') }
-                    ($line + (Get-Choice $row.FindName('Min')) + $where) -join '|'
+                    ($line + (@($script:DraftOrder | ForEach-Object { $row.Tag.Min[$_] }) -join ',') + $where) -join '|'
                 }
                 foreach ($name in 'LightBox', 'MatchBox', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox') { "$name=$([bool]$script:Ui[$name].IsChecked)" }
                 $taken = @()

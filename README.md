@@ -30,7 +30,7 @@ Rather have no installer? **RaceMode-5.0.zip** is there too. Extract it, put the
 - **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup, under Options)
 - The mode you last used is lit up
 - **Running status** tile for each app, with start, restart and close buttons
-- **Start minimized** per app: to the taskbar or to the tray, where the app allows it
+- **Start minimized** per app and per mode: to the taskbar or to the tray, where the app allows it
 - **One-click updates** (the check for new versions can be switched off)
 - Ten **styles**, picked from pictures on the main screen: Minimalist, Lap Data, Dash, Telemetry, Carbon, Timing
   Tower, 80s Dash, Flag Wave, Tachometer and Neon Night (fonts under the SIL Open Font License, in each

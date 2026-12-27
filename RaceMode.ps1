@@ -1284,7 +1284,7 @@ function New-AppEntry([string]$Key, [string]$Path) {
     return @{
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
         Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
-        Minimized = $false; MinArg = $known.MinArg; ToTray = [bool]$known.ToTray; Screen = ''
+        Minimized = $false; Min = @{}; MinArg = $known.MinArg; ToTray = [bool]$known.ToTray; Screen = ''
         On = (New-OnSet $known.Start[0] $known.Start[1]); CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
@@ -1293,7 +1293,7 @@ function New-CustomEntry([string]$Label, [string]$Path) {
     return @{
         Label = $Label; Processes = @([WildcardPattern]::Escape((Get-ExeName $Path))); CloseAlso = $null; Url = $null; Path = $Path
         Folder = $null; Graceful = $false; Custom = $true
-        Minimized = $false; MinArg = $null; ToTray = $false; Screen = ''
+        Minimized = $false; Min = @{}; MinArg = $null; ToTray = $false; Screen = ''
         On = (New-OnSet $true $true); CloseSwitch = $true; CloseAll = $true
     }
 }
@@ -1531,6 +1531,8 @@ function Import-Settings {
                 $entry.Minimized   = [bool]$row.startMinimized
                 # Settings from before Taskbar or Tray could be picked keep what the app is known to do.
                 if ($entry.Minimized -and $null -ne $row.toTray) { $entry.ToTray = [bool]$row.toTray }
+                # Each mode has its own choice. A mode without one uses the choice above.
+                if ($row.minimized) { foreach ($id in $ModeNames) { $value = $row.minimized.$id; if ($null -ne $value -and @('', 'taskbar', 'tray') -contains $value) { $entry.Min[$id] = "$value" } } }
                 $entry.Screen      = "$($row.opensOn)"
                 $Apps[$key] = $entry
                 $script:AppOrder += $key
@@ -2550,7 +2552,18 @@ function Wait-Steam {
 }
 
 # Everything opens at once. Steam links such as SteamVR follow as soon as Steam is up.
+# How these apps start in this mode: as usual, on the taskbar or in the tray.
+function Set-ModeMinimize($Keys, [string]$ModeName) {
+    foreach ($key in @($Keys)) {
+        $app = $Apps[$key]
+        if (-not $app.Min -or -not $app.Min.ContainsKey($ModeName)) { continue }
+        $app.Minimized = [bool]$app.Min[$ModeName]
+        if ($app.Minimized) { $app.ToTray = ($app.Min[$ModeName] -eq 'tray') }
+    }
+}
+
 function Open-RigApps($Keys, $Targets, [string]$ModeName) {
+    Set-ModeMinimize $Keys $ModeName
     $later = @($Keys | Where-Object { $Apps[$_].Url })
     foreach ($key in @($Keys | Where-Object { -not $Apps[$_].Url })) {
         $choice = Get-StartChoices $key $ModeName $Targets[$key]
@@ -3563,7 +3576,7 @@ function Invoke-SingleApp([string]$Key, [string]$What) {
         if (Test-AppRunning $app $target) { Write-Log "  $($app.Label): still open, so it was not restarted."; return }
     }
     # A Steam link such as SteamVR starts Steam by itself, so there is nothing to wait for.
-    if ($app.Url) { Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
+    if ($app.Url) { Set-ModeMinimize $Key (Get-LastMode); Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
     Open-RigApps @($Key) @{ $Key = $target } (Get-LastMode)
 }
 
@@ -5201,6 +5214,20 @@ function Get-ScreenSetting {
     return $result
 }
 
+# How an app starts in each mode: '' = as usual, 'taskbar' or 'tray'.
+function Get-DraftMinSet([string]$Key, $App) {
+    $set = @{}
+    $usual = Get-MinimizeChoice $Key $App
+    $tray = ((Test-CanTray $Key $App) -and -not (Test-XQuits $Key))
+    foreach ($id in $script:DraftOrder) {
+        $value = $usual
+        if ($App.Min -and $App.Min.ContainsKey($id)) { $value = "$($App.Min[$id])" }
+        if ($value -eq 'tray' -and -not $tray) { $value = 'taskbar' }
+        $set[$id] = $value
+    }
+    return $set
+}
+
 # In which modes an app opens. For a mode it has no answer for yet, the usual one for that app is used.
 function Get-DraftOnSet([string]$Key, $App) {
     $set = @{}
@@ -5306,7 +5333,10 @@ function Save-ModeDraft {
     $draft.Scale = Get-Choice $script:Ui.ModeScale
     $draft.Sim = Get-Choice $script:Ui.ModeSim
     foreach ($chip in $script:Ui.ModeScreens.Children) { $draft.Chips[$chip.Tag.Id] = [bool]$chip.Tag.On }
-    foreach ($row in $script:Ui.AppList.Children) { $row.Tag.On[$script:SetupMode] = [bool]$row.FindName('Open').IsChecked }
+    foreach ($row in $script:Ui.AppList.Children) {
+        $row.Tag.On[$script:SetupMode] = [bool]$row.FindName('Open').IsChecked
+        $row.Tag.Min[$script:SetupMode] = Get-Choice $row.FindName('Min')
+    }
 }
 
 # Fills the boxes from the copy of a mode.
@@ -5331,7 +5361,10 @@ function Show-ModeDraft([string]$Id) {
                 [void]$script:Ui.ModeScreens.Children.Add((New-ScreenChip $screen ([bool]$draft.Chips[$screen.Id])))
             }
         }
-        foreach ($row in $script:Ui.AppList.Children) { $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$Id] }
+        foreach ($row in $script:Ui.AppList.Children) {
+            $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$Id]
+            Select-Choice $row.FindName('Min') "$($row.Tag.Min[$Id])" 'Taskbar'
+        }
         # Two rows of modes show. With more, the one picked comes into view.
         foreach ($tab in $script:Ui.ModeTabs.Children) {
             $tab.Tag = $(if ($tab.Uid -eq $Id) { 'On' } else { '' })
@@ -5372,6 +5405,7 @@ function Add-ModeDraft([string]$From = '') {
         $script:DraftOrder = @(@($order | Select-Object -First $place) + $id + @($order | Select-Object -Skip $place))
     } else { $script:DraftOrder = @($order + $id) }
     foreach ($row in $script:Ui.AppList.Children) {
+        $row.Tag.Min[$id] = "$($row.Tag.Min[$(if ($From) { $From } else { $order[0] })])"
         if ($From) { $row.Tag.On[$id] = [bool]$row.Tag.On[$From] }
         else { $row.Tag.On[$id] = [bool](Get-DraftOnSet $row.Tag.Key @{ On = @{} })[$id] }
     }
@@ -5456,7 +5490,7 @@ function Enable-ListWheel($Box) {
 function Add-AppRow([string]$Key, $App) {
     $row = [System.Windows.Markup.XamlReader]::Parse($RowXaml)
     $row.Tag = @{
-        On = (Get-DraftOnSet $Key $App); Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom; Screen = "$($App.Screen)"
+        On = (Get-DraftOnSet $Key $App); Min = (Get-DraftMinSet $Key $App); Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom; Screen = "$($App.Screen)"
         Names = @(@($App.Processes) + @($App.CloseAlso) | Where-Object { $_ })
     }
     $box = $row.FindName('AppName')
@@ -5476,12 +5510,12 @@ function Add-AppRow([string]$Key, $App) {
     $labels = @('No', 'Taskbar')
     $values = @('', 'taskbar')
     if (Test-CanTray $Key $App) { $labels += 'Tray'; $values += 'tray' }
-    Set-Choices $min $labels $values (Get-MinimizeChoice $Key $App) 'Taskbar'
+    Set-Choices $min $labels $values $row.Tag.Min[$script:SetupMode] 'Taskbar'
     # Windows does not wrap a tip by itself, so each line is kept short.
     $tip = @('No: opens as usual.', 'Taskbar: minimized. Overlays need this.')
     if (Test-CanTray $Key $App) { $tip += 'Tray: Race Mode clicks its X. Pick it only if X leaves the app running.' }
     if ((Test-CanTray $Key $App) -and $Catalog.Contains($Key) -and $Catalog[$Key].ToTray) { $tip += 'Tray is the usual choice for this app.' }
-    $min.ToolTip = (@($tip) + 'Some apps do not allow it.') -join "`n"
+    $min.ToolTip = (@($tip) + 'Some apps do not allow it.' + 'Each mode has its own choice.') -join "`n"
     $pick = $row.FindName('OpensOn')
     $labels = @('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })
     $values = @('') + @($script:ScreenList | ForEach-Object { $_.Id })
@@ -5954,14 +5988,16 @@ function Save-Setup {
             Show-Note "Race Mode cannot find $label. Remove it, then add it again with Add app."
             return
         }
-        $min = Get-Choice $row.FindName('Min')
+        $minimized = [ordered]@{}
+        foreach ($id in $order) { $minimized[$id] = "$($info.Min[$id])" }
+        $min = $minimized[$order[0]]
         $rows += [ordered]@{
             key = "$($info.Key)"; label = "$label"; path = "$($info.Path)"; custom = [bool]$info.Custom
             opensIn = $opens
             # For version 4, should you go back to it.
             vr = ($opens -contains 'VR'); monitor = ($opens -contains 'Monitor')
             closeOnSwitch = [bool]$row.FindName('Switch').IsChecked; closeAll = [bool]$row.FindName('All').IsChecked
-            startMinimized = [bool]$min; toTray = ($min -eq 'tray')
+            startMinimized = [bool]$min; toTray = ($min -eq 'tray'); minimized = $minimized
             opensOn = $(if ($script:MultiScreen) { Get-Choice $row.FindName('OpensOn') } else { "$($info.Screen)" })
         }
     }
@@ -6005,7 +6041,7 @@ function Save-Setup {
         closeAi = [bool]$script:Ui.AiBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
     })
-    foreach ($saved in @($rows | Where-Object { $_.toTray })) { Remove-XQuits $saved.key }
+    foreach ($saved in @($rows | Where-Object { @($_.minimized.Values) -contains 'tray' })) { Remove-XQuits $saved.key }
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
     if ($changed) { Set-LastMode '' }
@@ -6197,8 +6233,8 @@ $Tips = @{
 foreach ($name in $Tips.Keys) { $script:Ui[$name].ToolTip = $Tips[$name] }
 $RowTips = @{
     Open   = "Open this app when you start this mode"
-    Switch = "Close this app when you change to another mode.`nAn app the next mode needs too is opened again."
-    All    = "Close this app with Close All Apps"
+    Switch = "Close this app when you change to another mode.`nAn app the next mode needs too is opened again.`nThe same in every mode."
+    All    = "Close this app with Close All Apps.`nThe same in every mode."
 }
 
 $script:Relaunch = $false
