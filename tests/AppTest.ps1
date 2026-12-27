@@ -203,7 +203,7 @@ Step 'Uninstalling removes the app and keeps your settings' {
         { Start-Sleep -Milliseconds 500 }
     Check ($code -eq 0) "Code $code"
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
-    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*4.8*' }).Count) "Left behind: $($left -join ', ')"
+    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.0*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }
 }
 Get-App | Stop-Process -Force -ErrorAction SilentlyContinue

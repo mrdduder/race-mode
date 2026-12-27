@@ -1,7 +1,7 @@
 # Race Mode style "Telemetry": a pit wall data screen.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Telemetry 4.8.3'    # ends the names of this style's desktop icons
+$IconTag = 'Telemetry 5.0'    # ends the names of this style's desktop icons
 $ModeCaps = $true               # mode names in capitals
 
 $ThemeXaml = @{
@@ -659,7 +659,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="60" Margin="0,0,0,14">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE_MODE" FontFamily="{DynamicResource HeadFont}" FontSize="29" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
-          <TextBlock Text="4.8.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.0" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="29" FontWeight="Bold" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>

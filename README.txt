@@ -1,24 +1,55 @@
-RACE MODE 4.8.3
-One click switches your PC between VR and monitor sim racing.
-For Windows 10 and 11. Nothing to install.
+RACE MODE 5.0
+One click switches your PC between your sim racing setups: VR, monitor,
+or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Before unzipping: right-click the zip > Properties > tick "Unblock" > OK.
-   (If there is no Unblock box, carry on.)
-2. Right-click the zip > Extract All.
-3. Open the extracted folder. Right-click the "RaceMode" folder that has
-   "Race Mode.bat" in it > Cut. Open your Documents folder, right-click > Paste.
-   Do this before opening the app: your settings are saved inside that folder.
-4. Open Documents > RaceMode and double-click "Race Mode.bat".
-   Tip: have your sim apps open the first time, so every one of them is found.
-5. Setup opens the first time:
-     - Pick the screen settings for VR and for Monitor, or leave them as they are.
-       If VR changes your screen, set Monitor to your normal setting so it switches back.
-     - Optionally choose the Sim for each mode (see below).
-     - Check the apps it found, add any others with "Add app", and set the switches.
+1. Open RaceMode-Setup-5.0.exe. It installs to Documents > RaceMode and does not
+   ask for an administrator. Windows may say "Windows protected your PC", because
+   the installer is not signed: choose "More info", then "Run anyway".
+   Using the zip instead? Right-click it > Properties > tick "Unblock" if it is
+   there, extract it, put the "RaceMode" folder in Documents and open "Race Mode.bat".
+2. Have your sim apps open the first time, so every one of them is found.
+3. Setup opens the first time. For each mode, along the top:
+     - Pick its screen settings, or leave them as they are. If VR changes your
+       screen, set the monitor mode to your normal setting so it switches back.
+     - Optionally choose its Sim (see below).
+     - Check the apps that open in it, and add any others with "Add app".
      - Press Save.
-6. Optional: press "Create desktop shortcuts" for one-click icons on your desktop.
+4. Optional: press "Desktop shortcuts" for one-click icons on your desktop.
+
+
+YOUR OWN MODES
+You start with VR Gaming and Monitor Gaming, and can have up to 12.
+  - New mode, on the main screen or in Setup, makes one. "Copy this mode" starts
+    from one you have. The arrows change the order.
+  - Each has a name, a picture, its apps, screen settings, sim and app profiles.
+  - Tick "Uses a VR headset" for a VR mode. Headset apps stay open in it.
+  - A new mode gets a desktop icon when you press Save. Rename the mode and the
+    icon follows. Delete the mode and its icon goes too.
+
+
+QUIET PC (optional)
+Closes programs you do not need while racing, and turns on Do Not Disturb.
+  - The first time, you see the programs it found. Common ones that are safe to
+    close are switched on. Change what you like, then press "Turn on".
+  - Turn it on with its button or its desktop icon, or tick "Turn on Quiet PC with
+    this mode" in Setup.
+  - The main screen says what it has closed. Right-click its button for the list.
+  - It goes off, and the programs open again, with Close All Apps, when you change
+    mode, or when you press the button again.
+  - Your racing apps are never closed by it.
+  - If the PC restarts while it is on, everything is put back when Windows starts.
+
+
+RACE MODE IN VR (optional, SteamVR only)
+Shows the Race Mode window in front of you inside the headset.
+  - Press "Desktop shortcuts" once. Then Ctrl + Alt + V opens it while SteamVR runs.
+    The same keys can be put on a wheel button or a Stream Deck.
+  - Use your mouse or a VR controller. While it is open they work Race Mode, not the
+    game.
+  - Esc or the same keys close it, and it closes by itself after two minutes without
+    use. When you change mode or close all apps it leaves VR first.
 
 
 TWO OR MORE SCREENS (optional)
@@ -39,7 +70,7 @@ These choices appear in Setup when Windows sees two or more screens.
 
 LE MANS ULTIMATE GRAPHICS (optional)
 LMU uses one set of graphics settings for VR and monitor. Tick "Separate LMU
-graphics per mode" in Setup and press Save, and each mode keeps its own.
+graphics per mode" in Setup > Options and press Save, and each mode keeps its own.
   - Your first switch saves what you have now for both. Nothing changes yet.
   - Then tune each mode in the game as usual. Race Mode keeps the changes.
   - It swaps only graphics such as shadows, reflections, visible cars, textures
@@ -57,25 +88,25 @@ and PC name taken out. Nothing is sent. Look through it, then attach it in Disco
 
 VR HEADSET APPS
 Headset software often stays running, or hides in the tray, after you stop
-racing in VR. By default Race Mode closes it whenever you press Monitor Gaming
-or Close All Apps, whether or not it is on your list.
+racing in VR. By default Race Mode closes it whenever you press a mode
+without a headset or Close All Apps, whether or not it is on your list.
   - Closed: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual
     Desktop, PICO Connect, VIVE, Varjo Base, ALVR and Mixed Reality Portal.
   - SteamVR is asked to close the normal way first, so it can turn your
     controllers off (your SteamVR settings decide that).
-  - Not closed by VR Gaming or by "Switch VR to Monitor".
+  - Not closed by a mode with a headset or by "Back to normal screen".
   - Background Windows services from these makers are left running.
   - An app on your list is left open if it is not ticked for that kind of close,
-    or if Monitor Gaming opens it.
-  - To keep them all open, untick "Close VR apps" at the bottom of Setup and
+    or if the mode you switch to opens it.
+  - To keep them all open, untick "Close VR apps" in Setup > Options and
     press Save.
 
 
 AI APPS (Claude, ChatGPT, Gemini and more)
 AI assistants and local AI programs use memory and processor time, and local ones
 such as Ollama and LM Studio also fill the graphics card. By default Race Mode
-closes them along with your racing apps whenever you press VR Gaming, Monitor
-Gaming or Close All Apps, even right after the PC has started.
+closes them along with your racing apps whenever you press a mode
+or Close All Apps, even right after the PC has started.
   - Closed: the desktop apps for Claude, ChatGPT, Gemini, Copilot and Perplexity,
     and the local AI programs Ollama, LM Studio and Jan.
   - Not closed: Claude Code, Codex and other tools you run from a terminal, and a
@@ -83,11 +114,11 @@ Gaming or Close All Apps, even right after the PC has started.
     to close).
   - Like your other apps they are force closed, so save your work first. Race Mode
     lists what it closed in the Activity log.
-  - To keep them open, untick "Close AI apps" at the bottom of Setup and press Save.
+  - To keep them open, untick "Close AI apps" in Setup > Options and press Save.
 
 
 SIM AND APP PROFILES (optional)
-Sim: pick one for VR and one for Monitor, for example iRacing in VR and
+Sim: pick one for each mode, for example iRacing in VR and
 Le Mans Ultimate on the monitor. CrewChief and SimHub then start ready for it.
   iRacing, Le Mans Ultimate, Assetto Corsa, Competizione, EVO and Rally,
   Automobilista 1 and 2, rFactor 1 and 2, RaceRoom, Project Motor Racing,
@@ -100,7 +131,7 @@ Le Mans Ultimate on the monitor. CrewChief and SimHub then start ready for it.
     inside SimHub once first. SimHub 9.5.6 or newer is recommended.
 
 App profiles: the button appears in Setup when you list one of these. Choose
-what each loads in VR and on Monitor:
+what each loads in that mode:
   CrewChief profile, VoiceAttack profile, OBS profile and scene collection,
   Fan Control config file, MSI Afterburner profile slot (1 to 5).
   Type names exactly as the app shows them.
@@ -149,23 +180,22 @@ Starting switches are chosen to be safe, and you can change every one:
 
 
 WHAT THE BUTTONS DO
-VR Gaming / Monitor Gaming
+A mode (VR Gaming, Monitor Gaming or your own)
    Closes the apps ticked "Close on switch", sets the screen, then opens that mode's apps.
    Right after the PC starts, nothing is closed: apps that are already open (SimHub starting
    with Windows, for example) stay open. Closing only happens when you change mode.
    Pressing the mode you are already in only opens apps that are not running.
-Switch VR to Monitor
-   Puts your Monitor screen settings back (resolution, refresh rate, scaling, side screens).
-   No app is opened or closed. Press VR Gaming to go back to your VR screen: your apps
-   stay as they are.
+Back to normal screen
+   Puts your normal screen settings back (resolution, refresh rate, scaling, side screens).
+   No app is opened or closed. Your normal screen is that of a mode without a headset:
+   pick which one in Setup > Options.
 Close All Apps
-   Closes everything ticked "Close All". In VR, with Monitor screen settings saved, it first
-   asks: close the apps and switch to the Monitor screen, just close the apps (your screen is
-   left as it is), or cancel. The desktop and taskbar icon asks the same. On the monitor
+   Closes everything ticked "Close All". Away from your normal screen, it first
+   asks: close the apps and put your normal screen back, just close the apps (your screen is
+   left as it is), or cancel. The desktop and taskbar icon asks the same. On your normal
    screen it does not ask.
-The cards
-   The mode you last used with Race Mode shows as the wider, lit up card.
-   Close All Apps returns all four to the same size.
+Quiet PC
+   See QUIET PC above.
 Check apps
    Shows what was found. Changes nothing.
 Setup
@@ -174,12 +204,12 @@ Setup
 
 
 RUNNING APPS
-The lower half of the main screen has two tabs.
+The right side of the main screen has two tabs.
   Apps       A tile for each app: filled green when it is running, plain when it is not.
              Play starts a closed app. The round arrow restarts a running app and
              the X closes it. The count on the tab shows how many are running.
   Activity   What Race Mode is doing. It comes up by itself if something needs a look.
-Apps with all four switches off are not shown. Restart and X force close the app,
+Apps with every switch off are not shown. Restart and X force close the app,
 like the other buttons. Restarting or closing Steam also closes SteamVR. While a
 game is running you can still start a closed app (one that crashed, for example),
 but nothing is closed.
@@ -209,16 +239,17 @@ minimizes or closes its window if it opens anyway. Nothing else waits for this.
 
 NEW VERSIONS
 When it opens, Race Mode asks GitHub for the newest release. If there is one, a
-"Download" button appears at the top: click it and your browser downloads the new
-zip. Then follow UPDATING below. A desktop shortcut leaves the window open the
-first time a new version is found, so you can see it.
+button for it appears at the top: press it, and Race Mode downloads it, installs it
+and opens again. With the zip version it opens the download page in your browser.
+A desktop shortcut leaves the window open the first time a new version is found, so
+you can see it.
 Nothing about you or your PC is sent beyond what any web request includes, and
 without a connection nothing happens. To switch it off, untick "Check for new
-versions" at the bottom of Setup and press Save.
+versions" in Setup > Options and press Save.
 
 
 DARK AND LIGHT
-Race Mode starts in dark mode. At the top of Setup:
+Race Mode starts in dark mode. In Setup > Options:
   Light mode      Tick for light colors.
   Match Windows   Tick to switch light and dark automatically with Windows
                   (Settings > Personalization > Colors).
@@ -226,8 +257,7 @@ Press Save to keep your choice.
 
 
 THE SWITCHES IN SETUP
-Open in VR        Start this app in VR mode.
-Open on Monitor   Start this app in Monitor mode.
+Open in this mode Start this app in the mode picked at the top.
 Close on switch   Close this app when you change mode.
 Close All         Close this app with the Close All Apps button.
 Start minimized   No, Taskbar or Tray: how this app opens when Race Mode starts it.
@@ -289,25 +319,23 @@ Press the "Style" button at the top of the main screen to see a picture of every
 then click the one you want. Race Mode reopens in it. Every button does the same thing in
 all ten: Minimalist (the 4.0 look), Lap Data, Dash, Telemetry, Carbon (the 3.0 look),
 Timing Tower, 80s Dash, Flag Wave, Tachometer and Neon Night.
-Each style has its own desktop icons. Desktop shortcuts and pinned icons do not change by
-themselves: press "Create desktop shortcuts" to give them the new style, then unpin the old
-taskbar icons and pin the new ones.
+Each style has its own desktop icons. Those on your desktop change with the style.
+Windows may show the old picture on a pinned one until you pin it again.
 
 
 UPDATING
-Close Race Mode, extract the new zip, and copy its files into Documents > RaceMode,
-choosing Replace. Your settings stay. Do not delete the old folder first, or your
+Press the button that appears at the top of Race Mode, or run the new installer.
+Your settings stay. With the zip, close Race Mode and copy the new files into
+Documents > RaceMode, choosing Replace. Do not delete the old folder first, or your
 settings go with it.
-Coming from an earlier version? Open Race Mode and press "Create desktop shortcuts"
-to get the new icons. Pinned to the taskbar? Unpin the old ones, then pin the new
-desktop shortcuts. The Activity screen shows the pinning steps after you press
-"Create desktop shortcuts".
 
 
-FONTS
+FONTS AND OTHER PARTS
 Some styles bring their own font in their Styles folder, with its license next to it (all
-under the SIL Open Font License). Nothing is installed in Windows.
+under the SIL Open Font License). Nothing is installed in Windows. The VR folder holds
+openvr_api.dll from Valve, with its license.
 
 
 UNINSTALL
-Delete the RaceMode folder and the desktop shortcuts.
+Windows Settings > Apps > Race Mode > Uninstall. It asks whether to delete your settings too.
+With the zip version, delete the RaceMode folder. Then delete the desktop shortcuts.

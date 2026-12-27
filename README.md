@@ -1,34 +1,37 @@
 # Race Mode
 
-One click switches your Windows PC between **VR** and **monitor** sim racing.
+One click switches your Windows PC between your sim racing setups: **VR**, **monitor**, or any mode you make.
 It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.8.3.zip** from the [latest release](../../releases/latest).
-Windows 10 or 11. Nothing to install.
+Get **RaceMode-Setup-5.0.exe** from the [latest release](../../releases/latest) and open it.
+Windows 10 or 11. It installs to **Documents > RaceMode** and does not ask for an administrator.
 
-1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
-2. Right-click the zip, choose **Extract All**.
-3. Open the extracted folder. **Cut** the **RaceMode** folder that has **Race Mode.bat** in it
-   and **paste** it into your **Documents** folder. Your settings are saved inside that folder,
-   so move it before you open the app.
-4. Open **Documents > RaceMode**, double-click **Race Mode.bat** and follow Setup.
+Windows may say "Windows protected your PC", because the installer is not signed.
+Choose **More info**, then **Run anyway**.
 
-To update, copy the new files into **Documents > RaceMode** and choose **Replace**.
-Your settings stay.
+**Updating from an older version?** Run the installer. It replaces the old files in
+**Documents > RaceMode** and keeps your settings. After this one, Race Mode updates itself with one click.
+
+Rather have no installer? **RaceMode-5.0.zip** is there too. Extract it, put the **RaceMode** folder in
+**Documents** and open **Race Mode.bat**.
 
 ## Features
 
-- **VR Gaming** and **Monitor Gaming** buttons: close, change screen, reopen
-- **Switch VR to Monitor**: puts your monitor screen settings back without opening or closing any apps, from its own card or desktop icon
+- **Your own modes**: VR Gaming and Monitor Gaming to start with, and up to 12 in all. Each has its own name, picture,
+  apps, screen settings and sim, and gets its own desktop icon
+- **Quiet PC**: closes background programs such as OneDrive and game launchers, and turns pop-ups off, while you race.
+  Turn it on yourself or with a mode. Everything comes back with Close All Apps
+- **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V, and quits when you are done
+- **Back to normal screen**: puts your normal screen settings back without opening or closing any apps
 - **Close All Apps** for the end of a session; in VR it asks whether to put your monitor screen settings back too
-- **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed on Monitor Gaming and Close All Apps, even when they hide in the tray (a tick box in Setup)
-- **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup)
-- The mode you last used shows as a wider, lit up card
+- **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed when you switch to a mode without a headset and on Close All Apps, even when they hide in the tray (a tick box in Setup, under Options)
+- **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup, under Options)
+- The mode you last used is lit up
 - **Running status** tile for each app, with start, restart and close buttons
 - **Start minimized** per app: to the taskbar or to the tray, where the app allows it
-- **New version notice** with a one-click download (can be switched off)
+- **One-click updates** (the check for new versions can be switched off)
 - Ten **styles**, picked from pictures on the main screen: Minimalist, Lap Data, Dash, Telemetry, Carbon, Timing
   Tower, 80s Dash, Flag Wave, Tachometer and Neon Night (fonts under the SIL Open Font License, in each
   style's `Fonts` folder)
@@ -49,6 +52,7 @@ Your settings stay.
 - Pressing the mode you are in only opens what is missing
 - Closes nothing and does not switch modes while a supported game is running
 - Desktop shortcuts for one-click switching
+- Nothing keeps running in the background: Race Mode quits when it is done
 - Settings are saved in a **Settings** folder inside the Race Mode folder
 
 ## Apps it knows
