@@ -25,7 +25,10 @@ function Write-Report([string]$Line, [string]$Color = 'Gray') {
     Write-Host $Line -ForegroundColor $Color
 }
 
+# On GitHub two PCs share one style: 'clicks' does the random clicks only, with what they need.
+$stPart = "$env:RACEMODE_PART"
 function Invoke-Case([string]$Title, $Body) {
+    if ($stPart -eq 'clicks' -and $Title -notmatch '^(No syntax|The app loads|Every control|Dummy program|Window opens|Random clicks)') { return }
     $stNotes.Clear()
     $script:stCrashes = @()
     try {
@@ -2962,6 +2965,7 @@ public static class RaceTestSize {
             if ($env:RACEMODE_CLICKS) { $clicks = [int]$env:RACEMODE_CLICKS }
             $seed = 100 + [Array]::IndexOf([string[]]$StyleOrder, $stStyle)
             if ($env:RACEMODE_SEED) { $seed += 100 * [int]$env:RACEMODE_SEED }
+            if ($stPart -eq 'clicks') { $seed += 50 }      # another pattern than the other PC
             $random = New-Object System.Random($seed)
             $trail = New-Object System.Collections.Generic.List[string]
             # What would open, close or switch something for real only counts here.

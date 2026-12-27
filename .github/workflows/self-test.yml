@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  # A commit with [look] in its message only takes pictures of every screen. That is quick.
+  # A commit with [look] in its message only takes pictures of every screen, one with [quick] does
+  # every check but fewer random clicks. Both are quick.
   look:
     if: contains(github.event.head_commit.message, '[look]')
     name: Pictures of every screen
@@ -34,7 +35,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 19          # GitHub gives 20 PCs at a time, and one is for the installer
       matrix:
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[quick]') && '["checks"]' || endsWith(github.ref_name, '-test') && '["checks", "clicks"]' || '["checks"]') }}
         style: ['Minimalist', 'Lap Data', 'Dash', 'Telemetry', 'Carbon', 'Timing Tower', '80s Dash', 'Flag Wave', 'Tachometer', 'Neon Night']
     steps:
       - uses: actions/checkout@v7
@@ -45,14 +48,16 @@ jobs:
       - name: Self-test
         shell: powershell
         env:
-          RACEMODE_CLICKS: ${{ endsWith(github.ref_name, '-test') && '1300' || '260' }}
+          # Together 1,300 on a test branch, split so that both parts take about as long.
+          RACEMODE_PART: ${{ matrix.part }}
+          RACEMODE_CLICKS: ${{ matrix.part == 'clicks' && '900' || (endsWith(github.ref_name, '-test') && !contains(github.event.head_commit.message, '[quick]')) && '400' || contains(github.event.head_commit.message, '[quick]') && '100' || '260' }}
           RACEMODE_SEED: ${{ endsWith(github.ref_name, '-test') && github.run_number || '' }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\SelfTest.ps1 -StyleName "${{ matrix.style }}"
       - name: Keep the report and pictures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: self-test-results-${{ matrix.style }}
+          name: self-test-results-${{ matrix.style }}${{ matrix.part == 'clicks' && '-clicks' || '' }}
           path: tests/results/
 
   app:
