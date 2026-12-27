@@ -150,7 +150,8 @@ Step 'A missing file is explained' {
 }
 Step 'Uninstalling removes the app and keeps your settings' {
     $code = Start-AndWait (Join-Path $home1 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-    for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath (Join-Path $home1 'RaceMode.exe')); $i++) { Start-Sleep -Milliseconds 500 }
+    for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $home1 'unins000.exe')); $i++)      # it removes itself last
+        { Start-Sleep -Milliseconds 500 }
     Check ($code -eq 0) "Code $code"
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
     Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*4.8*' }).Count) "Left behind: $($left -join ', ')"

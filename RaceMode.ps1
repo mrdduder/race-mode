@@ -4,7 +4,8 @@
 # Nothing in this file needs editing. Use the Setup button in the app.
 # Your settings are kept in the Settings folder next to this file.
 #
-# -Run VR, Monitor, Screen or Close does that action straight away (used by the desktop shortcuts).
+# -Run Screen, -Run Close or -Run <mode> does that straight away (used by the desktop shortcuts).
+# -Run Quiet only puts back what Quiet PC changed (used once, when Windows starts after a race).
 # -NoShow loads everything without opening the window (used by the self-test).
 # -StyleName picks a style from the Styles folder instead of the saved one (used by the self-test).
 # -Restyled is passed when Race Mode reopens itself after a new style is picked.
@@ -479,6 +480,58 @@ public static class RaceShell
 
     // Tells Windows that a file has changed, so that its new icon shows.
     public static void Refresh(string path) { SHChangeNotify(0x2000, 5, path, IntPtr.Zero); }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetApplicationUserModelId(IntPtr process, ref uint length, System.Text.StringBuilder id);
+
+    // The name a Microsoft Store app is opened by, or "" for an ordinary program.
+    public static string AppId(int processId)
+    {
+        IntPtr process = OpenProcess(0x1000, false, processId);
+        if (process == IntPtr.Zero) return "";
+        try
+        {
+            uint length = 512;
+            var id = new System.Text.StringBuilder((int)length);
+            return GetApplicationUserModelId(process, ref length, id) == 0 ? id.ToString() : "";
+        }
+        catch { return ""; }
+        finally { CloseHandle(process); }
+    }
+}
+
+// Do Not Disturb (Focus Assist in Windows 10), the same switch as in Windows' own notification panel.
+public static class RaceQuiet
+{
+    [ComImport, Guid("6bff4732-81ec-4ffb-ae67-b6c1bc29631f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IQuietHoursSettings
+    {
+        [PreserveSig] int GetUserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int SetUserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string id);
+    }
+
+    static IQuietHoursSettings Open()
+    {
+        Type type = Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"));
+        return (IQuietHoursSettings)Activator.CreateInstance(type);
+    }
+
+    // "" when this Windows does not have it.
+    public static string Get()
+    {
+        try { string id; return Open().GetUserSelectedProfile(out id) == 0 && id != null ? id : ""; }
+        catch { return ""; }
+    }
+
+    public static bool Set(string id)
+    {
+        try { return Open().SetUserSelectedProfile(id) == 0 && Get() == id; }
+        catch { return false; }
+    }
 }
 
 // Used for "Start minimized": finds an app's ordinary windows and minimizes them.
@@ -805,7 +858,11 @@ $ProfileFields = [ordered]@{
     GpuProfile   = @{ App = 'Afterburner'; Label = 'Profile slot';          Arg = '-Profile{0}'; Choices = @('1','2','3','4','5') }
 }
 
-$ModeNames    = @('VR','Monitor')
+# The modes, in the order they are shown. Each has an ID that never changes. What a mode is called
+# and what it does is in $Screens, under that ID. VR and Monitor are the two everyone starts with.
+$script:ModeNames = @('VR', 'Monitor')
+$MaxModes = 12
+$MaxModeName = 22
 # Settings are kept in a "Settings" folder next to the app, so everything stays together.
 # If Windows will not let Race Mode write there, Documents is used, and AppData only as a
 # last resort (see Initialize-SettingsFolder).
@@ -820,18 +877,17 @@ $OtherSettingsDirs = @(
     [System.IO.Path]::Combine($env:APPDATA, 'RaceMode')
 )
 # Everything kept there, so that all of it moves along when the settings do.
-$SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'window-size.txt', 'window-height.txt',
+$SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'window-size.txt', 'window-height.txt',
     'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
 $LmuBackups = 'LMU backups'
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
-$Screens = @{}              # per mode: Screen "w,h,hz", Scale, Sim ('' = leave alone), Profiles
+$Screens = @{}              # per mode: Name, Icon, Headset, Screen "w,h,hz", Scale, Sim ('' = leave alone), Profiles, Off
 $script:AppOrder = @()
 $script:Configured = $false
 $script:Closing = @()
 $script:AdminBlocked = @()  # apps that could not be closed because they run as administrator
 $script:CheckUpdates = $true
-$script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
 $script:CloseVr = $true       # close VR headset apps on Close All and when switching to Monitor
 $script:LmuSwap = $false      # keep separate LMU graphics for VR and Monitor
 $script:LmuFolderOverride = ''   # used by the self-test
@@ -1209,6 +1265,13 @@ function Get-OwnFolder([string]$Leaf, [string]$Path) {
     return $null
 }
 
+# Which modes an app opens in, by mode ID: one answer for the modes with a headset, one for the others.
+function New-OnSet([bool]$Headset, [bool]$Other) {
+    $set = @{}
+    foreach ($id in $ModeNames) { $set[$id] = $(if ($Screens[$id].Headset) { $Headset } else { $Other }) }
+    return $set
+}
+
 function New-AppEntry([string]$Key, [string]$Path) {
     $known = $Catalog[$Key]
     $names = @($known.Processes)
@@ -1217,7 +1280,7 @@ function New-AppEntry([string]$Key, [string]$Path) {
         Label = $known.Label; Processes = $names; CloseAlso = $known.CloseAlso; Url = $known.Url; Path = $Path
         Folder = (Get-OwnFolder $known.Folder $Path); Graceful = [bool]$known.Graceful; Quit = $known.Quit; Custom = $false
         Minimized = $false; MinArg = $known.MinArg; ToTray = [bool]$known.ToTray; Screen = ''
-        OnVR = $known.Start[0]; OnMonitor = $known.Start[1]; CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
+        On = (New-OnSet $known.Start[0] $known.Start[1]); CloseSwitch = $known.Start[2]; CloseAll = $known.Start[3]
     }
 }
 
@@ -1226,7 +1289,7 @@ function New-CustomEntry([string]$Label, [string]$Path) {
         Label = $Label; Processes = @([WildcardPattern]::Escape((Get-ExeName $Path))); CloseAlso = $null; Url = $null; Path = $Path
         Folder = $null; Graceful = $false; Custom = $true
         Minimized = $false; MinArg = $null; ToTray = $false; Screen = ''
-        OnVR = $true; OnMonitor = $true; CloseSwitch = $true; CloseAll = $true
+        On = (New-OnSet $true $true); CloseSwitch = $true; CloseAll = $true
     }
 }
 
@@ -1286,6 +1349,9 @@ function Find-AppTarget($App) {
 
 # ===================== SETTINGS =====================
 
+# What Quiet PC does in a mode, by group. AI apps were closed in every mode before there was a choice.
+function New-QuietSet { return @{ notify = $false; cloud = $false; launch = $false; daily = $false; ai = $true } }
+
 function Get-CurrentScreen {
     $now = [RaceDisplay]::Current()
     return "$($now.dmPelsWidth),$($now.dmPelsHeight),$($now.dmDisplayFrequency)"
@@ -1301,12 +1367,76 @@ function Clear-Settings {
     $script:AppOrder = @()
     $script:Look = @{ Light = $false; Match = $false }
     $script:CheckUpdates = $true
-    $script:CloseAi = $true
+    $script:QuietPicks = @{}            # your own yes or no for a program Quiet PC can close, by its key
+    $script:QuietOwn = @()              # programs you added to Quiet PC yourself
     $script:CloseVr = $true
     $script:LmuSwap = $false
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
-    foreach ($name in $ModeNames) { $Screens[$name] = @{ Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @() } }
+    $Screens.Clear()
+    $script:ModeNames = @('VR', 'Monitor')
+    $Screens['VR'] = New-Mode 'VR Gaming' 'headset'
+    $Screens['Monitor'] = New-Mode 'Monitor Gaming' 'monitor'
+    $script:NormalMode = ''             # whose screen is the usual one; '' = worked out
+}
+
+# The pictures a mode can have, drawn on a 48 x 34 sheet: thick lines, then thin ones.
+$ModePictures = [ordered]@{
+    headset   = @('M9 4H39A5 5 0 0 1 44 9V24A5 5 0 0 1 39 29H32L27.5 24.5H20.5L16 29H9A5 5 0 0 1 4 24V9A5 5 0 0 1 9 4Z', 'M16 11L19 19L22 11M26 19V11H29.5A2.5 2.5 0 0 1 29.5 16H26M29 16L32 19')
+    monitor   = @('M8 5H40V24H8ZM18 30H30M24 24V30', '')
+    wheel     = @('M24 3.5A13.5 13.5 0 1 1 23.99 3.5ZM11 15C16 13 19 14 20.5 17A3.6 3.6 0 1 0 27.5 17C29 14 32 13 37 15M24 20.6V30.500', '')
+    flag      = @('M13 31V4M13 5C20 1 27 9 37 5V20C27 24 20 16 13 20', '')
+    trophy    = @('M16 4H32V12A8 8 0 0 1 16 12ZM24 20V27M17 30H31M20 30C20 28 22 27 24 27C26 27 28 28 28 30', 'M16 7H10C10 12 12.5 14.5 16.5 14.500M32 7H38C38 12 35.500 14.500 31.500 14.500')
+    stopwatch = @('M24 8.5A11 11 0 1 1 23.99 8.5ZM20.500 3.500H27.500M24 3.500V8.500M24 13.500V19.500L28 22', '')
+    camera    = @('M8 8H29V26H8ZM29 14L40 8V26L29 20', '')
+    moon      = @('M35 21.500A13 13 0 1 1 21 4.500A10.500 10.500 0 0 0 35 21.500Z', '')
+}
+$ModeIcons = @($ModePictures.Keys)
+
+function New-Mode([string]$Name, [string]$Icon = 'wheel') {
+    if ($ModeIcons -notcontains $Icon) { $Icon = 'wheel' }
+    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = (New-QuietSet) }
+}
+
+# A new ID, never one that means something else on the command line.
+function New-ModeId {
+    do { $id = 'm' + [guid]::NewGuid().ToString('N').Substring(0, 7) } while ($Screens.ContainsKey($id))
+    return $id
+}
+
+# What a mode is called, for the log and the window.
+function Get-ModeName([string]$Id) {
+    if ($Screens.ContainsKey($Id)) { return $Screens[$Id].Name }
+    return $Id
+}
+
+# A name for a mode that no other one has: "League" becomes "League 2".
+function Get-FreeName([string]$Name, $Taken) {
+    $Name = ($Name -replace '\s+', ' ').Trim()
+    if (-not $Name) { $Name = 'My mode' }
+    if ($Name.Length -gt $MaxModeName) { $Name = $Name.Substring(0, $MaxModeName).Trim() }
+    if (@($Taken) -notcontains $Name) { return $Name }
+    for ($n = 2; ; $n++) {
+        $end = " $n"
+        $next = $Name.Substring(0, [math]::Min($Name.Length, $MaxModeName - $end.Length)).Trim() + $end
+        if (@($Taken) -notcontains $next) { return $next }
+    }
+}
+
+# The mode whose screen is your normal one, for "Back to normal screen": the one picked in Setup,
+# else the first without a headset that sets the screen, else the first without a headset. '' = none.
+function Get-NormalMode {
+    if ($script:NormalMode -and $ModeNames -contains $script:NormalMode) { return $script:NormalMode }
+    $flat = @($ModeNames | Where-Object { -not $Screens[$_].Headset })
+    $set = @($flat | Where-Object { $Screens[$_].Screen -or $Screens[$_].Scale })
+    return "$(@($set + $flat + '')[0])"
+}
+
+# The mode someone asks for on the command line or in a shortcut: its ID, or its name.
+function Find-Mode([string]$What) {
+    foreach ($id in $ModeNames) { if ($id -eq $What) { return $id } }
+    foreach ($id in $ModeNames) { if ($Screens[$id].Name -eq $What) { return $id } }
+    return ''
 }
 
 # A profile entry made safe to put on a command line, or '' if there is nothing usable.
@@ -1337,23 +1467,47 @@ function Import-Settings {
             $script:Look = @{ Light = [bool]$saved.look.light; Match = [bool]$saved.look.matchWindows }
             # On unless it was switched off, so settings saved by earlier versions get it too.
             $script:CheckUpdates = ($saved.checkUpdates -ne $false)
-            $script:CloseAi = ($saved.closeAi -ne $false)
             $script:CloseVr = ($saved.closeVr -ne $false)
             $script:LmuSwap = ($saved.lmuSwap -eq $true)
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
-            foreach ($name in $ModeNames) {
-                $from = $saved.modes.$name
-                $sim = "$($from.sim)"
-                if (-not $sim) { $sim = Get-SimFromChief "$($from.chief)" }
-                $profiles = @{}
-                foreach ($id in $ProfileFields.Keys) {
-                    $value = Format-ProfileValue $id "$($from.profiles.$id)"
-                    if ($value) { $profiles[$id] = $value }
+            # From version 4 there can be any number of modes. Before that there were always these two.
+            $ids = @('VR', 'Monitor')
+            if ($saved.modeOrder) { $ids = @($saved.modeOrder | ForEach-Object { "$_" } | Where-Object { $_ -match '^\w{2,12}$' -and $saved.modes.$_ } | Select-Object -Unique -First $MaxModes) }
+            if (-not $ids.Count) { throw 'It has no modes.' }
+            $first = @{ VR = @('VR Gaming', 'headset'); Monitor = @('Monitor Gaming', 'monitor') }
+            $Screens.Clear()
+            $script:ModeNames = $ids
+            foreach ($id in $ids) {
+                $from = $saved.modes.$id
+                $name = "$($from.name)".Trim()
+                $icon = "$($from.icon)"
+                if ($first.ContainsKey($id)) {
+                    if (-not $name) { $name = $first[$id][0] }
+                    if (-not $icon) { $icon = $first[$id][1] }
                 }
-                $off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
-                $Screens[$name] = @{ Screen = "$($from.screen)"; Scale = "$($from.scale)"; Sim = $sim; Profiles = $profiles; Off = $off }
+                if (-not $name) { $name = 'My mode' }
+                $mode = New-Mode $name $icon
+                if ($null -ne $from.headset) { $mode.Headset = [bool]$from.headset }
+                $mode.Screen = "$($from.screen)"
+                $mode.Scale = "$($from.scale)"
+                $mode.Sim = "$($from.sim)"
+                if (-not $mode.Sim) { $mode.Sim = Get-SimFromChief "$($from.chief)" }
+                foreach ($field in $ProfileFields.Keys) {
+                    $value = Format-ProfileValue $field "$($from.profiles.$field)"
+                    if ($value) { $mode.Profiles[$field] = $value }
+                }
+                $mode.Off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
+                foreach ($group in @($QuietGroups.Keys)) {
+                    if ($from.quiet -and $null -ne $from.quiet.$group) { $mode.Quiet[$group] = [bool]$from.quiet.$group }
+                    elseif ($group -eq 'ai') { $mode.Quiet.ai = ($saved.closeAi -ne $false) }
+                }
+                $Screens[$id] = $mode
             }
+            $script:NormalMode = "$($saved.normalMode)"
+            if ($saved.quietPicks) { foreach ($item in $saved.quietPicks.PSObject.Properties) { $script:QuietPicks[$item.Name] = [bool]$item.Value } }
+            $script:QuietOwn = @($saved.quietOwn | Where-Object { $_ -and $_.key -and $_.path -and -not (Get-PickProblem "$($_.path)") } |
+                ForEach-Object { @{ Key = "$($_.key)"; Label = "$($_.label)"; Path = "$($_.path)" } })
             foreach ($row in @($saved.apps)) {
                 $key = "$($row.key)"
                 $path = "$($row.path)"
@@ -1368,8 +1522,11 @@ function Import-Settings {
                     }
                     $entry = New-AppEntry $key $path
                 } else { continue }
-                $entry.OnVR        = [bool]$row.vr
-                $entry.OnMonitor   = [bool]$row.monitor
+                $entry.On = @{}
+                foreach ($id in $ModeNames) {
+                    if ($null -ne $row.opensIn) { $entry.On[$id] = (@($row.opensIn) -contains $id) }
+                    else { $entry.On[$id] = [bool]$(if ($id -eq 'VR') { $row.vr } else { $row.monitor }) }
+                }
                 $entry.CloseSwitch = [bool]$row.closeOnSwitch
                 $entry.CloseAll    = [bool]$row.closeAll
                 $entry.Minimized   = [bool]$row.startMinimized
@@ -1502,7 +1659,7 @@ function Set-LastMode([string]$Name) {
     } catch { Write-Log "Could not save the current mode: $($_.Exception.Message)" }
 }
 
-# "Switch VR to Monitor" changes the screen and leaves the apps as they are. This note says so,
+# "Back to normal screen" changes the screen and leaves the apps as they are. This note says so,
 # so going back to the mode those apps belong to does not close and reopen them.
 function Get-ScreenOnlyFile { return [System.IO.Path]::Combine($SettingsDir, 'screenonly.txt') }
 function Test-ScreenOnly { return (Test-Path -LiteralPath (Get-ScreenOnlyFile)) }
@@ -1695,8 +1852,10 @@ function Get-AiLabel($Process) {
 
 # Closes the AI apps that are running. They are force closed like the other apps, because most
 # of them only hide in the tray when their window is closed.
-function Stop-AiApps {
-    if (-not $script:CloseAi) { return }
+# With a mode, only if that mode asks for it. Without one, on Close All, if any mode does.
+function Stop-AiApps([string]$ModeName) {
+    $asked = @($ModeNames | Where-Object { (-not $ModeName -or $_ -eq $ModeName) -and $Screens[$_].Quiet.ai })
+    if (-not $asked.Count) { return }
     $found = @(Get-AiProcesses)
     if ($found.Count -eq 0) { return }
     Write-Log "Closing AI apps: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
@@ -1709,10 +1868,317 @@ function Stop-AiApps {
     Write-Problem "Could NOT close the AI app: $((@($found | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')"
 }
 
+# ===================== QUIET PC =====================
+
+# What a mode can pause while you race, in groups. Each mode has its own ticks for them in Setup.
+$QuietGroups = [ordered]@{
+    notify = 'Pop-up notifications'; cloud = 'Cloud syncing'; launch = 'Launchers and updaters'; daily = 'Everyday apps'; ai = 'AI apps'
+}
+
+# Programs Quiet PC knows, by group. What is found on your PC is listed under "Choose apps" in Setup.
+# Names = program names (wildcards allowed). Where = a pattern the file path must match.
+# Look = how it is called in the Start menu and the list of installed apps.
+# Yes = suggested. The others are only closed when you tick them. Quit = how the program is asked to
+# close. Gone = started again by Windows itself, so it is not opened again afterwards.
+$QuietApps = [ordered]@{
+    OneDrive      = @{ Group = 'cloud';  Label = 'OneDrive';          Yes = $true;  Names = @('OneDrive'); Look = @('*OneDrive*'); Quit = '/shutdown' }
+    GoogleDrive   = @{ Group = 'cloud';  Label = 'Google Drive';      Yes = $true;  Names = @('GoogleDriveFS'); Look = @('Google Drive*') }
+    Dropbox       = @{ Group = 'cloud';  Label = 'Dropbox';           Yes = $true;  Names = @('Dropbox'); Look = @('Dropbox*') }
+    iCloud        = @{ Group = 'cloud';  Label = 'iCloud';            Yes = $true;  Names = @('iCloud*', 'ApplePhotoStreams'); Look = @('iCloud*', '*AppleInc.iCloud*') }
+    Box           = @{ Group = 'cloud';  Label = 'Box Drive';         Yes = $true;  Names = @('Box', 'BoxUI', 'Box.Desktop*'); Where = '\\Box\\'; Look = @('Box', 'Box Drive*', 'Box Sync*') }
+    Mega          = @{ Group = 'cloud';  Label = 'MEGA';              Yes = $true;  Names = @('MEGAsync'); Look = @('MEGAsync*') }
+    Nextcloud     = @{ Group = 'cloud';  Label = 'Nextcloud';         Yes = $true;  Names = @('nextcloud'); Look = @('Nextcloud*') }
+    PCloud        = @{ Group = 'cloud';  Label = 'pCloud Drive';      Yes = $true;  Names = @('pCloud'); Look = @('pCloud*') }
+    ProtonDrive   = @{ Group = 'cloud';  Label = 'Proton Drive';      Yes = $true;  Names = @('ProtonDrive*'); Look = @('Proton Drive*') }
+    Synology      = @{ Group = 'cloud';  Label = 'Synology Drive';    Yes = $true;  Names = @('cloud-drive-*'); Look = @('Synology Drive*') }
+    CreativeCloud = @{ Group = 'cloud';  Label = 'Adobe Creative Cloud'; Yes = $true; Names = @('Creative Cloud', 'Creative Cloud Helper', 'Creative Cloud UI Helper', 'CoreSync', 'CCXProcess', 'CCLibrary'); Look = @('Adobe Creative Cloud*') }
+    Torrents      = @{ Group = 'cloud';  Label = 'Torrent downloads'; Yes = $true;  Names = @('qbittorrent', 'uTorrent*', 'BitTorrent*', 'transmission-qt', 'deluge*'); Look = @('qBittorrent*', '*Torrent*', 'Transmission*', 'Deluge*') }
+    Epic          = @{ Group = 'launch'; Label = 'Epic Games Launcher'; Yes = $true; Names = @('EpicGamesLauncher', 'EpicWebHelper'); Look = @('Epic Games Launcher*') }
+    EA            = @{ Group = 'launch'; Label = 'EA app';            Yes = $true;  Names = @('EADesktop', 'EALauncher', 'EACefSubProcess', 'Origin'); Look = @('EA app*', 'EA', 'Origin'); Sims = @('F125', 'F124', 'F123'); Note = 'Left open in a mode set to an F1 game, which needs it.' }
+    Ubisoft       = @{ Group = 'launch'; Label = 'Ubisoft Connect';   Yes = $true;  Names = @('UbisoftConnect', 'upc', 'UplayWebCore'); Look = @('Ubisoft Connect*') }
+    GOG           = @{ Group = 'launch'; Label = 'GOG Galaxy';        Yes = $true;  Names = @('GalaxyClient', 'GalaxyClient Helper'); Look = @('GOG GALAXY*') }
+    BattleNet     = @{ Group = 'launch'; Label = 'Battle.net';        Yes = $true;  Names = @('Battle.net'); Look = @('Battle.net*') }
+    Rockstar      = @{ Group = 'launch'; Label = 'Rockstar Games Launcher'; Yes = $true; Names = @('Launcher', 'LauncherPatcher', 'SocialClubHelper'); Where = '\\Rockstar Games\\'; Look = @('Rockstar Games Launcher*') }
+    Xbox          = @{ Group = 'launch'; Label = 'Xbox app';          Yes = $true;  Names = @('XboxPcApp', 'XboxPcAppFT', 'XboxPcTray'); Look = @('*GamingApp*') }
+    Riot          = @{ Group = 'launch'; Label = 'Riot Client';       Yes = $true;  Names = @('RiotClientServices', 'RiotClientUx*', 'Riot Client'); Look = @('Riot Client*') }
+    AmazonGames   = @{ Group = 'launch'; Label = 'Amazon Games';      Yes = $true;  Names = @('Amazon Games*'); Look = @('Amazon Games*') }
+    Updaters      = @{ Group = 'launch'; Label = 'Edge, Chrome, Adobe and Java updaters'; Yes = $true; Gone = $true; Names = @('MicrosoftEdgeUpdate', 'GoogleUpdate', 'GoogleUpdater', 'AdobeARM', 'jusched', 'jucheck'); Look = @('*Microsoft Edge*', 'Google Chrome*') }
+    Teams         = @{ Group = 'daily';  Label = 'Microsoft Teams';   Yes = $true;  Names = @('ms-teams', 'Teams', 'msteams*'); Look = @('Microsoft Teams*', 'MSTeams*') }
+    Slack         = @{ Group = 'daily';  Label = 'Slack';             Yes = $true;  Names = @('slack'); Look = @('Slack*') }
+    Zoom          = @{ Group = 'daily';  Label = 'Zoom';              Yes = $true;  Names = @('Zoom'); Look = @('Zoom*') }
+    WhatsApp      = @{ Group = 'daily';  Label = 'WhatsApp';          Yes = $true;  Names = @('WhatsApp*'); Look = @('WhatsApp*', '*WhatsAppDesktop*') }
+    Telegram      = @{ Group = 'daily';  Label = 'Telegram';          Yes = $true;  Names = @('Telegram'); Look = @('Telegram*') }
+    Signal        = @{ Group = 'daily';  Label = 'Signal';            Yes = $true;  Names = @('Signal'); Look = @('Signal*') }
+    Messenger     = @{ Group = 'daily';  Label = 'Messenger';         Yes = $true;  Names = @('Messenger'); Look = @('Messenger*', 'FACEBOOK.317180B0BB486*') }
+    PhoneLink     = @{ Group = 'daily';  Label = 'Phone Link';        Yes = $true;  Names = @('PhoneExperienceHost'); Look = @('Microsoft.YourPhone*') }
+    Widgets       = @{ Group = 'daily';  Label = 'Windows Widgets';   Yes = $true;  Gone = $true; Names = @('Widgets', 'WidgetService'); Where = '\\WindowsApps\\'; Look = @() }
+    WallpaperEngine = @{ Group = 'daily'; Label = 'Wallpaper Engine'; Yes = $true;  Names = @('wallpaper32', 'wallpaper64', 'webwallpaper32'); Look = @('Wallpaper Engine*') }
+    Lively        = @{ Group = 'daily';  Label = 'Lively Wallpaper';  Yes = $true;  Names = @('Lively', 'livelywpf', 'Lively.*'); Look = @('Lively*', '*LivelyWallpaper*') }
+    Rainmeter     = @{ Group = 'daily';  Label = 'Rainmeter';         Yes = $false; Names = @('Rainmeter'); Look = @('Rainmeter*') }
+    Outlook       = @{ Group = 'daily';  Label = 'Outlook';           Yes = $false; Names = @('OUTLOOK', 'olk'); Look = @('Outlook*', '*OutlookForWindows*'); Note = 'Finish what you are writing first.' }
+    Thunderbird   = @{ Group = 'daily';  Label = 'Thunderbird';       Yes = $false; Names = @('thunderbird'); Look = @('*Thunderbird*'); Note = 'Finish what you are writing first.' }
+    Discord       = @{ Group = 'daily';  Label = 'Discord';           Yes = $false; Names = @('Discord', 'DiscordPTB', 'DiscordCanary'); Look = @('Discord*'); Note = 'Leave it off if you talk while racing.' }
+    Spotify       = @{ Group = 'daily';  Label = 'Spotify';           Yes = $false; Names = @('Spotify'); Look = @('Spotify*', 'SpotifyAB*'); Note = 'Stops your music.' }
+    Medal         = @{ Group = 'daily';  Label = 'Medal';             Yes = $false; Names = @('Medal', 'MedalEncoder'); Look = @('Medal*'); Note = 'Stops recording clips.' }
+    Chrome        = @{ Group = 'daily';  Label = 'Google Chrome';     Yes = $false; Names = @('chrome'); Look = @('Google Chrome*'); Note = 'Save your work in it first.' }
+    Edge          = @{ Group = 'daily';  Label = 'Microsoft Edge';    Yes = $false; Names = @('msedge'); Look = @('Microsoft Edge'); Note = 'Save your work in it first.' }
+    Firefox       = @{ Group = 'daily';  Label = 'Firefox';           Yes = $false; Names = @('firefox'); Look = @('Firefox*', 'Mozilla Firefox*'); Note = 'Save your work in it first.' }
+    Brave         = @{ Group = 'daily';  Label = 'Brave';             Yes = $false; Names = @('brave'); Look = @('Brave*'); Note = 'Save your work in it first.' }
+    Opera         = @{ Group = 'daily';  Label = 'Opera';             Yes = $false; Names = @('opera'); Look = @('Opera*'); Note = 'Save your work in it first.' }
+}
+$QuietOn = 'Microsoft.QuietHoursProfile.PriorityOnly'
+$QuietOff = 'Microsoft.QuietHoursProfile.Unrestricted'
+$QuietRunOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$script:QuietPicks = @{}
+$script:QuietOwn = @()
+
+# Everything Quiet PC can close: what it knows, and the programs you added.
+function Get-QuietItems($Own = $script:QuietOwn) {
+    foreach ($key in $QuietApps.Keys) {
+        $known = $QuietApps[$key]
+        @{ Key = $key; Group = $known.Group; Label = $known.Label; Yes = $known.Yes; Names = $known.Names; Where = "$($known.Where)"; Look = $known.Look
+           Quit = "$($known.Quit)"; Gone = [bool]$known.Gone; Sims = @($known.Sims | Where-Object { $_ }); Note = "$($known.Note)"; Path = '' }
+    }
+    foreach ($mine in @($Own | Where-Object { $_ })) {
+        @{ Key = $mine.Key; Group = 'daily'; Label = $mine.Label; Yes = $true; Names = @([WildcardPattern]::Escape((Get-ExeName $mine.Path))); Where = ''; Look = @()
+           Quit = ''; Gone = $false; Sims = @(); Note = ''; Path = $mine.Path }
+    }
+}
+
+function Test-QuietPicked($Item, $Picks = $script:QuietPicks) {
+    if ($Picks.ContainsKey($Item.Key)) { return [bool]$Picks[$Item.Key] }
+    return [bool]$Item.Yes
+}
+
+# $true if this mode pauses that program.
+function Test-QuietWanted($Item, $Mode) {
+    return [bool]($Mode.Quiet[$Item.Group] -and (Test-QuietPicked $Item) -and -not ($Mode.Sim -and $Item.Sims -contains $Mode.Sim))
+}
+
+# The running programs of each of these items, as pairs of Item and Procs. Never Windows itself, a game,
+# or a program on your own list of apps: that has its own ticks in Setup.
+function Get-QuietRunning($Items) {
+    $items = @($Items)
+    if (-not $items.Count) { return }
+    $mine = @($script:AppOrder | ForEach-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) } | Where-Object { $_ })
+    $session = (Get-Process -Id $PID).SessionId
+    $all = @(Get-Process | Where-Object { $_.Id -ne $PID -and $_.SessionId -eq $session -and $GameProcesses -notcontains $_.ProcessName -and $BlockedNames -notcontains $_.ProcessName })
+    foreach ($item in $items) {
+        $procs = @($all | Where-Object { (Test-NameMatch $_.ProcessName $item.Names) -and -not (Test-NameMatch $_.ProcessName $mine) } | Where-Object {
+            $file = Get-ProcessFile $_
+            # No readable file: an administrator program, which cannot be closed from here anyway.
+            $file -and -not $file.StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase) -and
+                (-not $item.Where -or $file -match $item.Where) -and (-not $item.Path -or $file -eq $item.Path)
+        })
+        if ($procs.Count) { @{ Item = $item; Procs = $procs } }
+    }
+}
+
+# How a program is started with Windows, to open it again the same quiet way.
+function Get-StartupArguments([string]$File) {
+    foreach ($place in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+                       'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') {
+        try {
+            $entry = Get-Item -LiteralPath $place -ErrorAction Stop
+            foreach ($name in $entry.GetValueNames()) {
+                $command = "$($entry.GetValue($name))".Trim()
+                foreach ($start in "`"$File`"", $File) {
+                    if ($command.StartsWith($start, [StringComparison]::OrdinalIgnoreCase)) { return $command.Substring($start.Length).Trim() }
+                }
+            }
+        } catch { }
+    }
+    return ''
+}
+
+# ---- what was paused, so that it can be put back ----
+
+function Get-QuietFile { return [System.IO.Path]::Combine($SettingsDir, 'quiet.json') }
+
+function Read-QuietState {
+    $state = @{ When = [datetime]::MinValue; Notify = $false; Apps = @() }
+    try {
+        if (-not (Test-Path -LiteralPath (Get-QuietFile))) { return $state }
+        $saved = Get-Content -LiteralPath (Get-QuietFile) -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($saved.when) { $state.When = New-Object DateTime ([long]$saved.when), ([DateTimeKind]::Utc) }
+        $state.Notify = ($saved.notify -eq $true)
+        $state.Apps = @($saved.apps | Where-Object { $_ -and $_.key } | ForEach-Object {
+            @{ Key = "$($_.key)"; Label = "$($_.label)"; File = "$($_.file)"; Arguments = "$($_.arguments)"; App = "$($_.app)" }
+        })
+    } catch { }
+    return $state
+}
+
+function Save-QuietState($State) {
+    $apps = @($State.Apps | Where-Object { $_ })
+    if (-not $State.Notify -and -not $apps.Count) {
+        Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue
+    } else {
+        [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+        $data = [ordered]@{ when = "$([datetime]::UtcNow.Ticks)"; notify = [bool]$State.Notify
+            apps = @($apps | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; file = $_.File; arguments = $_.Arguments; app = $_.App } }) }
+        Set-Content -LiteralPath (Get-QuietFile) -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8
+    }
+    Set-QuietReminder ([bool]$State.Notify)
+}
+
+# Do Not Disturb stays on when the PC is switched off, and Race Mode does not keep running. So
+# Windows is asked to run Race Mode once, at the next sign-in, to put it back. Close All Apps takes
+# that request away again.
+function Set-QuietReminder([bool]$On) {
+    try {
+        if ($On) {
+            $start = Get-StartCommand '-Run Quiet'
+            if (-not (Test-Path -LiteralPath $QuietRunOnce)) { [void](New-Item -Path $QuietRunOnce -Force) }
+            Set-ItemProperty -LiteralPath $QuietRunOnce -Name 'RaceModeQuiet' -Value "`"$($start.File)`" $($start.Arguments)"
+        } else { Remove-ItemProperty -LiteralPath $QuietRunOnce -Name 'RaceModeQuiet' -ErrorAction SilentlyContinue }
+    } catch { }
+}
+
+# Separate, so that the self-test can stand in for Windows.
+function Get-DoNotDisturb { return [RaceQuiet]::Get() }
+function Set-DoNotDisturb([string]$Id) { return [RaceQuiet]::Set($Id) }
+
+# ---- pausing and putting back ----
+
+# Closes these programs. Returns what is needed to open each of them again.
+function Stop-QuietApps($Items) {
+    $running = @(Get-QuietRunning $Items)
+    if (-not $running.Count) { return }
+    Write-Log "Quiet PC: closing $((@($running | ForEach-Object { $_.Item.Label })) -join ', ')"
+    $notes = @()
+    foreach ($one in $running) {
+        $main = @($one.Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1)
+        if (-not $main.Count) { $main = @($one.Procs | Sort-Object { try { $_.StartTime } catch { [datetime]::MaxValue } } | Select-Object -First 1) }
+        $file = Get-ProcessFile $main[0]
+        $notes += @{ Key = $one.Item.Key; Label = $one.Item.Label; File = $file; Arguments = (Get-StartupArguments $file); App = [RaceShell]::AppId($main[0].Id); Gone = $one.Item.Gone }
+        # Asked nicely first, so that it can save what it was doing.
+        if ($one.Item.Quit) { try { Start-Process -FilePath $file -ArgumentList $one.Item.Quit -WindowStyle Hidden } catch { } }
+        else { foreach ($proc in $one.Procs) { try { [void]$proc.CloseMainWindow() } catch { } } }
+    }
+    $left = @()
+    foreach ($try in 1..4) {
+        Wait-Seconds 1
+        $left = @(Get-QuietRunning $Items)
+        if (-not $left.Count) { break }
+        # Many only hide in the tray when they are asked, so what is still there after that is ended.
+        if ($try -ge 2) { Stop-Process -Id @($left | ForEach-Object { $_.Procs.Id }) -Force -ErrorAction SilentlyContinue }
+    }
+    $stuck = @($left | ForEach-Object { $_.Item.Key })
+    if ($stuck.Count) { Write-Log "Quiet PC: still open: $((@($left | ForEach-Object { $_.Item.Label })) -join ', ')" }
+    return @($notes | Where-Object { -not $_.Gone -and $stuck -notcontains $_.Key })
+}
+
+function Open-QuietApps($Closed) {
+    $items = @{}
+    foreach ($item in @(Get-QuietItems)) { $items[$item.Key] = $item }
+    foreach ($app in @($Closed)) {
+        if ($items.ContainsKey($app.Key) -and @(Get-QuietRunning @($items[$app.Key])).Count) { continue }
+        try {
+            if ($app.App) { Start-Process -FilePath 'explorer.exe' -ArgumentList "shell:AppsFolder\$($app.App)" }
+            elseif ($app.File -and (Test-Path -LiteralPath $app.File)) {
+                $how = @{ FilePath = $app.File; WorkingDirectory = [System.IO.Path]::GetDirectoryName($app.File); WindowStyle = 'Minimized' }
+                if ($app.Arguments) { $how.ArgumentList = $app.Arguments }
+                Start-Process @how
+            } else { Write-Log "  $($app.Label): not found, so it was not opened again."; continue }
+            Write-Log "  $($app.Label): open again"
+        } catch { Write-Log "  $($app.Label): could not be opened again. $($_.Exception.Message)" }
+    }
+}
+
+# Pauses what this mode asks for. Something the last mode paused and this one does not is put back.
+# $Open holds the apps this mode opens. Nothing here is worth stopping a mode for, so a failure is only logged.
+function Start-Quiet([string]$ModeName, $Open) {
+    try {
+        $mode = $Screens[$ModeName]
+        $state = Read-QuietState
+        $items = @(Get-QuietItems)
+        $want = @($items | Where-Object { Test-QuietWanted $_ $mode })
+        $keys = @($want | ForEach-Object { $_.Key })
+        $back = @($state.Apps | Where-Object { $keys -notcontains $_.Key })
+        if ($back.Count) {
+            Write-Log 'Quiet PC: this mode does not pause these, so they open again:'
+            Open-QuietApps $back
+            $state.Apps = @($state.Apps | Where-Object { $keys -contains $_.Key })
+            Save-QuietState $state
+        }
+        if ($state.Notify -and -not $mode.Quiet.notify) {
+            Undo-DoNotDisturb
+            $state.Notify = $false
+            Save-QuietState $state
+        } elseif ($mode.Quiet.notify -and -not $state.Notify) {
+            $now = Get-DoNotDisturb
+            if (-not $now) { Write-Log 'Quiet PC: this Windows does not let Race Mode turn on Do Not Disturb. Turn it on yourself.' }
+            elseif ($now -ne $QuietOff) { Write-Log 'Quiet PC: Do Not Disturb was already on.' }
+            elseif (Set-DoNotDisturb $QuietOn) {
+                $state.Notify = $true
+                Save-QuietState $state
+                Write-Log 'Quiet PC: pop-up notifications are off (Do Not Disturb).'
+            } else { Write-Log 'Quiet PC: Windows did not turn on Do Not Disturb. Turn it on yourself.' }
+        }
+        if ($want.Count) {
+            $closed = @(Stop-QuietApps $want)
+            if ($closed.Count) {
+                $new = @($closed | ForEach-Object { $_.Key })
+                $state.Apps = @(@($state.Apps | Where-Object { $new -notcontains $_.Key }) + $closed)
+                Save-QuietState $state
+            }
+        }
+    } catch { Write-Log "Quiet PC: $($_.Exception.Message)" }
+}
+
+# Only if it is still on the way Race Mode set it.
+function Undo-DoNotDisturb {
+    if ((Get-DoNotDisturb) -eq $QuietOn) {
+        if (Set-DoNotDisturb $QuietOff) { Write-Log 'Quiet PC: pop-up notifications are on again.' }
+        else { Write-Log 'Quiet PC: Windows did not turn off Do Not Disturb. Turn it off yourself.' }
+    }
+}
+
+# Puts everything back, on Close All Apps.
+function Undo-Quiet {
+    try {
+        $state = Read-QuietState
+        if ($state.Notify) { Undo-DoNotDisturb }
+        if ($state.Apps.Count) {
+            Write-Log 'Quiet PC: opening what was paused:'
+            Open-QuietApps $state.Apps
+        }
+        Save-QuietState @{ Notify = $false; Apps = @() }
+    } catch { Write-Log "Quiet PC: $($_.Exception.Message)" }
+}
+
+# When Race Mode opens: after the PC was switched off without Close All Apps, notifications are put back.
+# What starts with Windows is running again by itself, so no programs are opened.
+function Repair-Quiet {
+    try {
+        $state = Read-QuietState
+        if (-not $state.Notify -and -not $state.Apps.Count) { return }
+        $since = Get-SignInTime
+        if (-not $since -or $state.When -ge $since.ToUniversalTime()) { return }
+        if ($state.Notify) { Undo-DoNotDisturb }
+        Save-QuietState @{ Notify = $false; Apps = @() }
+    } catch { }
+}
+
+# Which of these are on this PC: 'Running now', 'Installed' or '' (not found), by key.
+function Find-QuietApps($Items) {
+    $found = @{}
+    foreach ($one in @(Get-QuietRunning $Items)) { $found[$one.Item.Key] = 'Running now' }
+    $names = @(Get-ShortcutList | ForEach-Object { $_.Name }) + @(Get-InstallRecords | ForEach-Object { $_.Name }) + @(Get-StartAppIds)
+    foreach ($item in @($Items)) {
+        if ($found.ContainsKey($item.Key)) { continue }
+        $found[$item.Key] = ''
+        if ($item.Path) { $found[$item.Key] = $(if (Test-Path -LiteralPath $item.Path) { 'Added by you' } else { 'Not found any more' }) }
+        foreach ($pattern in $item.Look) { if (@($names -like $pattern).Count) { $found[$item.Key] = 'Installed'; break } }
+    }
+    return $found
+}
+
 # ===================== VR HEADSET APPS =====================
 
 # VR headset software, closed on Close All Apps and when you switch to Monitor Gaming, whether or
-# not it is on your list. Never by VR Gaming or by "Switch VR to Monitor". Switch this off with
+# not it is on your list. Never by a mode with a headset or by "Back to normal screen". Switch this off with
 # "Close VR apps" in Setup. Many of these only hide in the tray when their window is closed, so
 # they are ended. Windows services are left alone: they need an administrator and start again.
 # Key = the same app in the list of known apps. Names = program names (wildcards allowed).
@@ -2671,7 +3137,7 @@ function Read-LmuStore {
     $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
     $store.InPlace = "$($saved.inPlace)"
     if ($saved.switched) { $store.Switched = New-Object DateTime ([long]$saved.switched), ([DateTimeKind]::Utc) }
-    foreach ($name in $ModeNames) {
+    foreach ($name in 'VR', 'Monitor') {
         if (-not $saved.$name) { continue }
         $values = [ordered]@{}
         foreach ($item in $saved.$name.PSObject.Properties) { $values[$item.Name] = "$($item.Value)" }
@@ -2707,8 +3173,9 @@ function Test-LmuJson([string]$Text) {
 
 # Puts this mode's LMU graphics in. What you changed in the game is saved to the set it
 # belongs to first. Only reached when no game is running (LMU rewrites the file as it closes).
-function Switch-LmuGraphics([string]$ModeName) {
+function Switch-LmuGraphics([string]$Id) {
     if (-not $script:LmuSwap) { return }
+    $ModeName = $(if ($Screens[$Id].Headset) { 'VR' } else { 'Monitor' })
     try {
         $folder = Find-LmuFolder
         if (-not $folder) { Write-Problem 'LMU graphics: Le Mans Ultimate was not found. Start it once, then try again.'; return }
@@ -2782,7 +3249,7 @@ function New-ProblemReport {
     try { $info += @(Get-CimInstance Win32_VideoController | ForEach-Object { "Graphics: $($_.Name), driver $($_.DriverVersion)" }) } catch { }
     try { $info += "Memory: $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB" } catch { }
     try { $info += "Main screen: $(Format-Screen (Get-CurrentScreen)), scaling $(Get-CurrentScale)%" } catch { }
-    $info += "Last mode: $(Get-LastMode)"
+    $info += "Last mode: $(Get-ModeName (Get-LastMode))"
     $where = $script:ReportFolder
     if (-not $where) { $where = [Environment]::GetFolderPath('Desktop') }
     $work = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "RaceModeReport-$([guid]::NewGuid().ToString('N'))")
@@ -2818,9 +3285,10 @@ function Test-Ready {
 
 function Invoke-RigMode([string]$ModeName) {
     if (-not (Test-Ready)) { return }
-    Write-Log "--- $ModeName mode ---"
+    Write-Log "--- $($Screens[$ModeName].Name) ---"
+    $script:DoneText = "$($Screens[$ModeName].Name) is ready"
     $want = $Screens[$ModeName]
-    $keys = @($script:AppOrder | Where-Object { $Apps[$_]."On$ModeName" })
+    $keys = @($script:AppOrder | Where-Object { $Apps[$_].On[$ModeName] })
 
     # Find every program before closing anything, so they can all be opened back to back.
     $targets = @{}
@@ -2831,15 +3299,16 @@ function Invoke-RigMode([string]$ModeName) {
     # part of the rig.
     if ($fresh -and (Get-LastMode) -eq $ModeName) {
         Set-ModeUsed
-        Stop-AiApps
-        if ($ModeName -eq 'Monitor') { Stop-VrApps 'CloseSwitch' $keys }
+        Stop-AiApps $ModeName
+        if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     }
 
-    # Back from "Switch VR to Monitor": the apps are still this mode's. Set the screen, close nothing.
+    # Back from "Back to normal screen": the apps are still this mode's. Set the screen, close nothing.
     if ((Test-ScreenOnly) -and (Get-LastMode) -eq $ModeName) {
         Switch-LmuGraphics $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
+        Start-Quiet $ModeName $keys
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count) {
             Write-Log 'Opening only what is not running:'
@@ -2851,9 +3320,10 @@ function Invoke-RigMode([string]$ModeName) {
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
+        Start-Quiet $ModeName $keys
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
-        if ($missing.Count -eq 0) { Write-Log "Already in $ModeName mode. Nothing to do."; return }
-        Write-Log "Already in $ModeName mode. Opening only what is not running:"
+        if ($missing.Count -eq 0) { Write-Log "Already in $($want.Name). Nothing to do."; return }
+        Write-Log "Already in $($want.Name). Opening only what is not running:"
         Open-RigApps $missing $targets $ModeName
         return
     }
@@ -2866,9 +3336,9 @@ function Invoke-RigMode([string]$ModeName) {
     if ($fresh) { Write-Log 'Just started, so apps that are already open are left open.' }
     else { Stop-Apps 'CloseSwitch' }
     # AI apps are not part of the rig, so these are closed even right after the PC has started.
-    Stop-AiApps
+    Stop-AiApps $ModeName
     # Headset software has no use on the monitor. Apps that Monitor mode opens are left alone.
-    if ($ModeName -eq 'Monitor') { Stop-VrApps 'CloseSwitch' $keys }
+    if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     Switch-LmuGraphics $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
@@ -2876,36 +3346,41 @@ function Invoke-RigMode([string]$ModeName) {
 
     if ($keys.Count) { Write-Log 'Opening apps:' }
     Open-RigApps $keys $targets $ModeName
+    Start-Quiet $ModeName $keys
     if ($screenOk) { Set-LastMode $ModeName }
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
     else { Write-Log 'READY TO RACE.' }
 }
 
-# The Monitor screen settings and nothing else: no app is opened or closed.
+# The screen settings of your normal mode and nothing else: no app is opened or closed.
 function Invoke-SwitchScreen {
     if (-not (Test-Ready)) { return }
-    Write-Log '--- Switch VR to Monitor (screen only) ---'
-    $want = $Screens['Monitor']
-    if (-not $want.Screen -and -not $want.Scale -and -not $script:ScreenControl) {
-        Write-Problem 'No Monitor screen settings are saved. Choose them in Setup. Nothing was changed.'
+    Write-Log '--- Back to normal screen ---'
+    $script:DoneText = 'Your normal screen is back'
+    $id = Get-NormalMode
+    if (-not (Test-NormalScreenSaved)) {
+        Write-Problem 'No screen settings are saved for a mode without a headset. Choose them in Setup. Nothing was changed.'
         return
     }
+    $want = $Screens[$id]
     Set-ScreenOnly
-    Switch-LmuGraphics 'Monitor'
-    $sidesOk = Set-RigScreens 'Monitor'
-    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log 'Your Monitor screen settings are on. No apps were opened or closed.' }
+    Switch-LmuGraphics $id
+    $sidesOk = Set-RigScreens $id
+    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. No apps were opened or closed." }
 }
 
 # End of session: close the apps and leave them closed. Screen and PC are left alone.
 function Invoke-CloseAll {
     if (-not (Test-Ready)) { return }
     Write-Log '--- Close all apps ---'
+    $script:DoneText = 'All closed'
     $script:MinWatch.Clear()
     Set-LastMode ''
     Stop-Apps 'CloseAll'
     Stop-VrApps 'CloseAll'
     Stop-AiApps
+    Undo-Quiet
 }
 
 # ===================== CLOSE ALL: ASK ABOUT THE SCREEN =====================
@@ -2919,8 +3394,8 @@ $CloseChoiceXaml = @'
   <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
     <StackPanel Width="380">
       <TextBlock Text="Close All Apps" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
-      <TextBlock Text="Switch your screen back to Monitor too?" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,18" Foreground="{DynamicResource Text}"/>
-      <Button x:Name="BothButton" Style="{DynamicResource Primary}" Height="46" Content="Close apps and switch to Monitor screen"/>
+      <TextBlock Text="Put your normal screen back too?" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,18" Foreground="{DynamicResource Text}"/>
+      <Button x:Name="BothButton" Style="{DynamicResource Primary}" Height="46" Content="Close apps and put my normal screen back"/>
       <Button x:Name="OnlyButton" Style="{DynamicResource Pill}" Height="44" Margin="0,10,0,0" Content="Just close apps"/>
       <Button x:Name="NoButton" Style="{DynamicResource Pill}" Height="36" Margin="0,10,0,0" Content="Cancel" IsCancel="True"/>
     </StackPanel>
@@ -2928,21 +3403,35 @@ $CloseChoiceXaml = @'
 </Window>
 '@
 
-function Test-MonitorScreenSaved {
-    $want = $Screens['Monitor']
-    return [bool]($want.Screen -or $want.Scale -or $script:ScreenControl)
+function Test-NormalScreenSaved {
+    $id = Get-NormalMode
+    if (-not $id) { return $false }
+    return [bool]($Screens[$id].Screen -or $Screens[$id].Scale -or $script:ScreenControl)
 }
 
-# $true while the screen is set up for VR. The question is only asked then.
-function Test-InVr {
-    if (Test-ScreenOnly) { return $false }        # already switched to the Monitor screen
+# $true if two modes set the screen in a different way.
+function Test-OtherScreen([string]$One, [string]$Two) {
+    $a = $Screens[$One]
+    $b = $Screens[$Two]
+    if ($a.Headset -ne $b.Headset) { return $true }
+    if (($a.Screen -and $a.Screen -ne $b.Screen) -or ($a.Scale -and $a.Scale -ne $b.Scale)) { return $true }
+    return $script:ScreenControl -and ((@($a.Off | Sort-Object) -join '|') -ne (@($b.Off | Sort-Object) -join '|'))
+}
+
+# $true while the screen is not your normal one, because of a mode. The question is only asked then.
+function Test-AwayFromNormal {
+    if (Test-ScreenOnly) { return $false }        # already back on the normal screen
+    $normal = Get-NormalMode
+    if (-not $normal) { return $false }
     $last = Get-LastMode
-    if ($last) { return ($last -eq 'VR') }
+    if ($ModeNames -contains $last) { return ($last -ne $normal -and (Test-OtherScreen $last $normal)) }
     # Close All forgets the mode, so look at the screen itself.
-    $vr = $Screens['VR']
-    $monitor = $Screens['Monitor']
-    if ($vr.Screen -and $vr.Screen -ne $monitor.Screen) { return ((Get-CurrentScreen) -eq $vr.Screen) }
-    if ($vr.Scale -and $vr.Scale -ne $monitor.Scale) { return ("$(Get-CurrentScale)" -eq "$($vr.Scale)") }
+    $usual = $Screens[$normal]
+    foreach ($id in @($ModeNames | Where-Object { $_ -ne $normal })) {
+        $mode = $Screens[$id]
+        if ($mode.Screen -and $mode.Screen -ne $usual.Screen) { if ((Get-CurrentScreen) -eq $mode.Screen) { return $true } }
+        elseif ($mode.Scale -and $mode.Scale -ne $usual.Scale) { if ("$(Get-CurrentScale)" -eq "$($mode.Scale)") { return $true } }
+    }
     return $false
 }
 
@@ -2973,7 +3462,7 @@ function Start-CloseAll {
     $choice = 'Close'
     # Asked in VR only. Nothing to ask without Monitor screen settings, and with a game running
     # nothing happens anyway.
-    if ((Test-InVr) -and (Test-MonitorScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
+    if ((Test-AwayFromNormal) -and (Test-NormalScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
     if (-not $choice) { return $false }
     $alsoScreen = ($choice -eq 'Switch')
     [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...')
@@ -3020,24 +3509,24 @@ function Invoke-Check {
     }
     foreach ($name in $ModeNames) {
         $sim = $Screens[$name].Sim
-        if ($sim -and $Sims.Contains($sim)) { Write-Log "$name mode sim: $($Sims[$sim].Name)" }
+        if ($sim -and $Sims.Contains($sim)) { Write-Log "$($Screens[$name].Name) sim: $($Sims[$sim].Name)" }
     }
     foreach ($key in $script:AppOrder) {
         $app = $Apps[$key]
-        if ($app.Url -or -not ($app.OnVR -or $app.OnMonitor)) { continue }
+        if ($app.Url -or -not @($app.On.Values | Where-Object { $_ }).Count) { continue }
         $target = Find-AppTarget $app
         if ($target) { Write-Log "  $($app.Label): found" } else { Write-Log "  $($app.Label): NOT FOUND" }
     }
     $script:Closing = @($script:AppOrder | Where-Object { $Apps[$_].CloseSwitch })
     $running = @(Get-RigProcesses)
     if ($running.Count) { Write-Log "Running now and closed on a switch: $(($running.ProcessName | Sort-Object -Unique) -join ', ')" }
-    if ($script:CloseAi) {
+    if (@($ModeNames | Where-Object { $Screens[$_].Quiet.ai }).Count) {
         $ai = @(Get-AiProcesses)
         if ($ai.Count) { Write-Log "AI apps running now, closed on a switch and on Close All: $((@($ai | ForEach-Object { Get-AiLabel $_ }) | Sort-Object -Unique) -join ', ')" }
     }
     if ($script:CloseVr) {
         $vr = @(Get-VrProcesses @())
-        if ($vr.Count) { Write-Log "VR apps running now, closed on Monitor Gaming and on Close All: $((@($vr | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')" }
+        if ($vr.Count) { Write-Log "VR apps running now, closed in a mode without a headset and on Close All: $((@($vr | ForEach-Object { Get-VrLabel $_ }) | Sort-Object -Unique) -join ', ')" }
     }
     if ($script:LmuSwap) {
         if (Find-LmuFolder) {
@@ -3059,8 +3548,28 @@ function Invoke-Check {
     }
 }
 
-# Name of each shortcut and what it tells Race Mode to do.
-$Shortcuts = [ordered]@{ 'Race Mode' = ''; 'VR Gaming' = 'VR'; 'Monitor Gaming' = 'Monitor'; 'Switch VR to Monitor' = 'Screen'; 'Close All Apps' = 'Close' }
+# What to call a shortcut file for a mode: its name, without what Windows does not allow in one.
+function Get-FileTitle([string]$Name, $Taken) {
+    $title = (($Name -replace '[\\/:*?"<>|\x00-\x1F]', ' ') -replace '\s+', ' ').Trim().Trim('.').Trim()
+    if (-not $title) { $title = 'Mode' }
+    if ($title -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?$') { $title = "Mode $title" }
+    $free = $title
+    for ($n = 2; @($Taken) -contains $free; $n++) { $free = "$title ($n)" }
+    return $free
+}
+
+# The desktop shortcuts there can be: what each is called, what it runs and its picture.
+function Get-ShortcutSet {
+    $taken = @('Race Mode', 'Back to normal screen', 'Close All Apps')
+    @{ Name = 'Race Mode'; Run = ''; Picture = 'Race Mode' }
+    foreach ($id in $ModeNames) {
+        $name = Get-FileTitle $Screens[$id].Name $taken
+        $taken += $name
+        @{ Name = $name; Run = $id; Picture = "Mode $($Screens[$id].Icon)" }
+    }
+    @{ Name = 'Back to normal screen'; Run = 'Screen'; Picture = 'Back to normal screen' }
+    @{ Name = 'Close All Apps'; Run = 'Close'; Picture = 'Close All Apps' }
+}
 
 # How Race Mode is started: its own program when it was installed, PowerShell in the zip version.
 function Get-StartCommand([string]$Arguments) {
@@ -3075,11 +3584,11 @@ function Get-StartCommand([string]$Arguments) {
 }
 
 # Fills in a shortcut. Returns $true if anything in it had to change.
-function Set-Shortcut($Link, [string]$Name) {
+function Set-Shortcut($Link, $Item) {
     $what = ''
-    if ($Shortcuts[$Name]) { $what = "-Run $($Shortcuts[$Name])" }
+    if ($Item.Run) { $what = "-Run $($Item.Run)" }
     $start = Get-StartCommand $what
-    $icon = Join-Path $StyleDir "Icons\$Name $IconTag.ico"
+    $icon = Join-Path $StyleDir "Icons\$($Item.Picture) $IconTag.ico"
     $look = $Link.IconLocation
     if (Test-Path -LiteralPath $icon) { $look = "$icon,0" }
     if ($Link.TargetPath -eq $start.File -and $Link.Arguments -ceq $start.Arguments -and $Link.IconLocation -eq $look -and $Link.WindowStyle -eq $start.Style) { return $false }
@@ -3091,54 +3600,117 @@ function Set-Shortcut($Link, [string]$Name) {
     return $true
 }
 
-function New-DesktopShortcut {
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($name in $Shortcuts.Keys) {
-        $file = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
-        $link = $shell.CreateShortcut($file)
-        [void](Set-Shortcut $link $name)
-        $link.Save()
-        [RaceShell]::Refresh($file)
-    }
-    Write-Log 'Five desktop shortcuts created. Keep the Race Mode folder where it is.'
-    if ($script:Ui) { Set-PinHelp $true }
-}
-
-# Where Race Mode's shortcuts can be: the desktop and the taskbar.
+# Where Race Mode's shortcuts can be: the desktop, then the taskbar.
 function Get-ShortcutPlaces {
     [Environment]::GetFolderPath('Desktop')
     if ($env:APPDATA) { [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar') }
 }
 
-# The shortcut a file is, by what it starts, or $null if it is not one of this copy of Race Mode.
-function Get-ShortcutName($Link) {
+# What a shortcut runs ('' = only opens Race Mode), or $null if it is not one of this copy of Race Mode.
+function Get-ShortcutRun($Link) {
     if ($Link.TargetPath -ne $AppExe -and "$($Link.Arguments)".IndexOf("`"$AppScript`"", [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $null }
-    $what = ''
-    if ("$($Link.Arguments)" -match '-Run\s+(\S+)') { $what = $Matches[1] }
-    return ($Shortcuts.Keys | Where-Object { $Shortcuts[$_] -eq $what } | Select-Object -First 1)
+    if ("$($Link.Arguments)" -match '-Run\s+(\S+)') { return $Matches[1] }
+    return ''
 }
 
-# After an update or a new style: the shortcuts you have, on the desktop and pinned to the taskbar,
-# are brought up to date where they are. None are added. Returns how many were changed.
+# Every shortcut of this copy of Race Mode in a folder, with its file.
+function Get-OwnShortcuts($Shell, [string]$Folder) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $Folder -File -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+        try {
+            $link = $Shell.CreateShortcut($file.FullName)
+            $run = Get-ShortcutRun $link
+            if ($null -ne $run) { @{ File = $file; Link = $link; Run = $run } }
+        } catch { }
+    }
+}
+
+# Puts these shortcuts on the desktop. One that is there already is brought up to date instead.
+function Add-Shortcuts($Items) {
+    $shell = New-Object -ComObject WScript.Shell
+    $desktop = @(Get-ShortcutPlaces)[0]
+    $have = @(Get-OwnShortcuts $shell $desktop)
+    $names = @()
+    foreach ($item in @($Items)) {
+        $link = $null
+        $file = [System.IO.Path]::Combine($desktop, "$($item.Name).lnk")
+        if (-not (Test-Path -LiteralPath $file)) {
+            $old = @($have | Where-Object { $_.Run -eq $item.Run } | Select-Object -First 1)
+            if ($old.Count) { $link = $old[0].Link; $file = $old[0].File.FullName }
+        }
+        if (-not $link) { $link = $shell.CreateShortcut($file) }
+        [void](Set-Shortcut $link $item)
+        $link.Save()
+        [RaceShell]::Refresh($file)
+        $names += [System.IO.Path]::GetFileNameWithoutExtension($file)
+    }
+    return $names
+}
+
+function New-DesktopShortcut {
+    $names = @(Add-Shortcuts @(Get-ShortcutSet))
+    Save-ShortcutNote
+    Write-Log "On your desktop: $($names -join ', ')."
+    Write-Log 'Keep the Race Mode folder where it is.'
+    if ($script:Ui) { Set-PinHelp $true }
+}
+
+# What the shortcuts were last brought up to date for, and what each was called then.
+function Get-ShortcutNote {
+    @("$AppVersion|$StyleName|$(Test-Path -LiteralPath $AppExe)") + @(Get-ShortcutSet | ForEach-Object { "$($_.Run)|$($_.Picture)|$($_.Name)" })
+}
+
+function Save-ShortcutNote {
+    try {
+        [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+        Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')) -Value (Get-ShortcutNote) -Encoding UTF8
+    } catch { }
+}
+
+# After an update, a new style or a change to your modes: the shortcuts you have, on the desktop and
+# pinned to the taskbar, are brought up to date where they are. One on the desktop gets the new name of
+# its mode, unless you gave it a name of your own, and goes when its mode is gone. Windows loses a
+# pinned one when it is renamed, so those keep their name. Returns how many were changed.
 function Update-Shortcuts {
-    $now = "$AppVersion|$StyleName|$(Test-Path -LiteralPath $AppExe)"
     $note = [System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')
-    if ("$(Get-Content -LiteralPath $note -TotalCount 1 -ErrorAction SilentlyContinue)" -eq $now) { return 0 }
+    $before = @(Get-Content -LiteralPath $note -Encoding UTF8 -ErrorAction SilentlyContinue)
+    if (($before -join "`n") -ceq (@(Get-ShortcutNote) -join "`n")) { return 0 }
+    # The names given before, and those of the versions that had no note of them.
+    $given = @{ VR = @('VR Gaming'); Monitor = @('Monitor Gaming'); Screen = @('Switch VR to Monitor') }
+    foreach ($line in @($before | Select-Object -Skip 1)) {
+        $part = $line.Split([char[]]'|', 3)
+        if ($part.Count -eq 3) { $given[$part[0]] = @($given[$part[0]]) + $part[2] }
+    }
+    $set = @(Get-ShortcutSet)
     $count = 0
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($folder in @(Get-ShortcutPlaces)) {
-        foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+    $places = @(Get-ShortcutPlaces)
+    foreach ($folder in $places) {
+        $desktop = ($folder -eq $places[0])
+        foreach ($own in @(Get-OwnShortcuts $shell $folder)) {
             try {
-                $link = $shell.CreateShortcut($file.FullName)
-                $name = Get-ShortcutName $link
-                if (-not $name -or -not (Set-Shortcut $link $name)) { continue }
-                $link.Save()
-                [RaceShell]::Refresh($file.FullName)
-                $count++
-            } catch { Write-Log "Could not update the shortcut $($file.BaseName): $($_.Exception.Message)" }
+                $file = $own.File.FullName
+                $item = @($set | Where-Object { $_.Run -eq $own.Run } | Select-Object -First 1)
+                if (-not $item.Count) {
+                    # Its mode has been deleted.
+                    if ($desktop -and $script:Configured) { Remove-Item -LiteralPath $file -Force; [RaceShell]::Refresh($file); $count++ }
+                    continue
+                }
+                $changed = Set-Shortcut $own.Link $item[0]
+                if ($changed) { $own.Link.Save() }
+                if ($desktop -and $own.File.BaseName -ne $item[0].Name -and @($given[$own.Run]) -contains $own.File.BaseName) {
+                    $to = [System.IO.Path]::Combine($folder, "$($item[0].Name).lnk")
+                    if (-not (Test-Path -LiteralPath $to)) {
+                        Move-Item -LiteralPath $file -Destination $to
+                        [RaceShell]::Refresh($file)
+                        $file = $to
+                        $changed = $true
+                    }
+                }
+                if ($changed) { [RaceShell]::Refresh($file); $count++ }
+            } catch { Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" }
         }
     }
-    try { Set-Content -LiteralPath $note -Value $now -Encoding UTF8 } catch { }
+    Save-ShortcutNote
     return $count
 }
 
@@ -3204,17 +3776,19 @@ try {
 }
 
 $script:Ui = @{}
-foreach ($name in @('TitleBar','MinButton','CloseButton','HomePage','Cards','VrCard','VrImage','VrSimName','VrDetail','VrBadge',
-        'MonitorCard','MonitorImage','MonitorSimName','MonitorDetail','MonitorBadge','SwitchCard','CloseCard','CloseImage','StatusText','Progress','LogBox',
-        'Tools','SetupButton','ShortcutButton','CheckButton','SetupPage','SetupIntro','VrScreen','VrScale','VrSim','VrSimHint',
-        'MonitorScreen','MonitorScale','MonitorSim','MonitorSimHint','AddButton','FindButton','AppScroll','AppList','SaveButton','CancelButton',
-        'ProfilesButton','ProfilePage','ProfileList','ProfileDoneButton','HelpButton','FindPage','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
-        'AdminPage','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
-        'VrTitle','MonitorTitle','LogPanel','VrPanel','MonitorPanel','SearchPanel','AdminPanel','LightBox','MatchBox',
-        'UpdateButton','UpdateBox','AiBox','VrBox','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','Surface',
-        'LogCard','LogRow','PinHelp','StyleLabel','StylePick','StylePage','StyleGrid','StyleBackButton',
-        'VrScreensLabel','VrScreens','MonitorScreensLabel','MonitorScreens','ScreenNote','ScreenNoteText','NumbersButton','AppHead','OpensHead',
-        'LmuBox','ReportButton')) {
+foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
+        'HomePage','Cards','ModeScroll','ModeList','NewCard','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
+        'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
+        'SetupPage','SetupWelcome','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
+        'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
+        'QuietPanel','QuietNotify','QuietCloud','QuietLaunch','QuietDaily','QuietAi','QuietButton',
+        'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','VrBox','LmuBox','NormalPick','OptionsDoneButton',
+        'QuietPage','QuietScroll','QuietList','QuietAddButton','QuietDoneButton',
+        'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
+        'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
+        'AdminPage','AdminPanel','AdminTitle','AdminText','AdminFixNote','AdminLeaveButton','AdminCloseButton','AdminFixButton','AdminShowButton',
+        'StylePage','StyleGrid','StyleBackButton')) {
     $script:Ui[$name] = $script:Window.FindName($name)
 }
 
@@ -3597,7 +4171,6 @@ function Set-Theme([string]$Name) {
     $script:Window.Resources.MergedDictionaries.Clear()
     $script:Window.Resources.MergedDictionaries.Add($colors)
     $script:Theme = $Name
-    Set-CardPictures
 }
 
 function Update-Theme {
@@ -3622,29 +4195,86 @@ function Read-Look {
     } catch { }
 }
 
-function Update-Cards {
-    $last = Get-LastMode
-    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-        $want = $Screens[$pair.Mode]
-        $text = 'Screen stays as it is'
-        if ($want.Screen) {
-            $w, $h, $hz = $want.Screen.Split(',')
-            $text = "$w x $h  |  $hz Hz"
-        } elseif ($want.Scale) { $text = "Scaling $($want.Scale)%" }
-        if (-not $script:Configured) { $text = 'Run Setup first' }
-        $script:Ui["$($pair.Ui)Detail"].Text = $text
-        $sim = ''
-        if ($script:Configured -and $want.Sim -and $Sims.Contains($want.Sim)) { $sim = $Sims[$want.Sim].Name }
-        $script:Ui["$($pair.Ui)SimName"].Text = $sim
-        Set-CardBadge $pair.Ui $sim
-        $show = 'Hidden'
-        if ($script:Configured -and $last -eq $pair.Mode) { $show = 'Visible' }
-        $script:Ui["$($pair.Ui)Badge"].Visibility = $show
-        $column = $(if ($pair.Mode -eq 'VR') { 0 } else { 1 })
-        Set-CardLook $pair.Ui $column ($show -eq 'Visible')
+# ---------------- modes on the main screen ----------------
+
+# The parts of a mode's picture, for the two paths called Icon and IconFine in $Owner.
+function Set-ModePicture($Owner, [string]$Icon) {
+    if (-not $ModePictures.Contains($Icon)) { $Icon = 'wheel' }
+    $Owner.FindName('Icon').Data = [System.Windows.Media.Geometry]::Parse($ModePictures[$Icon][0])
+    $fine = $ModePictures[$Icon][1]
+    $Owner.FindName('IconFine').Data = $(if ($fine) { [System.Windows.Media.Geometry]::Parse($fine) } else { $null })
+}
+
+# "3840 x 2160 | 60 Hz | Quiet PC on": what a mode does, in one line.
+function Get-ModeDetail([string]$Id) {
+    $want = $Screens[$Id]
+    $parts = @()
+    if ($want.Screen) {
+        $w, $h, $hz = $want.Screen.Split(',')
+        $parts += "$w x $h", "$hz Hz"
+    } elseif ($want.Scale) { $parts += "Scaling $($want.Scale)%" }
+    else { $parts += 'Screen stays as it is' }
+    if ($want.Sim -and $Sims.Contains($want.Sim)) { $parts += $Sims[$want.Sim].Name }
+    if (@('notify', 'cloud', 'launch', 'daily' | Where-Object { $want.Quiet[$_] }).Count) { $parts += 'Quiet PC on' }
+    return $parts -join ' | '
+}
+
+# How many times a second the screen is drawn in a mode, or 0. Some styles show it on a dial.
+function Get-ModeHz([string]$Id) {
+    if (-not $script:Configured -or -not $Screens.ContainsKey($Id) -or -not $Screens[$Id].Screen) { return 0 }
+    return [int][double]($Screens[$Id].Screen.Split(',')[2])
+}
+
+# The buttons down the side are made again only when there are other modes, names or pictures.
+$script:ModeListNow = $null
+function Build-ModeList {
+    $now = @($ModeNames | ForEach-Object { "$_|$($Screens[$_].Icon)|$($Screens[$_].Name)" }) -join "`n"
+    if ($script:ModeListNow -ceq $now) { return }
+    $script:Ui.ModeList.Children.Clear()
+    $index = 0
+    foreach ($id in $ModeNames) {
+        $card = [System.Windows.Markup.XamlReader]::Parse($ModeXaml)
+        $card.Uid = $id
+        $name = $Screens[$id].Name
+        if ($ModeCaps) { $name = $name.ToUpper() }
+        $card.FindName('Title').Text = $name
+        Set-ModePicture $card $Screens[$id].Icon
+        Initialize-Mode $card $index
+        $card.Add_Click({ $picked = $this.Uid; Invoke-Safely { Start-Mode $picked } })
+        [void]$script:Ui.ModeList.Children.Add($card)
+        $index++
     }
+    $script:Ui.NewCard.Visibility = $(if ($ModeNames.Count -lt $MaxModes) { 'Visible' } else { 'Collapsed' })
+    $script:ModeListNow = $now
+}
+
+function Start-Mode([string]$Id) {
+    if (-not $script:Configured) { Open-Setup; return }
+    if ($ModeNames -notcontains $Id) { return }
+    Invoke-Locked { Invoke-RigMode $Id } "Switching to $(Get-ModeName $Id)..."
+}
+
+function Update-Cards {
+    Build-ModeList
+    $last = Get-LastMode
+    $shown = ''
+    foreach ($card in $script:Ui.ModeList.Children) {
+        $id = $card.Uid
+        $on = ($script:Configured -and $last -eq $id)
+        if ($on) { $shown = $id }
+        $card.Tag = $(if ($on) { 'On' } else { '' })
+        $card.FindName('Badge').Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' })
+        $card.ToolTip = $(if ($script:Configured) { "$($Screens[$id].Name)`n$(Get-ModeDetail $id)" } else { 'Run Setup first' })
+        Set-ModeLook $card $id $on
+    }
+    if (-not $script:Configured) { $text = 'Run Setup first' }
+    elseif ($shown) { $text = Get-ModeDetail $shown }
+    else { $text = 'Your apps are below' }
+    $script:Ui.StatusDetail.Text = $text
+    Set-HomeLook $shown
     try { Build-StatusList } catch { Write-Log "Could not show which apps are running: $($_.Exception.Message)" }
 }
+
 
 # ---------------- running apps ----------------
 
@@ -3683,7 +4313,7 @@ function Set-HomeView([string]$Name) {
 # Apps with every switch off (monitoring tools, by default) are not Race Mode's business.
 function Get-StatusKeys {
     if (-not $script:Configured) { return }
-    $script:AppOrder | Where-Object { $app = $Apps[$_]; $app.OnVR -or $app.OnMonitor -or $app.CloseSwitch -or $app.CloseAll }
+    $script:AppOrder | Where-Object { $app = $Apps[$_]; @($app.On.Values | Where-Object { $_ }).Count -or $app.CloseSwitch -or $app.CloseAll }
 }
 
 function Build-StatusList {
@@ -3744,6 +4374,7 @@ function Invoke-Locked($Action, [string]$Doing) {
     if ($script:Busy) { return }
     $script:Busy = $true
     $script:Problems = 0
+    $script:DoneText = 'Done'
     $script:AdminBlocked = @()
     $script:Window.Topmost = $true        # so the apps being opened do not cover it
     $script:Ui.Cards.IsEnabled = $false
@@ -3769,8 +4400,8 @@ function Invoke-Locked($Action, [string]$Doing) {
         $script:Ui.StylePick.IsEnabled = $true
         $script:Ui.StatusList.IsEnabled = $true
         $script:Ui.Progress.Visibility = 'Hidden'
-        if ($script:Problems) { $script:Ui.StatusText.Text = 'Something needs a look. See below.'; Set-HomeView 'Log' }
-        else { $script:Ui.StatusText.Text = 'Done' }
+        if ($script:Problems) { $script:Ui.StatusText.Text = 'Needs a look. See below'; Set-HomeView 'Log' }
+        else { $script:Ui.StatusText.Text = $script:DoneText }
         Update-Cards
         if ($script:AdminBlocked.Count) { Invoke-Safely { Open-AdminPage } }
     }
@@ -3842,9 +4473,9 @@ function Repair-AdminApps {
 
 # With one screen the list looks as it always has. With more, there is room made for "Opens on".
 function Set-ColumnWidths($Grid) {
-    $widths = 90, 100, 100, 80, 100, 0
-    if ($script:MultiScreen) { $widths = 76, 102, 100, 64, 98, 112 }
-    for ($i = 0; $i -lt 6; $i++) { $Grid.ColumnDefinitions[$i + 1].Width = New-Object System.Windows.GridLength($widths[$i]) }
+    $widths = 116, 100, 80, 104, 0
+    if ($script:MultiScreen) { $widths = 110, 96, 66, 100, 112 }
+    for ($i = 0; $i -lt 5; $i++) { $Grid.ColumnDefinitions[$i + 1].Width = New-Object System.Windows.GridLength($widths[$i]) }
 }
 
 # One screen of one mode: two buttons on top of each other, one for on and one for off.
@@ -3890,52 +4521,299 @@ function Switch-ScreenChip($Holder) {
     Show-ScreenChip $Holder
 }
 
-# Fills the screen buttons of both modes, and shows or hides what only matters with two or more screens.
+
+# ---------------- one mode at a time ----------------
+
+# Setup works on copies of the modes. Nothing is kept until Save.
+$script:Drafts = @{}            # by mode ID
+$script:DraftOrder = @()
+$script:SetupMode = ''          # the mode that shows
+$script:NormalDraft = ''        # the mode whose screen is the usual one, as picked under Options
+$script:QuietDraft = @{ Picks = @{}; Own = @() }
+$script:ScreenList = @()        # connected screens while Setup is open
+$script:MultiScreen = $false
+$script:Loading = $false        # $true while the boxes are being filled in
+$QuietBoxes = [ordered]@{ notify = 'QuietNotify'; cloud = 'QuietCloud'; launch = 'QuietLaunch'; daily = 'QuietDaily'; ai = 'QuietAi' }
+
+function Copy-Mode($Mode) {
+    $copy = New-Mode $Mode.Name $Mode.Icon
+    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim') { $copy[$part] = $Mode[$part] }
+    foreach ($id in @($Mode.Profiles.Keys)) { $copy.Profiles[$id] = $Mode.Profiles[$id] }
+    foreach ($group in @($QuietGroups.Keys)) { $copy.Quiet[$group] = [bool]$Mode.Quiet[$group] }
+    $copy.Off = @($Mode.Off | Where-Object { $_ })
+    foreach ($part in 'Chips', 'ChipStart') {
+        if (-not $Mode[$part]) { continue }
+        $copy[$part] = @{}
+        foreach ($id in @($Mode[$part].Keys)) { $copy[$part][$id] = $Mode[$part][$id] }
+    }
+    return $copy
+}
+
+# Which screens are on in a mode. Before any choice is made, a screen you have switched off in Windows
+# shows as off.
+function Set-DraftScreens($Draft) {
+    $Draft.Chips = @{}
+    $Draft.ChipStart = @{}
+    if (-not $script:MultiScreen) { return }
+    foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
+        $on = [bool]($screen.Main -or $(if ($script:ScreenControl) { $Draft.Off -notcontains $screen.Id } else { $screen.Active }))
+        $Draft.Chips[$screen.Id] = $on
+        $Draft.ChipStart[$screen.Id] = $on
+    }
+}
+
+# Looks at the connected screens, and shows or hides what only matters with two or more.
 function Open-ScreenChoices {
     $script:ScreenList = @(Get-ScreenList)
     $shared = [bool]@($script:ScreenList | Where-Object { $_.Shared }).Count
     $script:MultiScreen = $script:ScreenList.Count -gt 1 -and -not $shared
+    foreach ($id in $script:DraftOrder) { Set-DraftScreens $script:Drafts[$id] }
     $show = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
-    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-        $panel = $script:Ui["$($pair.Ui)Screens"]
-        $panel.Children.Clear()
-        $panel.Visibility = $show
-        $script:Ui["$($pair.Ui)ScreensLabel"].Visibility = $show
-        if (-not $script:MultiScreen) { continue }
-        $off = @($Screens[$pair.Mode].Off | Where-Object { $_ })
-        foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
-            # Before any choice is made, a screen you have switched off in Windows shows as off.
-            $on = $screen.Main -or $(if ($script:ScreenControl) { $off -notcontains $screen.Id } else { $screen.Active })
-            [void]$panel.Children.Add((New-ScreenChip $screen $on))
-        }
-    }
-    $script:Ui.NumbersButton.Visibility = $show
-    $script:Ui.OpensHead.Visibility = $show
+    foreach ($name in 'ModeScreens', 'ScreensLabel', 'NumbersButton', 'OpensHead') { $script:Ui[$name].Visibility = $show }
     if ($script:MultiScreen) {
-        $script:Ui.ScreenNoteText.Text = 'Using NVIDIA Surround or AMD Eyefinity? Windows sees those screens as one, so Race Mode can''t switch them off separately. Your main screen always stays on.'
+        $script:Ui.ScreenNoteText.Text = 'NVIDIA Surround and AMD Eyefinity count as one screen.'
+        $script:Ui.ScreenNoteText.ToolTip = "Windows sees screens joined by NVIDIA Surround or AMD Eyefinity as one,`nso Race Mode can't switch them off separately. Your main screen always stays on."
     } elseif ($shared) {
-        $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so Race Mode leaves them as they are.'
+        $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so they stay as they are.'
+        $script:Ui.ScreenNoteText.ToolTip = $null
     } else {
-        $script:Ui.ScreenNoteText.Text = 'Side screen options appear when Windows sees two or more screens. NVIDIA Surround and AMD Eyefinity count as one.'
+        $script:Ui.ScreenNoteText.Text = 'With two or more screens, side screens can be set here.'
+        $script:Ui.ScreenNoteText.ToolTip = "Side screens show here when Windows sees two or more.`nNVIDIA Surround and AMD Eyefinity count as one."
     }
     Set-ColumnWidths $script:Ui.AppHead
 }
 
-# What the screen buttons say should be saved. Nothing is switched until you have changed one.
+# What the screen buttons of all modes say should be saved. Nothing is switched until you have changed one.
 function Get-ScreenSetting {
-    $result = @{ Control = $script:ScreenControl; VR = @($Screens['VR'].Off | Where-Object { $_ }); Monitor = @($Screens['Monitor'].Off | Where-Object { $_ }) }
-    if (-not $script:MultiScreen) { return $result }
-    $chips = @(@($script:Ui.VrScreens.Children) + @($script:Ui.MonitorScreens.Children))
-    if (-not $script:ScreenControl -and -not @($chips | Where-Object { $_.Tag.On -ne $_.Tag.Start }).Count) { return $result }
-    $result.Control = $true
-    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-        $holders = @($script:Ui["$($pair.Ui)Screens"].Children)
-        $shown = @($holders | ForEach-Object { $_.Tag.Id })
+    $result = @{ Control = $script:ScreenControl; Off = @{} }
+    foreach ($id in $script:DraftOrder) {
+        $draft = $script:Drafts[$id]
+        $result.Off[$id] = @($draft.Off | Where-Object { $_ })
+        if (@($draft.Chips.Keys | Where-Object { $draft.Chips[$_] -ne $draft.ChipStart[$_] }).Count) { $result.Control = $true }
+    }
+    if (-not $script:MultiScreen -or -not $result.Control) { return $result }
+    foreach ($id in $script:DraftOrder) {
+        $chips = $script:Drafts[$id].Chips
+        $order = @($script:ScreenList | ForEach-Object { $_.Id } | Where-Object { $chips.ContainsKey($_) })
         # Choices for screens that are unplugged just now are kept.
-        $result[$pair.Mode] = @(@($result[$pair.Mode] | Where-Object { $shown -notcontains $_ }) +
-            @($holders | Where-Object { -not $_.Tag.On } | ForEach-Object { $_.Tag.Id }))
+        $result.Off[$id] = @(@($result.Off[$id] | Where-Object { -not $chips.ContainsKey($_) }) + @($order | Where-Object { -not $chips[$_] }))
     }
     return $result
+}
+
+# In which modes an app opens. For a mode it has no answer for yet, the usual one for that app is used.
+function Get-DraftOnSet([string]$Key, $App) {
+    $set = @{}
+    foreach ($id in $script:DraftOrder) {
+        if ($App.On -and $App.On.ContainsKey($id)) { $set[$id] = [bool]$App.On[$id] }
+        elseif ($Catalog.Contains($Key)) { $set[$id] = [bool]$Catalog[$Key].Start[$(if ($script:Drafts[$id].Headset) { 0 } else { 1 })] }
+        else { $set[$id] = $true }
+    }
+    return $set
+}
+
+# One picture to choose from.
+$IconXaml = @'
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{DynamicResource Tab}" Height="32" Padding="0" Margin="0,0,4,0">
+  <Viewbox Width="25" Height="18">
+    <Canvas Width="48" Height="34">
+      <Path x:Name="Icon" StrokeThickness="3.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+      <Path x:Name="IconFine" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+    </Canvas>
+  </Viewbox>
+</Button>
+'@
+
+function Build-IconList {
+    if ($script:Ui.IconList.Children.Count) { return }
+    foreach ($icon in $ModeIcons) {
+        $button = [System.Windows.Markup.XamlReader]::Parse($IconXaml)
+        $button.Uid = $icon
+        $button.ToolTip = $icon.Substring(0, 1).ToUpper() + $icon.Substring(1)
+        Set-ModePicture $button $icon
+        Initialize-Tab $button
+        $button.Add_Click({ $picked = $this.Uid; Invoke-Safely { Select-ModeIcon $picked } })
+        [void]$script:Ui.IconList.Children.Add($button)
+    }
+}
+
+function Select-ModeIcon([string]$Icon) {
+    foreach ($button in $script:Ui.IconList.Children) { $button.Tag = $(if ($button.Uid -eq $Icon) { 'On' } else { '' }) }
+    $script:Drafts[$script:SetupMode].Icon = $Icon
+    # Picking the headset means a VR mode. Another picture does not say it is not one.
+    if ($Icon -eq 'headset') { $script:Ui.HeadsetBox.IsChecked = $true }
+}
+
+# The modes along the top of Setup, with "+ New" at the end.
+function Build-ModeTabs {
+    $script:Ui.ModeTabs.Children.Clear()
+    foreach ($id in $script:DraftOrder) {
+        $tab = New-Object System.Windows.Controls.Button
+        $tab.Style = $script:Window.FindResource('Tab')
+        $tab.Uid = $id
+        $tab.Content = Get-TabText $script:Drafts[$id].Name
+        $tab.Tag = $(if ($id -eq $script:SetupMode) { 'On' } else { '' })
+        $tab.Add_Click({ $picked = $this.Uid; Invoke-Safely { Select-ModeTab $picked } })
+        Add-ModeTab $tab
+    }
+    if ($script:DraftOrder.Count -lt $MaxModes) {
+        $new = New-Object System.Windows.Controls.Button
+        $new.Style = $script:Window.FindResource('Tab')
+        $new.Uid = '+'
+        $new.Content = '+  New'
+        $new.ToolTip = 'Add a mode of your own'
+        $new.Add_Click({ Invoke-Safely { Add-ModeDraft } })
+        Add-ModeTab $new
+        $new.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'Lime')
+    }
+}
+
+function Add-ModeTab($Tab) {
+    $Tab.Height = 34
+    $Tab.Padding = New-Object System.Windows.Thickness(15, 0, 15, 0)
+    $Tab.Margin = New-Object System.Windows.Thickness(0, 0, 6, 6)
+    Initialize-Tab $Tab
+    [void]$script:Ui.ModeTabs.Children.Add($Tab)
+}
+
+# Two underscores show as one: a single one would underline the next letter instead.
+function Get-TabText([string]$Name) {
+    if (-not $Name.Trim()) { return 'My mode' }
+    return $Name.Trim().Replace('_', '__')
+}
+
+function Select-Choice($Box, [string]$Value, [string]$Label) {
+    $values = @($Box.Tag)
+    if ($values -notcontains $Value) {
+        [void]$Box.Items.Add($Label)
+        $Box.Tag = @($values + $Value)
+    }
+    $Box.SelectedIndex = [Array]::IndexOf([string[]]@($Box.Tag), $Value)
+}
+
+# Keeps what the boxes say in the copy of the mode that shows.
+function Save-ModeDraft {
+    $draft = $script:Drafts[$script:SetupMode]
+    if (-not $draft) { return }
+    $draft.Name = $script:Ui.ModeNameBox.Text
+    $draft.Headset = [bool]$script:Ui.HeadsetBox.IsChecked
+    $draft.Screen = Get-Choice $script:Ui.ModeScreen
+    $draft.Scale = Get-Choice $script:Ui.ModeScale
+    $draft.Sim = Get-Choice $script:Ui.ModeSim
+    foreach ($group in @($QuietBoxes.Keys)) { $draft.Quiet[$group] = [bool]$script:Ui[$QuietBoxes[$group]].IsChecked }
+    foreach ($chip in $script:Ui.ModeScreens.Children) { $draft.Chips[$chip.Tag.Id] = [bool]$chip.Tag.On }
+    foreach ($row in $script:Ui.AppList.Children) { $row.Tag.On[$script:SetupMode] = [bool]$row.FindName('Open').IsChecked }
+}
+
+# Fills the boxes from the copy of a mode.
+function Show-ModeDraft([string]$Id) {
+    $draft = $script:Drafts[$Id]
+    $script:Loading = $true
+    try {
+        $script:SetupMode = $Id
+        $script:Ui.ModeNameBox.Text = $draft.Name
+        $script:Ui.HeadsetBox.IsChecked = [bool]$draft.Headset
+        foreach ($button in $script:Ui.IconList.Children) { $button.Tag = $(if ($button.Uid -eq $draft.Icon) { 'On' } else { '' }) }
+        $other = 'Leave as it is'
+        if ($draft.Screen) { $other = Format-Screen $draft.Screen }
+        Select-Choice $script:Ui.ModeScreen $draft.Screen $other
+        Select-Choice $script:Ui.ModeScale $draft.Scale "$($draft.Scale)%"
+        Select-Choice $script:Ui.ModeSim $draft.Sim $draft.Sim
+        $script:Ui.ModeScreens.Children.Clear()
+        if ($script:MultiScreen) {
+            foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
+                [void]$script:Ui.ModeScreens.Children.Add((New-ScreenChip $screen ([bool]$draft.Chips[$screen.Id])))
+            }
+        }
+        foreach ($group in @($QuietBoxes.Keys)) { $script:Ui[$QuietBoxes[$group]].IsChecked = [bool]$draft.Quiet[$group] }
+        foreach ($row in $script:Ui.AppList.Children) { $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$Id] }
+        foreach ($tab in $script:Ui.ModeTabs.Children) { $tab.Tag = $(if ($tab.Uid -eq $Id) { 'On' } else { '' }) }
+        $place = [Array]::IndexOf([string[]]$script:DraftOrder, $Id)
+        $script:Ui.DeleteModeButton.IsEnabled = ($script:DraftOrder.Count -gt 1)
+        $script:Ui.CopyModeButton.IsEnabled = ($script:DraftOrder.Count -lt $MaxModes)
+        $script:Ui.MoveUpButton.IsEnabled = ($place -gt 0)
+        $script:Ui.MoveDownButton.IsEnabled = ($place -lt $script:DraftOrder.Count - 1)
+    } finally { $script:Loading = $false }
+    Update-SetupHints
+}
+
+function Select-ModeTab([string]$Id) {
+    if ($Id -eq $script:SetupMode) { return }
+    Save-ModeDraft
+    Show-ModeDraft $Id
+}
+
+# A new mode, or a copy of one. A new one starts with the apps that are usual without a headset.
+function Add-ModeDraft([string]$From = '') {
+    if ($script:DraftOrder.Count -ge $MaxModes) { return }
+    Save-ModeDraft
+    do { $id = New-ModeId } while ($script:Drafts.ContainsKey($id))
+    $names = @($script:DraftOrder | ForEach-Object { $script:Drafts[$_].Name.Trim() })
+    if ($From) {
+        $draft = Copy-Mode $script:Drafts[$From]
+        $draft.Name = Get-FreeName $draft.Name $names
+    } else {
+        $draft = New-Mode (Get-FreeName 'New mode' $names) 'wheel'
+        Set-DraftScreens $draft
+    }
+    $script:Drafts[$id] = $draft
+    $order = @($script:DraftOrder)
+    if ($From) {
+        $place = [Array]::IndexOf([string[]]$order, $From) + 1
+        $script:DraftOrder = @(@($order | Select-Object -First $place) + $id + @($order | Select-Object -Skip $place))
+    } else { $script:DraftOrder = @($order + $id) }
+    foreach ($row in $script:Ui.AppList.Children) {
+        if ($From) { $row.Tag.On[$id] = [bool]$row.Tag.On[$From] }
+        else { $row.Tag.On[$id] = [bool](Get-DraftOnSet $row.Tag.Key @{ On = @{} })[$id] }
+    }
+    $script:SetupMode = $id
+    Build-ModeTabs
+    Show-ModeDraft $id
+    [void]$script:Ui.ModeNameBox.Focus()
+    $script:Ui.ModeNameBox.SelectAll()
+}
+
+function Remove-ModeDraft {
+    if ($script:DraftOrder.Count -le 1) { return }
+    $id = $script:SetupMode
+    $place = [Array]::IndexOf([string[]]$script:DraftOrder, $id)
+    $script:DraftOrder = @($script:DraftOrder | Where-Object { $_ -ne $id })
+    $script:Drafts.Remove($id)
+    foreach ($row in $script:Ui.AppList.Children) { $row.Tag.On.Remove($id) }
+    $script:SetupMode = $script:DraftOrder[[math]::Min($place, $script:DraftOrder.Count - 1)]
+    Build-ModeTabs
+    Show-ModeDraft $script:SetupMode
+}
+
+# Moves the mode that shows one place, here and on the main screen.
+function Move-ModeDraft([int]$By) {
+    $order = @($script:DraftOrder)
+    $place = [Array]::IndexOf([string[]]$order, $script:SetupMode)
+    $to = $place + $By
+    if ($to -lt 0 -or $to -ge $order.Count) { return }
+    $order[$place], $order[$to] = $order[$to], $order[$place]
+    $script:DraftOrder = $order
+    Save-ModeDraft
+    Build-ModeTabs
+    Show-ModeDraft $script:SetupMode
+}
+
+# "Use my screen as it is now".
+function Set-ScreenAsNow {
+    $screen = Get-CurrentScreen
+    $scale = Get-CurrentScale
+    Select-Choice $script:Ui.ModeScreen $screen (Format-Screen $screen)
+    if ($scale) { Select-Choice $script:Ui.ModeScale $scale "$scale%" }
+    foreach ($chip in $script:Ui.ModeScreens.Children) {
+        $now = @($script:ScreenList | Where-Object { $_.Id -eq $chip.Tag.Id })
+        if ($chip.Tag.Main -or -not $now.Count) { continue }
+        $chip.Tag.On = [bool]$now[0].Active
+        Show-ScreenChip $chip
+    }
 }
 
 
@@ -3973,7 +4851,7 @@ function Enable-ListWheel($Box) {
 function Add-AppRow([string]$Key, $App) {
     $row = [System.Windows.Markup.XamlReader]::Parse($RowXaml)
     $row.Tag = @{
-        Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom; Screen = "$($App.Screen)"
+        On = (Get-DraftOnSet $Key $App); Key = $Key; Path = $App.Path; Folder = $App.Folder; Url = $App.Url; Custom = [bool]$App.Custom; Screen = "$($App.Screen)"
         Names = @(@($App.Processes) + @($App.CloseAlso) | Where-Object { $_ })
     }
     $box = $row.FindName('AppName')
@@ -3985,8 +4863,7 @@ function Add-AppRow([string]$Key, $App) {
         $box.Foreground = [System.Windows.Media.Brushes]::OrangeRed
         $box.ToolTip = 'Not found on this PC. Remove it, then add it again with Add app.'
     }
-    $row.FindName('Vr').IsChecked = [bool]$App.OnVR
-    $row.FindName('Monitor').IsChecked = [bool]$App.OnMonitor
+    $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$script:SetupMode]
     $row.FindName('Switch').IsChecked = [bool]$App.CloseSwitch
     $row.FindName('All').IsChecked = [bool]$App.CloseAll
     $min = $row.FindName('Min')
@@ -4012,15 +4889,15 @@ function Add-AppRow([string]$Key, $App) {
     Initialize-Row $row
     $remove.Tag = $row
     $remove.Add_Click({ $script:Ui.AppList.Children.Remove($this.Tag); Invoke-Safely { Update-SetupHints } })
-    foreach ($column in 'Vr', 'Monitor') { $row.FindName($column).Add_Click({ Invoke-Safely { Update-SetupHints } }) }
+    $row.FindName('Open').Add_Click({ Invoke-Safely { Update-SetupHints } })
     [void]$script:Ui.AppList.Children.Add($row)
     Update-SetupHints
 }
 
 # The line under a Sim choice: says which of your apps it will actually set.
-function Get-SimHint([string]$SimId, [string]$Column) {
+function Get-SimHint([string]$SimId) {
     if (-not $SimId -or -not $Sims.Contains($SimId)) { return 'Starts CrewChief and SimHub ready for this sim' }
-    $on = @($script:Ui.AppList.Children | Where-Object { $_.FindName($Column).IsChecked } | ForEach-Object { $_.Tag.Key })
+    $on = @($script:Ui.AppList.Children | Where-Object { $_.FindName('Open').IsChecked } | ForEach-Object { $_.Tag.Key })
     $chief = [bool]$Sims[$SimId].Chief
     $sets = @()
     if ($chief -and $on -contains 'Chief') { $sets += 'CrewChief' }
@@ -4040,21 +4917,25 @@ function Get-ListedFields {
 }
 
 function Update-SetupHints {
-    foreach ($prefix in 'Vr', 'Monitor') {
-        $script:Ui["${prefix}SimHint"].Text = Get-SimHint (Get-Choice $script:Ui["${prefix}Sim"]) $prefix
+    if ($script:Loading) { return }
+    $script:Ui.ModeSimHint.Text = Get-SimHint (Get-Choice $script:Ui.ModeSim)
+    $script:Ui.ProfilesButton.Visibility = $(if (@(Get-ListedFields).Count) { 'Visible' } else { 'Collapsed' })
+}
+
+# Setup's other screens take its place until you go back.
+function Show-SetupPart([string]$Name) {
+    foreach ($page in 'SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage') {
+        $script:Ui[$page].Visibility = $(if ($page -eq $Name) { 'Visible' } else { 'Collapsed' })
     }
-    $show = 'Collapsed'
-    if (@(Get-ListedFields).Count) { $show = 'Visible' }
-    $script:Ui.ProfilesButton.Visibility = $show
 }
 
 # ---------------- App profiles page ----------------
 
-$script:Draft = @{ VR = @{}; Monitor = @{} }   # profile entries while Setup is open
-$script:ScreenList = @()                       # connected screens while Setup is open
-$script:MultiScreen = $false
-
+# What each app loads in the mode that shows.
 function Open-ProfilePage {
+    Save-ModeDraft
+    $draft = $script:Drafts[$script:SetupMode]
+    $script:Ui.ProfileTitle.Text = "App profiles for $(Get-FreeName $draft.Name @())"
     $script:Ui.ProfileList.Children.Clear()
     $names = @{}
     foreach ($row in $script:Ui.AppList.Children) { $names[$row.Tag.Key] = $row.FindName('AppName').Text }
@@ -4064,42 +4945,145 @@ function Open-ProfilePage {
         $row.Tag = $id
         $row.FindName('FieldApp').Text = [string]$names[$field.App]
         $row.FindName('FieldName').Text = $field.Label
-        foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-            $value = "$($script:Draft[$pair.Mode][$id])"
-            if ($field.Choices) {
-                $box = $row.FindName("$($pair.Ui)Pick")
-                $values = @('') + @($field.Choices)
-                $labels = @('Leave as it is') + @($field.Choices | ForEach-Object { "Profile $_" })
-                Set-Choices $box $labels $values $value $value
-                Enable-ListWheel $box
-                $box.Visibility = 'Visible'
-                $row.FindName("$($pair.Ui)Frame").Visibility = 'Collapsed'
-            } else {
-                $row.FindName("$($pair.Ui)Text").Text = $value
-            }
+        $value = "$($draft.Profiles[$id])"
+        if ($field.Choices) {
+            $box = $row.FindName('ValuePick')
+            $values = @('') + @($field.Choices)
+            $labels = @('Leave as it is') + @($field.Choices | ForEach-Object { "Profile $_" })
+            Set-Choices $box $labels $values $value $value
+            Enable-ListWheel $box
+            $box.Visibility = 'Visible'
+            $row.FindName('ValueFrame').Visibility = 'Collapsed'
+        } else {
+            $row.FindName('ValueText').Text = $value
         }
         Initialize-Row $row
         [void]$script:Ui.ProfileList.Children.Add($row)
     }
-    $script:Ui.SetupPage.Visibility = 'Collapsed'
-    $script:Ui.ProfilePage.Visibility = 'Visible'
+    Show-SetupPart 'ProfilePage'
 }
 
 function Close-ProfilePage {
+    $draft = $script:Drafts[$script:SetupMode]
     foreach ($row in $script:Ui.ProfileList.Children) {
         $id = "$($row.Tag)"
-        foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-            if ($ProfileFields[$id].Choices) { $typed = Get-Choice $row.FindName("$($pair.Ui)Pick") }
-            else { $typed = $row.FindName("$($pair.Ui)Text").Text }
-            $script:Draft[$pair.Mode][$id] = Format-ProfileValue $id $typed
-        }
+        if ($ProfileFields[$id].Choices) { $typed = Get-Choice $row.FindName('ValuePick') } else { $typed = $row.FindName('ValueText').Text }
+        $value = Format-ProfileValue $id $typed
+        if ($value) { $draft.Profiles[$id] = $value } else { $draft.Profiles.Remove($id) }
     }
-    $script:Ui.ProfilePage.Visibility = 'Collapsed'
-    $script:Ui.SetupPage.Visibility = 'Visible'
+    Show-SetupPart 'SetupPage'
 }
 
 # One line of text for a set of profile entries, to tell whether anything changed.
 function Format-ProfileSet($Set) { return (@($ProfileFields.Keys | ForEach-Object { "$($Set[$_])" }) -join '|') }
+
+# ---------------- Options page ----------------
+
+function Open-OptionsPage {
+    Save-ModeDraft
+    $values = @('') + @($script:DraftOrder)
+    $labels = @('Choose for me') + @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
+    if ($values -notcontains $script:NormalDraft) { $script:NormalDraft = '' }
+    Set-Choices $script:Ui.NormalPick $labels $values $script:NormalDraft ''
+    Show-SetupPart 'OptionsPage'
+}
+
+function Close-OptionsPage {
+    $script:NormalDraft = Get-Choice $script:Ui.NormalPick
+    Show-SetupPart 'SetupPage'
+}
+
+# ---------------- Quiet PC page ----------------
+
+function New-QuietHeading([string]$Text, [string]$Color, [double]$Size) {
+    $line = New-Object System.Windows.Controls.TextBlock
+    $line.Text = $Text
+    $line.FontSize = $Size
+    $line.TextWrapping = 'Wrap'
+    $line.Margin = New-Object System.Windows.Thickness(10, 8, 10, 6)
+    $line.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $Color)
+    [void]$script:Ui.QuietList.Children.Add($line)
+}
+
+# Lists what is on this PC first, then names what else it knows.
+function Build-QuietList {
+    $script:Ui.QuietList.Children.Clear()
+    $items = @(Get-QuietItems $script:QuietDraft.Own)
+    $found = Find-QuietApps $items
+    $rest = @()
+    foreach ($group in 'cloud', 'launch', 'daily') {
+        $here = @($items | Where-Object { $_.Group -eq $group -and $found[$_.Key] })
+        $rest += @($items | Where-Object { $_.Group -eq $group -and -not $found[$_.Key] } | ForEach-Object { $_.Label })
+        New-QuietHeading $QuietGroups[$group] 'Lime' 15.5
+        if (-not $here.Count) { New-QuietHeading 'None of these are on this PC.' 'Soft' 12.5; continue }
+        # Suggested ones first.
+        foreach ($item in @(@($here | Where-Object { $_.Yes }) + @($here | Where-Object { -not $_.Yes }))) {
+            $row = [System.Windows.Markup.XamlReader]::Parse($PickXaml)
+            $row.Tag = $item.Key
+            $row.FindName('PickName').Text = $item.Label
+            $note = $found[$item.Key]
+            if ($item.Yes -and -not $item.Path) { $note = "$note. Suggested" }
+            if ($item.Note) { $note = "$note. $($item.Note)" }
+            $row.FindName('PickNote').Text = $note.TrimEnd('.')
+            $row.FindName('Pick').IsChecked = Test-QuietPicked $item $script:QuietDraft.Picks
+            Initialize-Row $row
+            [void]$script:Ui.QuietList.Children.Add($row)
+        }
+    }
+    if ($rest.Count) { New-QuietHeading "Also known, once they are on this PC: $($rest -join ', ')." 'Soft' 12 }
+}
+
+function Open-QuietPage {
+    Save-ModeDraft
+    $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
+    try { Build-QuietList } finally { $script:Window.Cursor = $null }
+    $script:Ui.QuietScroll.ScrollToTop()
+    Show-SetupPart 'QuietPage'
+}
+
+function Save-QuietPicks {
+    foreach ($row in $script:Ui.QuietList.Children) {
+        if ($row -is [System.Windows.Controls.Border] -and $row.Tag) { $script:QuietDraft.Picks["$($row.Tag)"] = [bool]$row.FindName('Pick').IsChecked }
+    }
+}
+
+function Close-QuietPage {
+    Save-QuietPicks
+    Show-SetupPart 'SetupPage'
+}
+
+# A program of your own for Quiet PC to close.
+function Add-QuietApp {
+    $pick = New-Object Microsoft.Win32.OpenFileDialog
+    $pick.Title = 'Pick a program to close while you race, or its desktop shortcut'
+    $pick.Filter = 'Programs and shortcuts|*.exe;*.lnk'
+    if ($pick.ShowDialog($script:Window) -ne $true) { return }
+    Add-QuietFile $pick.FileName
+}
+
+function Add-QuietFile([string]$Path) {
+    $problem = Get-PickProblem $Path
+    if ($problem) { Show-Note $problem; return }
+    $name = Get-ExeName $Path
+    if (Find-ListedRow $Path) { Show-Note 'That is one of your racing apps, so its own ticks in Setup decide when it closes.'; return }
+    Save-QuietPicks
+    foreach ($item in @(Get-QuietItems $script:QuietDraft.Own)) {
+        if (-not (Test-NameMatch $name $item.Names) -or ($item.Where -and $Path -notmatch $item.Where)) { continue }
+        $script:QuietDraft.Picks[$item.Key] = $true
+        Build-QuietList
+        return
+    }
+    $label = $name
+    try {
+        $about = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileDescription
+        if ($about -and $about.Trim()) { $label = $about.Trim() }
+    } catch { }
+    $script:QuietDraft.Own = @(@($script:QuietDraft.Own) + @{ Key = 'own_' + [guid]::NewGuid().ToString('N').Substring(0, 8); Label = $label; Path = $Path } | Where-Object { $_ })
+    Build-QuietList
+    $script:Ui.QuietScroll.ScrollToEnd()
+}
+
+# ---------------- opening and closing Setup ----------------
 
 function Open-Setup {
     $labels = @('Leave as it is')
@@ -4109,52 +5093,56 @@ function Open-Setup {
     foreach ($item in $screenList) { $labels += (Format-Screen $item); $values += $item }
     $scaleValues = @('','100','125','150','175','200','225','250','300','350')
     $scaleLabels = @('Leave as it is') + @($scaleValues | Where-Object { $_ } | ForEach-Object { "$_%" })
+    Set-Choices $script:Ui.ModeScreen $labels $values '' ''
+    Set-Choices $script:Ui.ModeScale $scaleLabels $scaleValues '' ''
+    Set-Choices $script:Ui.ModeSim (@('Leave as it is') + @($Sims.Keys | ForEach-Object { $Sims[$_].Name })) (@('') + @($Sims.Keys)) '' ''
 
-    $simLabels = @('Leave as it is') + @($Sims.Keys | ForEach-Object { $Sims[$_].Name })
-    $simValues = @('') + @($Sims.Keys)
+    $script:Drafts = @{}
+    $script:DraftOrder = @($ModeNames)
+    foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
+    $script:NormalDraft = $script:NormalMode
+    $script:QuietDraft = @{ Picks = @{}; Own = @($script:QuietOwn) }
+    foreach ($key in @($script:QuietPicks.Keys)) { $script:QuietDraft.Picks[$key] = $script:QuietPicks[$key] }
+    # The mode you used last shows first.
+    $script:SetupMode = $ModeNames[0]
+    if ($ModeNames -contains (Get-LastMode)) { $script:SetupMode = Get-LastMode }
+
     $script:Ui.AppList.Children.Clear()
-
-    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-        $want = $Screens[$pair.Mode]
-        $script:Draft[$pair.Mode] = @{}
-        foreach ($id in @($want.Profiles.Keys)) { $script:Draft[$pair.Mode][$id] = $want.Profiles[$id] }
-        $other = 'Leave as it is'
-        if ($want.Screen) { $other = Format-Screen $want.Screen }
-        Set-Choices $script:Ui["$($pair.Ui)Screen"] $labels $values $want.Screen $other
-        Set-Choices $script:Ui["$($pair.Ui)Scale"] $scaleLabels $scaleValues $want.Scale "$($want.Scale)%"
-        Set-Choices $script:Ui["$($pair.Ui)Sim"] $simLabels $simValues $want.Sim $want.Sim
-    }
-
     Open-ScreenChoices
+    Build-IconList
+    Build-ModeTabs
     foreach ($key in $script:AppOrder) { Add-AppRow $key $Apps[$key] }
-    Update-SetupHints
+    Show-ModeDraft $script:SetupMode
 
     Reset-Look
     $script:Ui.LightBox.IsChecked = $script:Look.Light
     $script:Ui.MatchBox.IsChecked = $script:Look.Match
     $script:Ui.LightBox.IsEnabled = -not $script:Look.Match
     $script:Ui.UpdateBox.IsChecked = $script:CheckUpdates
-    $script:Ui.AiBox.IsChecked = $script:CloseAi
     $script:Ui.VrBox.IsChecked = $script:CloseVr
     $script:Ui.LmuBox.IsChecked = $script:LmuSwap
 
-    if ($script:Configured) {
-        $script:Ui.SetupIntro.Text = 'Change anything below, then press Save.'
-    } else {
-        $script:Ui.SetupIntro.Text = 'Welcome! Pick your screen settings and sim for each mode and check the apps found on this PC. Missing one? Press Can''t find one? or Add app. If VR changes your screen, set Monitor to your normal setting. Nothing is changed until you press Save and choose a mode.'
-    }
+    $script:Ui.SetupIntro.Text = 'Pick a mode, change it, press Save.'
+    $script:Ui.SetupWelcome.Text = 'Welcome! Pick a mode above, choose its screen and sim, and check the apps found on this PC. Missing one? Press Can''t find one? or Add app. If VR changes your screen, set Monitor Gaming to your normal setting. Nothing is changed until you press Save and choose a mode.'
+    $script:Ui.SetupWelcome.Visibility = $(if ($script:Configured) { 'Collapsed' } else { 'Visible' })
+    $script:Ui.HomeTitle.Visibility = 'Collapsed'
+    $script:Ui.SetupTitle.Visibility = 'Visible'
     $script:Ui.HomePage.Visibility = 'Collapsed'
-    $script:Ui.SetupPage.Visibility = 'Visible'
+    $script:Ui.AppScroll.ScrollToTop()
+    Show-SetupPart 'SetupPage'
     Set-WindowPage 'Setup'
 }
 
 function Close-Setup {
     Reset-Look          # Cancel drops a color choice that was only previewed
-    $script:Ui.SetupPage.Visibility = 'Collapsed'
+    Show-SetupPart ''
+    $script:Ui.SetupTitle.Visibility = 'Collapsed'
+    $script:Ui.HomeTitle.Visibility = 'Visible'
     $script:Ui.HomePage.Visibility = 'Visible'
     Set-WindowPage 'Home'
     Update-Cards
 }
+
 
 # The row that already covers a program, if any.
 function Find-ListedRow([string]$Path) {
@@ -4281,21 +5269,24 @@ function Add-FoundApps {
 }
 
 function Save-Setup {
+    Save-ModeDraft
+    $order = @($script:DraftOrder)
     $rows = @()
     foreach ($row in $script:Ui.AppList.Children) {
         $info = $row.Tag
         $label = $row.FindName('AppName').Text.Trim()
         if (-not $label) { $label = Get-ExeName $info.Path }
-        $vr = [bool]$row.FindName('Vr').IsChecked
-        $monitor = [bool]$row.FindName('Monitor').IsChecked
-        if (($vr -or $monitor) -and -not $info.Url -and -not $info.Path) {
+        $opens = @($order | Where-Object { $info.On[$_] })
+        if ($opens.Count -and -not $info.Url -and -not $info.Path) {
             Show-Note "Race Mode cannot find $label. Remove it, then add it again with Add app."
             return
         }
         $min = Get-Choice $row.FindName('Min')
         $rows += [ordered]@{
             key = "$($info.Key)"; label = "$label"; path = "$($info.Path)"; custom = [bool]$info.Custom
-            vr = $vr; monitor = $monitor
+            opensIn = $opens
+            # For version 4, should you go back to it.
+            vr = ($opens -contains 'VR'); monitor = ($opens -contains 'Monitor')
             closeOnSwitch = [bool]$row.FindName('Switch').IsChecked; closeAll = [bool]$row.FindName('All').IsChecked
             startMinimized = [bool]$min; toTray = ($min -eq 'tray')
             opensOn = $(if ($script:MultiScreen) { Get-Choice $row.FindName('OpensOn') } else { "$($info.Screen)" })
@@ -4303,46 +5294,76 @@ function Save-Setup {
     }
     $screenSet = Get-ScreenSetting
     $modes = [ordered]@{}
-    foreach ($pair in @(@{ Mode = 'VR'; Ui = 'Vr' }, @{ Mode = 'Monitor'; Ui = 'Monitor' })) {
-        $modes[$pair.Mode] = [ordered]@{
-            screen = Get-Choice $script:Ui["$($pair.Ui)Screen"]
-            scale  = Get-Choice $script:Ui["$($pair.Ui)Scale"]
-            sim    = Get-Choice $script:Ui["$($pair.Ui)Sim"]
+    $names = @()
+    foreach ($id in $order) {
+        $draft = $script:Drafts[$id]
+        $name = Get-FreeName $draft.Name $names
+        $names += $name
+        $modes[$id] = [ordered]@{
+            name = $name; icon = $draft.Icon; headset = [bool]$draft.Headset
+            screen = $draft.Screen; scale = $draft.Scale; sim = $draft.Sim
             profiles = [ordered]@{}
-            screensOff = @($screenSet[$pair.Mode])
+            screensOff = @($screenSet.Off[$id])
+            quiet = [ordered]@{}
         }
-        foreach ($id in $ProfileFields.Keys) {
-            $value = "$($script:Draft[$pair.Mode][$id])"
-            if ($value) { $modes[$pair.Mode].profiles[$id] = $value }
+        foreach ($field in $ProfileFields.Keys) {
+            $value = "$($draft.Profiles[$field])"
+            if ($value) { $modes[$id].profiles[$field] = $value }
         }
+        foreach ($group in $QuietGroups.Keys) { $modes[$id].quiet[$group] = [bool]$draft.Quiet[$group] }
     }
+    # The mode in use no longer matches the screen and apps once something about it has changed.
     $last = Get-LastMode
     $changed = $false
-    if ($ModeNames -contains $last) {
+    if ($last -and $order -notcontains $last) { $changed = $true }
+    elseif ($ModeNames -contains $last) {
         $old = $Screens[$last]
         $new = $modes[$last]
-        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or
+        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or $old.Headset -ne $new.headset -or
             (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles) -or
             (@($old.Off | Where-Object { $_ }) -join '|') -ne (@($new.screensOff) -join '|'))
     }
+    $added = @($order | Where-Object { $ModeNames -notcontains $_ })
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
-    $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
-    Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
-        screenControl = [bool]$screenSet.Control; screenOrder = $order })
+    $picks = [ordered]@{}
+    foreach ($key in @($script:QuietDraft.Picks.Keys | Sort-Object)) { $picks[$key] = [bool]$script:QuietDraft.Picks[$key] }
+    Save-Settings ([ordered]@{
+        version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@($order | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
+        apps = @($rows); look = $look
+        checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
+        closeAi = [bool]@($order | Where-Object { $script:Drafts[$_].Quiet.ai }).Count
+        quietPicks = $picks
+        quietOwn = @($script:QuietDraft.Own | Where-Object { $_ } | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; path = $_.Path } })
+        screenControl = [bool]$screenSet.Control; screenOrder = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
+    })
     foreach ($saved in @($rows | Where-Object { $_.toTray })) { Remove-XQuits $saved.key }
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
     if ($changed) { Set-LastMode '' }
     Import-Settings
     Close-Setup
-    $script:Ui.StatusText.Text = 'Setup saved. Pick a mode.'
+    $script:Ui.StatusText.Text = 'Setup saved. Pick a mode'
     Write-Log 'Setup saved.'
+    Update-ModeShortcuts $added
     if (-not $script:CheckUpdates) {
         $script:Update = $null
         $script:Ui.UpdateButton.Visibility = 'Collapsed'
     } elseif (-not $NoShow) { Start-UpdateCheck }
 }
+
+# A mode you made gets its own desktop icon. The icons you have follow a new name or picture, and the
+# icon of a mode you deleted goes.
+function Update-ModeShortcuts($Added) {
+    try {
+        [void](Update-Shortcuts)
+        $new = @(Get-ShortcutSet | Where-Object { $_.Run -and @($Added) -contains $_.Run })
+        if (-not $new.Count) { return }
+        $names = @(Add-Shortcuts $new)
+        Write-Log "New on your desktop: $($names -join ', ')."
+    } catch { Write-Log "Could not make the desktop icon: $($_.Exception.Message)" }
+}
+
 
 # ---------------- styles ----------------
 
@@ -4432,9 +5453,8 @@ function Select-Style([string]$Name) {
 
 # ---------------- wiring ----------------
 
-$script:Ui.CloseImage.Source = Get-Picture 'Card Close All.png'
 Read-Look
-Reset-Look          # also loads the VR and Monitor pictures
+Reset-Look
 
 Initialize-StyleWindow
 
@@ -4495,9 +5515,8 @@ $script:Ui.HomePage.Add_IsVisibleChanged({ try {
 $script:Ui.TitleBar.Add_MouseLeftButtonDown({ try { $script:Window.DragMove() } catch { } })
 $script:Ui.MinButton.Add_Click({ $script:Window.WindowState = 'Minimized' })
 $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
-$script:Ui.VrCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'VR' } 'Switching to VR...' } else { Open-Setup } } })
-$script:Ui.MonitorCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-RigMode 'Monitor' } 'Switching to Monitor...' } else { Open-Setup } } })
-$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...' } else { Open-Setup } } })
+$script:Ui.NewCard.Add_Click({ Invoke-Safely { Open-Setup; if ($script:Configured) { Add-ModeDraft } } })
+$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-SwitchScreen } 'Putting your screen back...' } else { Open-Setup } } })
 $script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { [void](Start-CloseAll) } else { Open-Setup } } })
 $script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
 $script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
@@ -4521,8 +5540,21 @@ $script:Ui.AdminShowButton.Add_Click({ Invoke-Safely {
     if ($file) { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$file`"" }
 } })
 $script:Ui.ProfileDoneButton.Add_Click({ Invoke-Safely { Close-ProfilePage } })
-$script:Ui.VrSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
-$script:Ui.MonitorSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
+$script:Ui.ModeSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
+$script:Ui.ModeNameBox.Add_TextChanged({ Invoke-Safely {
+    if ($script:Loading) { return }
+    foreach ($tab in $script:Ui.ModeTabs.Children) { if ($tab.Uid -eq $script:SetupMode) { $tab.Content = Get-TabText $script:Ui.ModeNameBox.Text } }
+} })
+$script:Ui.CopyModeButton.Add_Click({ Invoke-Safely { Add-ModeDraft $script:SetupMode } })
+$script:Ui.DeleteModeButton.Add_Click({ Invoke-Safely { Remove-ModeDraft } })
+$script:Ui.MoveUpButton.Add_Click({ Invoke-Safely { Move-ModeDraft -1 } })
+$script:Ui.MoveDownButton.Add_Click({ Invoke-Safely { Move-ModeDraft 1 } })
+$script:Ui.UseNowButton.Add_Click({ Invoke-Safely { Set-ScreenAsNow } })
+$script:Ui.OptionsButton.Add_Click({ Invoke-Safely { Open-OptionsPage } })
+$script:Ui.OptionsDoneButton.Add_Click({ Invoke-Safely { Close-OptionsPage } })
+$script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
+$script:Ui.QuietAddButton.Add_Click({ Invoke-Safely { Add-QuietApp } })
+$script:Ui.QuietDoneButton.Add_Click({ Invoke-Safely { Close-QuietPage } })
 $script:Ui.BackButton.Add_Click({ Invoke-Safely { Close-FindPage } })
 $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })
 $script:Ui.SearchBox.Add_TextChanged({ Invoke-Safely { Search-FindPage } })
@@ -4548,6 +5580,7 @@ $script:Window.Add_ContentRendered({
             Initialize-SettingsFolder
             try { Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value "Race Mode $AppVersion, $(Get-Date)" -Encoding UTF8 } catch { }
             Import-Settings
+            Repair-Quiet
         }
         finally { $script:Ui.HomePage.IsEnabled = $true; $script:Ui.StylePick.IsEnabled = $true }
         Reset-Look
@@ -4562,8 +5595,9 @@ $script:Window.Add_ContentRendered({
 
         Update-Cards
         if (-not $script:Configured) { Open-Setup; return }
-        if ($Run -eq 'VR' -or $Run -eq 'Monitor') {
-            Invoke-Locked { Invoke-RigMode $Run } "Switching to $Run..."
+        $asked = $(if ('Screen', 'Close' -contains $Run) { '' } else { Find-Mode $Run })
+        if ($asked) {
+            Invoke-Locked { Invoke-RigMode $asked } "Switching to $(Get-ModeName $asked)..."
         } elseif ($Run -eq 'Screen') {
             Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...'
         } elseif ($Run -eq 'Close') {
@@ -4577,6 +5611,13 @@ $script:Window.Add_ContentRendered({
         }
     }
 })
+
+# Windows asks for this once, the first time it starts after a race that did not end with Close All Apps.
+if ($Run -eq 'Quiet' -and -not $NoShow) {
+    Initialize-SettingsFolder
+    Repair-Quiet
+    exit
+}
 
 if (-not $NoShow) {
     [void]$script:Window.ShowDialog()

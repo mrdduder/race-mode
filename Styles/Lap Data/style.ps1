@@ -2,10 +2,7 @@
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
 $IconTag = 'Lap Data 4.8.3'     # ends the names of this style's desktop icons
-$PinLogHeight = 0               # the log takes what the pin steps leave
-$LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
-$LightLit = ' Light'            # picture for the lit card in light mode
-$DarkLit = ' Lit'               # picture for the lit card in dark mode
+$ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
     Dark = @'
@@ -13,6 +10,7 @@ $ThemeXaml = @{
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <SolidColorBrush x:Key="Back" Color="#FF0A0C0E"/>
   <SolidColorBrush x:Key="Edge" Color="#FF232A30"/>
+  <SolidColorBrush x:Key="Board" Color="#FF0D1013"/>
   <SolidColorBrush x:Key="Panel" Color="#FF101417"/>
   <SolidColorBrush x:Key="Field" Color="#FF1B2126"/>
   <SolidColorBrush x:Key="FieldBack" Color="#FF0A0C0E"/>
@@ -76,6 +74,7 @@ $ThemeXaml = @{
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <SolidColorBrush x:Key="Back" Color="#FFF4F6F8"/>
   <SolidColorBrush x:Key="Edge" Color="#FFD3DAE0"/>
+  <SolidColorBrush x:Key="Board" Color="#FFFAFBFC"/>
   <SolidColorBrush x:Key="Panel" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="Field" Color="#FFEDF1F4"/>
   <SolidColorBrush x:Key="FieldBack" Color="#FFF4F6F8"/>
@@ -143,28 +142,141 @@ $MainXaml = @'
         Background="Transparent" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI" FontSize="13.5" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="Card" TargetType="Button">
+    <!-- The buttons down the side of the main screen -->
+    <Style x:Key="Mode" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="Background" Value="{DynamicResource CardBg}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
       <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="58"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Grid x:Name="Root" Background="Transparent" Margin="0,0,0,7">
-              <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
-              <Border x:Name="Bar" Width="5" HorizontalAlignment="Left" Background="{DynamicResource LitEdge}" Visibility="Collapsed"/>
-              <Border x:Name="Shade" Background="{DynamicResource Overlay}" CornerRadius="10" Opacity="0.55" Visibility="Collapsed"/>
-              <ContentPresenter/>
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Face" Margin="0" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/>
+              <Border x:Name="Shade" Margin="0" Background="{DynamicResource Overlay}" CornerRadius="8" Opacity="0.6" Visibility="Collapsed"/>
+              <ContentPresenter Margin="0"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="Tag" Value="On">
                 <Setter TargetName="Face" Property="Background" Value="{DynamicResource LitBg}"/>
                 <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource LitEdge}"/>
-                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Face" Property="BorderThickness" Value="4,1,1,1"/>
               </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Root" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="On">
+          <Setter Property="Height" Value="74"/>
+          <Setter Property="Foreground" Value="{DynamicResource LitText}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="NewMode" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Lime}"/>
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="46"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Face" Margin="0" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/>
+              <Border x:Name="Shade" Margin="0" Background="{DynamicResource Overlay}" CornerRadius="8" Opacity="0.6" Visibility="Collapsed"/>
+              <ContentPresenter Margin="0"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Root" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SwitchMode" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Lime}"/>
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="50"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Face" Margin="0" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/>
+              <Border x:Name="Shade" Margin="0" Background="{DynamicResource Overlay}" CornerRadius="8" Opacity="0.6" Visibility="Collapsed"/>
+              <ContentPresenter Margin="0"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Root" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CloseMode" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource CloseInk}"/>
+      <Setter Property="Background" Value="{DynamicResource CloseFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CloseEdge}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="60"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Face" Margin="0" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/>
+              <Border x:Name="Shade" Margin="0" Background="{DynamicResource Overlay}" CornerRadius="8" Opacity="0.6" Visibility="Collapsed"/>
+              <ContentPresenter Margin="0"/>
+            </Grid>
+            <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Shade" Property="Visibility" Value="Visible"/>
               </Trigger>
@@ -183,11 +295,6 @@ $MainXaml = @'
       </Setter>
     </Style>
 
-    <Style x:Key="CloseCard" TargetType="Button" BasedOn="{StaticResource Card}">
-      <Setter Property="Foreground" Value="{DynamicResource CloseInk}"/>
-      <Setter Property="Background" Value="{DynamicResource CloseFill}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource CloseEdge}"/>
-    </Style>
 
     <Style x:Key="Pill" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource BtnText}"/>
@@ -507,10 +614,14 @@ $MainXaml = @'
       </Grid.RowDefinitions>
 
       <Grid x:Name="TitleBar" Background="Transparent" Height="60" Margin="0">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
+        <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Lime}" VerticalAlignment="Center" Margin="0,2,12,0"/>
           <TextBlock Text="R&#x2009;A&#x2009;C&#x2009;E&#x2009;&#x2002;M&#x2009;O&#x2009;D&#x2009;E" FontFamily="{DynamicResource HeadFont}" FontSize="24" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
           <TextBlock Text="4.8.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
+          <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="SetupIntro" FontSize="13.5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,7,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -518,6 +629,8 @@ $MainXaml = @'
             <TextBlock x:Name="StyleLabel" Text="Style" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Button x:Name="StylePick" Style="{StaticResource Pill}" Height="30" FontSize="13" Padding="10,0" Margin="0,0,10,0" VerticalAlignment="Center"
                     ToolTip="See every style and pick one"/>
+            <Button x:Name="OptionsButton" Style="{StaticResource Pill}" Content="Options" Height="30" FontSize="13" Padding="14,0" Margin="0,0,10,0" VerticalAlignment="Center"
+                    ToolTip="Colors, updates and closing" Visibility="{Binding Visibility, ElementName=SetupPage}"/>
             <Button x:Name="MinButton" Style="{StaticResource Chrome}" Content="&#x2013;" ToolTip="Minimize"/>
             <Button x:Name="CloseButton" Style="{StaticResource Chrome}" Content="&#x2715;" ToolTip="Close"/>
           </StackPanel>
@@ -526,93 +639,67 @@ $MainXaml = @'
 
       <!-- Home -->
       <Grid x:Name="HomePage" Grid.Row="1">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,7" Height="28">
-          <TextBlock Text="DELTA" Width="52" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Extra}" VerticalAlignment="Center"/>
-          <Grid>
-            <Path Data="M0.0,14.2 L26.0,13.5 L52.0,10.8 L78.0,14.6 L104.0,10.6 L130.0,11.2 L156.0,15.2 L182.0,12.0 L208.0,13.0 L234.0,14.5 L260.0,10.9 L286.0,10.3 L312.0,12.6 L338.0,12.7 L364.0,15.2 L390.0,12.6 L416.0,10.8 L442.0,7.8 L468.0,8.3 L494.0,12.6 L520.0,14.0 L546.0,16.9 L572.0,16.4 L598.0,19.1 L624.0,16.0 L650.0,14.6 L676.0,16.7 L702.0,19.2 L728.0,19.0 L754.0,15.8 L780.0,14.2 L780,28 L0,28 Z" Stretch="Fill" Fill="{DynamicResource Extra}" Opacity="0.18"/>
-            <Path Data="M0.0,14.2 L26.0,13.5 L52.0,10.8 L78.0,14.6 L104.0,10.6 L130.0,11.2 L156.0,15.2 L182.0,12.0 L208.0,13.0 L234.0,14.5 L260.0,10.9 L286.0,10.3 L312.0,12.6 L338.0,12.7 L364.0,15.2 L390.0,12.6 L416.0,10.8 L442.0,7.8 L468.0,8.3 L494.0,12.6 L520.0,14.0 L546.0,16.9 L572.0,16.4 L598.0,19.1 L624.0,16.0 L650.0,14.6 L676.0,16.7 L702.0,19.2 L728.0,19.0 L754.0,15.8 L780.0,14.2" Stretch="Fill" Stroke="{DynamicResource Extra}" StrokeThickness="1.8" Margin="0,5,0,5"/>
-          </Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="288"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+
+        <!-- The modes -->
+        <DockPanel x:Name="Cards" Margin="0">
+          <Button x:Name="CloseCard" DockPanel.Dock="Bottom" Style="{StaticResource CloseMode}" Margin="0,8,0,0"
+                  ToolTip="Closes your racing apps when you are done for the day">
+            <Grid Margin="18,0,12,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M20 4V16M13.5 8.5A11 11 0 1 0 26.5 8.5" Stroke="{DynamicResource CloseEdge}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+              <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0"><TextBlock Text="Close All Apps" FontSize="17" FontWeight="SemiBold"/></Viewbox>
+            </Grid>
+          </Button>
+          <Button x:Name="SwitchCard" DockPanel.Dock="Bottom" Style="{StaticResource SwitchMode}" Margin="0,8,0,0"
+                  ToolTip="Puts your normal screen back. No apps are opened or closed.">
+            <Grid Margin="18,0,12,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M7 11H31M25 5L31 11L25 17M33 24H9M15 18L9 24L15 30" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+              <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0"><TextBlock Text="Back to normal screen" FontSize="14.5" FontWeight="SemiBold"/></Viewbox>
+            </Grid>
+          </Button>
+          <ScrollViewer x:Name="ModeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+              <StackPanel x:Name="ModeList"/>
+              <Button x:Name="NewCard" Style="{StaticResource NewMode}" Margin="0"
+                      ToolTip="Make a mode of your own, with its own screen, sim and apps">
+                <Grid Margin="18,0,12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M20 7V27M10 17H30" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+                  <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0"><TextBlock Text="New mode" FontSize="14.5" FontWeight="SemiBold"/></Viewbox>
+                </Grid>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
         </DockPanel>
-        <Grid x:Name="Cards" Grid.Row="1" >
-          <Grid.RowDefinitions><RowDefinition Height="92"/><RowDefinition Height="92"/><RowDefinition Height="52"/><RowDefinition Height="92"/></Grid.RowDefinitions>
-          <Button x:Name="VrCard" Grid.Row="0" Style="{StaticResource Card}">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Image x:Name="VrImage" Width="38" Height="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock x:Name="VrTitle" Text="VR Gaming" FontFamily="{DynamicResource HeadFont}" FontSize="19" /></Viewbox>
-<TextBlock x:Name="VrSimName" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource VrAccent}" MinHeight="20" MaxWidth="200" HorizontalAlignment="Left" TextWrapping="Wrap"/>
-<TextBlock x:Name="VrDetail" Foreground="{DynamicResource DetailText}" FontSize="12" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-                </StackPanel>
-                <Border CornerRadius="4" Background="{DynamicResource BadgeBg}" Padding="7,2" Visibility="{Binding Visibility, ElementName=VrBadge}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,7,0"><TextBlock x:Name="VrBadge" Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BadgeText}" Visibility="Hidden"/></Border>
-              </Grid>
-              <Canvas Grid.Column="1" Width="534" Height="88" HorizontalAlignment="Left" ClipToBounds="True" IsHitTestVisible="False"><Path Data="M0,0 V88" Stroke="{DynamicResource Line}" StrokeThickness="1"/><Path Data="M0,22 H534 M0,50 H534 M0,78 H534" Stroke="{DynamicResource Line}" StrokeThickness="1" Opacity="0.5"/><Path Data="M0.0,22.0 L22.0,22.0 L28.0,78.0 L48.0,78.0 L62.0,22.0 L122.0,22.0 L128.0,78.0 L144.0,78.0 L160.0,22.0 L190.0,22.0 L195.0,78.0 L207.0,78.0 L221.0,22.0 L273.0,22.0 L279.0,78.0 L299.0,78.0 L313.0,22.0 L373.0,22.0 L379.0,78.0 L395.0,78.0 L411.0,22.0 L441.0,22.0 L446.0,78.0 L458.0,78.0 L472.0,22.0 L524.0,22.0 L530.0,78.0 L534.0,78.0 L534,84 L0,84 Z" Fill="{DynamicResource VrAccent}" Opacity="0.16"/><Path Data="M0.0,22.0 L28.0,22.0 L34.0,78.0 L54.0,78.0 L68.0,22.0 L128.0,22.0 L134.0,78.0 L150.0,78.0 L166.0,22.0 L196.0,22.0 L201.0,78.0 L213.0,78.0 L227.0,22.0 L279.0,22.0 L285.0,78.0 L305.0,78.0 L319.0,22.0 L379.0,22.0 L385.0,78.0 L401.0,78.0 L417.0,22.0 L447.0,22.0 L452.0,78.0 L464.0,78.0 L478.0,22.0 L530.0,22.0 L534.0,78.0" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="3,3"/><Path Data="M0.0,22.0 L22.0,22.0 L28.0,78.0 L48.0,78.0 L62.0,22.0 L122.0,22.0 L128.0,78.0 L144.0,78.0 L160.0,22.0 L190.0,22.0 L195.0,78.0 L207.0,78.0 L221.0,22.0 L273.0,22.0 L279.0,78.0 L299.0,78.0 L313.0,22.0 L373.0,22.0 L379.0,78.0 L395.0,78.0 L411.0,22.0 L441.0,22.0 L446.0,78.0 L458.0,78.0 L472.0,22.0 L524.0,22.0 L530.0,78.0 L534.0,78.0" Stroke="{DynamicResource VrAccent}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M336,2 V86" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="4,3"/><Ellipse Canvas.Left="331" Canvas.Top="17.0" Width="10" Height="10" Fill="{DynamicResource VrAccent}" Stroke="{DynamicResource Text}" StrokeThickness="1.5"/><Border Canvas.Left="346" Canvas.Top="8" Background="{DynamicResource Back}" CornerRadius="5" Padding="7,2"><TextBlock x:Name="VrChip" Text="-- Hz" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource VrAccent}"/></Border><TextBlock Canvas.Left="7" Canvas.Top="3" Text="THROTTLE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource VrAccent}"/></Canvas>
-            </Grid>
-          </Button>
-          <Button x:Name="MonitorCard" Grid.Row="1" Style="{StaticResource Card}">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Image x:Name="MonitorImage" Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock x:Name="MonitorTitle" Text="Monitor Gaming" FontFamily="{DynamicResource HeadFont}" FontSize="19" /></Viewbox>
-<TextBlock x:Name="MonitorSimName" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MonAccent}" MinHeight="20" MaxWidth="200" HorizontalAlignment="Left" TextWrapping="Wrap"/>
-<TextBlock x:Name="MonitorDetail" Foreground="{DynamicResource DetailText}" FontSize="12" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-                </StackPanel>
-                <Border CornerRadius="4" Background="{DynamicResource BadgeBg}" Padding="7,2" Visibility="{Binding Visibility, ElementName=MonitorBadge}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,7,0"><TextBlock x:Name="MonitorBadge" Text="LAST USED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BadgeText}" Visibility="Hidden"/></Border>
-              </Grid>
-              <Canvas Grid.Column="1" Width="534" Height="88" HorizontalAlignment="Left" ClipToBounds="True" IsHitTestVisible="False"><Path Data="M0,0 V88" Stroke="{DynamicResource Line}" StrokeThickness="1"/><Path Data="M0,22 H534 M0,50 H534 M0,78 H534" Stroke="{DynamicResource Line}" StrokeThickness="1" Opacity="0.5"/><Path Data="M0.0,60.0 L0.4,49.8 L10.7,45.3 L20.9,41.4 L31.1,37.9 L41.3,34.6 L51.6,31.6 L61.8,28.7 L80.0,70.0 L86.0,66.0 L97.6,55.3 L109.1,49.8 L120.7,45.3 L132.2,41.4 L143.8,37.9 L155.3,34.6 L166.9,31.6 L178.4,28.7 L198.0,70.0 L204.0,66.0 L213.6,55.3 L223.1,49.8 L232.7,45.3 L242.2,41.4 L251.8,37.9 L261.3,34.6 L270.9,31.6 L280.4,28.7 L298.0,70.0 L304.0,66.0 L316.2,55.3 L328.4,49.8 L340.7,45.3 L352.9,41.4 L365.1,37.9 L377.3,34.6 L389.6,31.6 L401.8,28.7 L422.0,70.0 L428.0,66.0 L438.7,55.3 L449.3,49.8 L460.0,45.3 L470.7,41.4 L481.3,37.9 L492.0,34.6 L502.7,31.6 L513.3,28.7 L532.0,70.0 L534,84 L0,84 Z" Fill="{DynamicResource MonAccent}" Opacity="0.16"/><Path Data="M0.0,60.0 L7.4,49.8 L17.7,45.3 L27.9,41.4 L38.1,37.9 L48.3,34.6 L58.6,31.6 L68.8,28.7 L87.0,70.0 L93.0,66.0 L104.6,55.3 L116.1,49.8 L127.7,45.3 L139.2,41.4 L150.8,37.9 L162.3,34.6 L173.9,31.6 L185.4,28.7 L205.0,70.0 L211.0,66.0 L220.6,55.3 L230.1,49.8 L239.7,45.3 L249.2,41.4 L258.8,37.9 L268.3,34.6 L277.9,31.6 L287.4,28.7 L305.0,70.0 L311.0,66.0 L323.2,55.3 L335.4,49.8 L347.7,45.3 L359.9,41.4 L372.1,37.9 L384.3,34.6 L396.6,31.6 L408.8,28.7 L429.0,70.0 L435.0,66.0 L445.7,55.3 L456.3,49.8 L467.0,45.3 L477.7,41.4 L488.3,37.9 L499.0,34.6 L509.7,31.6 L520.3,28.7 L534.0,70.0" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="3,3"/><Path Data="M0.0,60.0 L0.4,49.8 L10.7,45.3 L20.9,41.4 L31.1,37.9 L41.3,34.6 L51.6,31.6 L61.8,28.7 L80.0,70.0 L86.0,66.0 L97.6,55.3 L109.1,49.8 L120.7,45.3 L132.2,41.4 L143.8,37.9 L155.3,34.6 L166.9,31.6 L178.4,28.7 L198.0,70.0 L204.0,66.0 L213.6,55.3 L223.1,49.8 L232.7,45.3 L242.2,41.4 L251.8,37.9 L261.3,34.6 L270.9,31.6 L280.4,28.7 L298.0,70.0 L304.0,66.0 L316.2,55.3 L328.4,49.8 L340.7,45.3 L352.9,41.4 L365.1,37.9 L377.3,34.6 L389.6,31.6 L401.8,28.7 L422.0,70.0 L428.0,66.0 L438.7,55.3 L449.3,49.8 L460.0,45.3 L470.7,41.4 L481.3,37.9 L492.0,34.6 L502.7,31.6 L513.3,28.7 L532.0,70.0" Stroke="{DynamicResource MonAccent}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M336,2 V86" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="4,3"/><Ellipse Canvas.Left="331" Canvas.Top="42.0" Width="10" Height="10" Fill="{DynamicResource MonAccent}" Stroke="{DynamicResource Text}" StrokeThickness="1.5"/><Border Canvas.Left="346" Canvas.Top="8" Background="{DynamicResource Back}" CornerRadius="5" Padding="7,2"><TextBlock x:Name="MonitorChip" Text="-- Hz" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource MonAccent}"/></Border><TextBlock Canvas.Left="7" Canvas.Top="3" Text="SPEED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MonAccent}"/></Canvas>
-            </Grid>
-          </Button>
-          <Button x:Name="SwitchCard" Grid.Row="2" Style="{StaticResource Card}" ToolTip="Set your Monitor screen settings. No apps are opened or closed.">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="234"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Path Data="M3,9 H27 M20,2 L27,9 L20,16 M29,25 H5 M12,18 L5,25 L12,32" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="30" Height="30" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              <Grid Grid.Column="1"><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="48"><TextBlock Text="Switch VR to Monitor" FontSize="18" TextAlignment="Left" Foreground="{DynamicResource Lime}" FontFamily="{DynamicResource HeadFont}" VerticalAlignment="Center"/></Viewbox></Grid>
-              <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="14,0,8,0">
-<TextBlock Text="Screen settings only" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap"/>
-<TextBlock Text="Doesn't open or close any apps" FontSize="12" Opacity="0.75" HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" Margin="0,1,0,0"/>
-              </StackPanel>
-            </Grid>
-          </Button>
-          <Button x:Name="CloseCard" Grid.Row="3" Style="{StaticResource CloseCard}">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="308"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Image x:Name="CloseImage" Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="40"><TextBlock Text="Close All Apps" FontFamily="{DynamicResource HeadFont}" FontSize="19" /></Viewbox>
-<TextBlock Text="Done for the day" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource CloseSim}" HorizontalAlignment="Left"/>
-<TextBlock Text="Closes your racing apps" FontSize="12" Opacity="0.75" HorizontalAlignment="Left" Margin="0,1,0,0"/>
-                </StackPanel>
-                
-              </Grid>
-              <Canvas Grid.Column="1" Width="534" Height="88" HorizontalAlignment="Left" ClipToBounds="True" IsHitTestVisible="False"><Path Data="M0,0 V88" Stroke="{DynamicResource Line}" StrokeThickness="1"/><Path Data="M0,22 H534 M0,50 H534 M0,78 H534" Stroke="{DynamicResource Line}" StrokeThickness="1" Opacity="0.5"/><Path Data="M0.0,78.0 L30.0,78.0 L30.0,78.0 L39.0,48.0 L56.0,63.0 L75.0,78.0 L96.0,78.0 L105.0,33.0 L122.0,55.5 L141.0,78.0 L170.0,78.0 L179.0,42.0 L196.0,60.0 L215.0,78.0 L250.0,78.0 L259.0,24.0 L276.0,51.0 L295.0,78.0 L332.0,78.0 L341.0,18.0 L358.0,48.0 L377.0,78.0 L534.0,78.0 L534,84 L0,84 Z" Fill="{DynamicResource CloseEdge}" Opacity="0.16"/><Path Data="M0.0,78.0 L30.0,78.0 L30.0,78.0 L39.0,48.0 L56.0,63.0 L75.0,78.0 L96.0,78.0 L105.0,33.0 L122.0,55.5 L141.0,78.0 L170.0,78.0 L179.0,42.0 L196.0,60.0 L215.0,78.0 L250.0,78.0 L259.0,24.0 L276.0,51.0 L295.0,78.0 L332.0,78.0 L341.0,18.0 L358.0,48.0 L377.0,78.0 L534.0,78.0" Stroke="{DynamicResource CloseEdge}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M336,2 V86" Stroke="{DynamicResource Soft}" StrokeThickness="1" StrokeDashArray="4,3"/><Ellipse Canvas.Left="331" Canvas.Top="46.3" Width="10" Height="10" Fill="{DynamicResource CloseEdge}" Stroke="{DynamicResource Text}" StrokeThickness="1.5"/><Border Canvas.Left="346" Canvas.Top="8" Background="{DynamicResource Back}" CornerRadius="5" Padding="7,2"><TextBlock Text="STOP" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource CloseEdge}"/></Border><TextBlock Canvas.Left="7" Canvas.Top="3" Text="BRAKE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource CloseEdge}"/></Canvas>
-            </Grid>
-          </Button>
-        </Grid>
-        <Border x:Name="LogPanel" Grid.Row="2" Margin="0,6,0,0">
+
+        <!-- Your apps -->
+        <Border x:Name="LogPanel" Grid.Column="2" Background="{DynamicResource Board}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="18,16,18,18">
           <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="0,3,0,6">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="AppsTab" Style="{StaticResource Tab}" Content="Apps" Tag="On"/>
-                <Button x:Name="LogTab" Style="{StaticResource Tab}" Content="Activity" Margin="6,0,0,0"/>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                <Button x:Name="AppsTab" Style="{StaticResource Tab}" Content="Apps" Tag="On" Height="32" Padding="13,0"/>
+                <Button x:Name="LogTab" Style="{StaticResource Tab}" Content="Activity" Height="32" Padding="13,0" Margin="6,0,0,0"/>
               </StackPanel>
-              <TextBlock x:Name="StatusText" Text="Pick a mode" FontFamily="{DynamicResource HeadFont}" Foreground="{DynamicResource StatusInk}" FontSize="17"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,10,0"/>
+              <StackPanel VerticalAlignment="Center">
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock x:Name="StatusText" Text="Pick a mode" FontFamily="{DynamicResource HeadFont}" FontSize="21" Foreground="{DynamicResource StatusInk}"/></Viewbox>
+                <TextBlock x:Name="StatusDetail" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
             </DockPanel>
-            <ProgressBar x:Name="Progress" DockPanel.Dock="Top" Height="3" Margin="2,0,2,6" IsIndeterminate="True" Visibility="Hidden"
+            <ProgressBar x:Name="Progress" DockPanel.Dock="Top" Height="3" Margin="0,0,0,8" IsIndeterminate="True" Visibility="Hidden"
                          Background="{DynamicResource Track}" Foreground="{DynamicResource Lime}" BorderThickness="0"/>
+            <DockPanel x:Name="Tools" DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False">
+              <Button x:Name="CheckButton" Style="{StaticResource Pill}" Content="Check apps" Height="42" FontSize="13" Padding="14,0" ToolTip="Looks for every app and tells you what is running. Changes nothing."/>
+              <Button x:Name="ShortcutButton" Style="{StaticResource Pill}" Content="Desktop shortcuts" Height="42" FontSize="13" Padding="14,0" Margin="7,0,0,0" ToolTip="Puts an icon on your desktop for every mode"/>
+              <Button x:Name="ReportButton" Style="{StaticResource Pill}" Content="Report a problem" Height="42" FontSize="13" Padding="14,0" Margin="7,0,0,0"/>
+              <Button x:Name="SetupButton" Style="{StaticResource Primary}" Content="Setup" Height="42" FontSize="14" Padding="20,0" DockPanel.Dock="Right"/>
+            </DockPanel>
             <Grid>
               <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto" Margin="-1,-1,-1,0">
                 <StackPanel>
-                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top" Margin="1,1,-6,0"/>
-                  <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="10,4,10,0"/>
+                  <UniformGrid x:Name="StatusList" Columns="2" VerticalAlignment="Top" Margin="1,1,-7,0"/>
+                  <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="2,4,10,0"/>
                 </StackPanel>
               </ScrollViewer>
               <Border x:Name="LogCard" Visibility="Collapsed" Background="{DynamicResource Panel}" CornerRadius="10">
@@ -636,137 +723,169 @@ $MainXaml = @'
             </Grid>
           </DockPanel>
         </Border>
-        <DockPanel x:Name="Tools" Grid.Row="3" Margin="0,10,0,0" LastChildFill="False">
-          <Button x:Name="CheckButton" Style="{StaticResource Pill}" Padding="20,0" Height="40">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,9,0"/>
-              <TextBlock Text="Check apps" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="ShortcutButton" Style="{StaticResource Pill}" Padding="20,0" Margin="8,0,0,0" Height="40">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,9,0"/>
-              <TextBlock Text="Create desktop shortcuts" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="ReportButton" Style="{StaticResource Pill}" Padding="20,0" Margin="8,0,0,0" Height="40" Content="Report a problem"/>
-          <Button x:Name="SetupButton" Style="{StaticResource Primary}" Width="160" DockPanel.Dock="Right" Height="40">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,9,0"/>
-              <TextBlock Text="Setup" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-        </DockPanel>
       </Grid>
 
       <!-- Setup -->
       <Grid x:Name="SetupPage" Grid.Row="1" Visibility="Collapsed">
         <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <DockPanel Margin="10,0,10,10">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Top">
-            <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode"/>
-            <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" Margin="18,0,0,0"
-                      ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
-          </StackPanel>
-          <TextBlock x:Name="SetupIntro" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-        </DockPanel>
+        <WrapPanel x:Name="ModeTabs" Margin="0,0,-6,4"/>
+        <TextBlock x:Name="SetupWelcome" Grid.Row="1" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="6,0,6,8" Visibility="Collapsed"/>
 
-        <StackPanel Grid.Row="1">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="10"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Border x:Name="VrPanel" Background="{DynamicResource Panel}" CornerRadius="10" Padding="18,10">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <TextBlock Text="VR Gaming" Grid.ColumnSpan="2" FontSize="19" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
-                <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="VrScreen" Grid.Row="1" Grid.Column="1"/>
-                <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="VrScale" Grid.Row="2" Grid.Column="1"/>
-                <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="VrSim" Grid.Row="3" Grid.Column="1"/>
-                <TextBlock x:Name="VrSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="14,0,0,0"/>
-                <TextBlock x:Name="VrScreensLabel" Text="Screens" Grid.Row="5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,3,0,0"/>
-                <UniformGrid x:Name="VrScreens" Grid.Row="5" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,0"/>
-              </Grid>
-            </Border>
-            <Border x:Name="MonitorPanel" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="10" Padding="18,10">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <TextBlock Text="Monitor Gaming" Grid.ColumnSpan="2" FontSize="19" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
-                <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="MonitorScreen" Grid.Row="1" Grid.Column="1"/>
-                <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="MonitorScale" Grid.Row="2" Grid.Column="1"/>
-                <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="MonitorSim" Grid.Row="3" Grid.Column="1"/>
-                <TextBlock x:Name="MonitorSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="14,0,0,0"/>
-                <TextBlock x:Name="MonitorScreensLabel" Text="Screens" Grid.Row="5" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,3,0,0"/>
-                <UniformGrid x:Name="MonitorScreens" Grid.Row="5" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,0"/>
-              </Grid>
-            </Border>
-          </Grid>
-          <Border x:Name="ScreenNote" BorderBrush="{DynamicResource Lime}" BorderThickness="1" CornerRadius="10" Padding="14,4,6,4" Margin="0,8,0,0" MinHeight="40">
-            <DockPanel>
-              <Button x:Name="NumbersButton" Style="{StaticResource Pill}" Content="Show screen numbers" DockPanel.Dock="Right" Height="30" FontSize="12.5" Padding="14,0" Margin="12,0,0,0" VerticalAlignment="Center"/>
-              <TextBlock x:Name="ScreenNoteText" Foreground="{DynamicResource Soft}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
-            </DockPanel>
+        <Grid Grid.Row="2">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border x:Name="ModePanel" Background="{DynamicResource Panel}" CornerRadius="10" Padding="18,9,18,8">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,5">
+                <CheckBox x:Name="HeadsetBox" Style="{StaticResource Tick}" Content="Uses a VR headset" DockPanel.Dock="Right" VerticalAlignment="Center"
+                          ToolTip="With this on, your headset apps stay open in this mode. Without it, they are closed."/>
+                <TextBlock Text="This mode" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              </DockPanel>
+              <TextBlock Text="Name" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource Field}" CornerRadius="10" Height="30" Padding="12,0" Margin="0,2">
+                <TextBox x:Name="ModeNameBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="22"/>
+              </Border>
+              <TextBlock Text="Icon" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <UniformGrid x:Name="IconList" Grid.Row="2" Grid.Column="1" Rows="1" Margin="0,3,-4,3"/>
+              <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <ComboBox x:Name="ModeSim" Grid.Row="3" Grid.Column="1"/>
+              <TextBlock x:Name="ModeSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="12,1,0,0"/>
+            </Grid>
           </Border>
-        </StackPanel>
-
-        <DockPanel Grid.Row="2" Margin="0,12,0,8" LastChildFill="False">
-          <TextBlock Text="Your apps" FontSize="20" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="10,0,0,0"/>
-          <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Padding="16,0"/>
-          <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,10,0"/>
-          <Button x:Name="HelpButton" Style="{StaticResource Pill}" Content="Can't find one?" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,10,0"/>
-          <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,10,0" Visibility="Collapsed"/>
-        </DockPanel>
-
-        <Grid x:Name="AppHead" Grid.Row="3" Margin="18,0,26,4">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
-            <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
-          </Grid.ColumnDefinitions>
-          <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
-          <TextBlock Text="Open in VR" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-          <TextBlock Text="Open on Monitor" Grid.Column="2" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-          <TextBlock Text="Close on switch" Grid.Column="3" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-          <TextBlock Text="Close All" Grid.Column="4" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-          <TextBlock Text="Start minimized" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
-          <TextBlock x:Name="OpensHead" Text="Opens on" Grid.Column="6" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <Border x:Name="ScreenPanel" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="10" Padding="18,9,18,8">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,5">
+                <Button x:Name="NumbersButton" Style="{StaticResource Pill}" Content="Show screen numbers" DockPanel.Dock="Right" Height="24" FontSize="11.5" Padding="11,0" VerticalAlignment="Center"/>
+                <TextBlock Text="Screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              </DockPanel>
+              <TextBlock Text="Screen" Grid.Row="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <ComboBox x:Name="ModeScreen" Grid.Row="1" Grid.Column="1"/>
+              <TextBlock Text="Scaling" Grid.Row="2" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <ComboBox x:Name="ModeScale" Grid.Row="2" Grid.Column="1"/>
+              <TextBlock x:Name="ScreensLabel" Text="Screens" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <UniformGrid x:Name="ModeScreens" Grid.Row="3" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,1"/>
+              <Button x:Name="UseNowButton" Grid.Row="4" Grid.ColumnSpan="2" Style="{StaticResource Pill}" Content="Use my screen as it is now" Height="32" FontSize="13" Margin="0,4,0,0"
+                      ToolTip="Fills in the resolution and scaling your screen has at this moment"/>
+              <TextBlock x:Name="ScreenNoteText" Grid.Row="5" Grid.ColumnSpan="2" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="0,2,0,0"/>
+            </Grid>
+          </Border>
         </Grid>
 
-        <ScrollViewer x:Name="AppScroll" Grid.Row="4" VerticalScrollBarVisibility="Visible">
+        <Border x:Name="QuietPanel" Grid.Row="3" Margin="0,10,0,0" Background="{DynamicResource Panel}" CornerRadius="10" Padding="18,8,14,5">
+          <DockPanel>
+            <Button x:Name="QuietButton" Style="{StaticResource Pill}" Content="Choose apps" DockPanel.Dock="Right" Height="32" FontSize="13" Padding="16,0" Margin="12,0,0,3" VerticalAlignment="Center"
+                    ToolTip="See what was found on this PC, and pick what Quiet PC may close"/>
+            <StackPanel>
+              <DockPanel Margin="0,0,0,5">
+                <TextBlock Text="Quiet PC" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" DockPanel.Dock="Left"/>
+                <TextBlock Text="Paused while you race. Put back by Close All Apps." Foreground="{DynamicResource Soft}" FontSize="12" VerticalAlignment="Center" Margin="12,3,0,0"/>
+              </DockPanel>
+              <WrapPanel>
+              <CheckBox x:Name="QuietNotify" Style="{StaticResource Tick}" Content="Pop-up notifications" Margin="0,0,22,4"
+                        ToolTip="Turns on Do Not Disturb in Windows"/>
+              <CheckBox x:Name="QuietCloud" Style="{StaticResource Tick}" Content="Cloud syncing" Margin="0,0,22,4"
+                        ToolTip="OneDrive, Google Drive, Dropbox and others"/>
+              <CheckBox x:Name="QuietLaunch" Style="{StaticResource Tick}" Content="Launchers and updaters" Margin="0,0,22,4"
+                        ToolTip="Epic, EA, Ubisoft, Xbox and others, and programs that check for updates. Never Steam."/>
+              <CheckBox x:Name="QuietDaily" Style="{StaticResource Tick}" Content="Everyday apps" Margin="0,0,22,4"
+                        ToolTip="Teams, Slack, WhatsApp, animated wallpapers and others. Choose apps shows them all."/>
+              <CheckBox x:Name="QuietAi" Style="{StaticResource Tick}" Content="AI apps" Margin="0,0,22,4"
+                        ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan. They stay closed until you open them."/>
+              </WrapPanel>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+
+        <DockPanel Grid.Row="4" Margin="0,10,0,6" LastChildFill="False">
+          <TextBlock Text="Your apps" FontSize="20" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <Button x:Name="AddButton" Style="{StaticResource Pill}" Content="+  Add app" DockPanel.Dock="Right" Padding="16,0"/>
+          <Button x:Name="FindButton" Style="{StaticResource Pill}" Content="Find installed apps" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,8,0"/>
+          <Button x:Name="HelpButton" Style="{StaticResource Pill}" Content="Can't find one?" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,8,0"/>
+          <Button x:Name="ProfilesButton" Style="{StaticResource Pill}" Content="App profiles" DockPanel.Dock="Right" Padding="16,0" Margin="0,0,8,0" Visibility="Collapsed"
+                  ToolTip="Pick which profile an app loads in this mode"/>
+        </DockPanel>
+
+        <Grid x:Name="AppHead" Grid.Row="5" Margin="18,0,26,4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="100"/><ColumnDefinition Width="80"/>
+            <ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
+          <TextBlock Text="Open in this mode" Grid.Column="1" Foreground="{DynamicResource Lime}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock Text="Close on switch" Grid.Column="2" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Close All" Grid.Column="3" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock Text="Start minimized" Grid.Column="4" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="OpensHead" Text="Opens on" Grid.Column="5" Foreground="{DynamicResource Soft}" FontSize="12" HorizontalAlignment="Center"/>
+        </Grid>
+
+        <ScrollViewer x:Name="AppScroll" Grid.Row="6" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="AppList"/>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="True">
-          <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save" Width="130" DockPanel.Dock="Right"/>
-          <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Height="44" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,10,0"/>
-          <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
-                    ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
-          <StackPanel DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center">
-            <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps on switch and Close All"
-                    ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan when you switch mode (VR Gaming or Monitor Gaming) and when you press Close All Apps"/>
-            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps on Monitor and Close All" Margin="0,4,0,0"
-                    ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR when you press Monitor Gaming or Close All Apps"/>
-            <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate LMU graphics per mode" Margin="0,4,0,0"
-                      ToolTip="Le Mans Ultimate: keeps its own graphics settings for each mode and swaps them when you switch. A backup is made each time."/>
+        <DockPanel Grid.Row="7" Margin="0,10,0,0" LastChildFill="False">
+          <Button x:Name="CopyModeButton" Style="{StaticResource Pill}" Content="Copy this mode" Height="42" ToolTip="Makes a new mode that starts the same as this one"/>
+          <Button x:Name="DeleteModeButton" Style="{StaticResource Pill}" Content="Delete this mode" Height="42" Margin="8,0,0,0" ToolTip="Gone once you press Save. Its desktop icon goes too."/>
+          <Button x:Name="MoveUpButton" Style="{StaticResource Pill}" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Height="42" Padding="14,0" Margin="8,0,0,0" ToolTip="Move this mode up on the main screen"/>
+          <Button x:Name="MoveDownButton" Style="{StaticResource Pill}" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Height="42" Padding="14,0" Margin="6,0,0,0" ToolTip="Move this mode down on the main screen"/>
+          <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save" Height="42" Width="130" DockPanel.Dock="Right"/>
+          <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Height="42" Padding="22,0" DockPanel.Dock="Right" Margin="0,0,8,0"/>
+        </DockPanel>
+      </Grid>
+
+      <!-- What holds for every mode -->
+      <Grid x:Name="OptionsPage" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="Options for every mode" FontSize="24" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="10,0,10,12"/>
+        <Border x:Name="OptionsPanel" Grid.Row="1" VerticalAlignment="Top" Background="{DynamicResource Panel}" CornerRadius="10" Padding="20,14">
+          <StackPanel>
+            <TextBlock Text="Colors" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+            <WrapPanel Margin="0,7,0,16">
+              <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode" Margin="0,0,26,0"/>
+              <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
+            </WrapPanel>
+            <TextBlock Text="Your normal screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+            <DockPanel Margin="0,5,0,16">
+              <ComboBox x:Name="NormalPick" DockPanel.Dock="Left" Width="230" VerticalAlignment="Center"/>
+              <TextBlock Text="Back to normal screen and Close All Apps put this mode's screen back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            </DockPanel>
+            <TextBlock Text="Closing and switching" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps in modes without a headset, and on Close All" Margin="0,7,0,0"
+                      ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR"/>
+            <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate Le Mans Ultimate graphics for VR and monitor" Margin="0,8,0,0"
+                      ToolTip="Keeps LMU's own graphics settings for both and swaps them when you switch. A backup is made each time."/>
+            <TextBlock Text="Closed apps are force closed. Save your work first." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="0,9,0,16"/>
+            <TextBlock Text="Updates" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+            <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" Margin="0,7,0,2" ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
           </StackPanel>
-          <TextBlock x:Name="SaveFirst" Text="Closed apps are force closed. Save your work first." FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,12,0"/>
+        </Border>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+          <TextBlock Text="Press Done, then Save." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <Button x:Name="OptionsDoneButton" Style="{StaticResource Primary}" Content="Done" Width="140" DockPanel.Dock="Right"/>
+        </DockPanel>
+      </Grid>
+
+      <!-- What Quiet PC may close -->
+      <Grid x:Name="QuietPage" Grid.Row="1" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Margin="10,0,10,6">
+          <TextBlock Text="Quiet PC" FontSize="24" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+          <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
+                     Text="Found on this PC. A mode closes the ones switched on here if their group is ticked for that mode, and Close All Apps opens them again. Your racing apps are never touched."/>
+        </StackPanel>
+        <ScrollViewer x:Name="QuietScroll" Grid.Row="1" VerticalScrollBarVisibility="Visible">
+          <StackPanel x:Name="QuietList"/>
+        </ScrollViewer>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+          <Button x:Name="QuietAddButton" Style="{StaticResource Pill}" Content="+  Add another program" Height="44" Padding="20,0"/>
+          <Button x:Name="QuietDoneButton" Style="{StaticResource Primary}" Content="Done" Width="140" DockPanel.Dock="Right"/>
+          <TextBlock Text="Press Done, then Save." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="0,0,14,0"/>
         </DockPanel>
       </Grid>
 
@@ -779,15 +898,14 @@ $MainXaml = @'
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="10,0,10,12">
-          <TextBlock Text="App profiles" FontSize="24" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
+          <TextBlock x:Name="ProfileTitle" Text="App profiles" FontSize="24" Foreground="{DynamicResource Lime}" Margin="0,0,0,4"/>
           <TextBlock Foreground="{DynamicResource Soft}" TextWrapping="Wrap"
-                     Text="Optional. Pick what each app loads in each mode. Type names exactly as the app shows them, or leave a box empty to change nothing. It applies to apps that open in that mode; keep Close on switch ticked so they restart with it."/>
+                     Text="Optional. Pick what each app loads in this mode. Type names exactly as the app shows them, or leave a box empty to change nothing. It applies to apps that open in this mode; keep Close on switch ticked so they restart with it."/>
         </StackPanel>
         <Grid Grid.Row="1" Margin="18,0,28,4">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <TextBlock Text="App" Foreground="{DynamicResource Soft}" FontSize="12"/>
-          <TextBlock Text="VR Gaming" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" Margin="6,0"/>
-          <TextBlock Text="Monitor Gaming" Grid.Column="2" Foreground="{DynamicResource Soft}" FontSize="12" Margin="6,0"/>
+          <TextBlock Text="Loads in this mode" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="12" Margin="6,0"/>
         </Grid>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Visible">
           <StackPanel x:Name="ProfileList"/>
@@ -871,6 +989,33 @@ $MainXaml = @'
 </Window>
 '@
 
+# One mode on the main screen.
+$ModeXaml = @'
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{DynamicResource Mode}" Margin="0,0,0,8">
+  <Grid Margin="16,0,12,0">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Viewbox Stretch="Fill" Width="92" HorizontalAlignment="Right" Grid.ColumnSpan="2" Margin="0,2,-12,2" Opacity="0.75" IsHitTestVisible="False">
+      <Canvas Width="110" Height="34">
+        <Path x:Name="TraceFill" Opacity="0.18"><Path.Style><Style TargetType="Path"><Setter Property="Fill" Value="{DynamicResource MonAccent}"/><Style.Triggers><DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="On"><Setter Property="Fill" Value="{DynamicResource LitSim}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path>
+        <Path x:Name="Trace" StrokeThickness="1.6"><Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource MonAccent}"/><Style.Triggers><DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="On"><Setter Property="Stroke" Value="{DynamicResource LitSim}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path>
+      </Canvas>
+    </Viewbox>
+    <Viewbox Grid.Column="0" Width="41" Height="29" VerticalAlignment="Center">
+      <Canvas Width="48" Height="34">
+        <Path x:Name="Icon" StrokeThickness="2.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"><Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource MonAccent}"/><Style.Triggers><DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="On"><Setter Property="Stroke" Value="{DynamicResource LitSim}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path>
+        <Path x:Name="IconFine" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"><Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource MonAccent}"/><Style.Triggers><DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="On"><Setter Property="Stroke" Value="{DynamicResource LitSim}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path>
+      </Canvas>
+    </Viewbox>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock x:Name="Title" ><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Style.Triggers><DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="On"><Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Viewbox>
+      <TextBlock x:Name="Badge" Text="Last used" FontSize="12" Foreground="{DynamicResource LitSim}" Margin="0,1,0,0" Visibility="Collapsed"/>
+    </StackPanel>
+  </Grid>
+</Button>
+'@
+
 # One line in the app list.
 $RowXaml = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -878,19 +1023,18 @@ $RowXaml = @'
         Background="{DynamicResource Panel}" CornerRadius="10" Height="34" Margin="0,0,6,4" Padding="18,0,10,0">
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="100"/>
-      <ColumnDefinition Width="100"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
+      <ColumnDefinition Width="*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="100"/><ColumnDefinition Width="80"/>
+      <ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="32"/>
     </Grid.ColumnDefinitions>
     <TextBox x:Name="AppName" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}"
              FontSize="14" VerticalAlignment="Center" Margin="-2,0,8,0"/>
-    <CheckBox x:Name="Vr" Grid.Column="1"/>
-    <CheckBox x:Name="Monitor" Grid.Column="2"/>
-    <CheckBox x:Name="Switch" Grid.Column="3"/>
-    <CheckBox x:Name="All" Grid.Column="4"/>
-    <ComboBox x:Name="Min" Grid.Column="5" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"/>
-    <ComboBox x:Name="OpensOn" Grid.Column="6" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"
+    <CheckBox x:Name="Open" Grid.Column="1"/>
+    <CheckBox x:Name="Switch" Grid.Column="2"/>
+    <CheckBox x:Name="All" Grid.Column="3"/>
+    <ComboBox x:Name="Min" Grid.Column="4" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"/>
+    <ComboBox x:Name="OpensOn" Grid.Column="5" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"
               ToolTip="Which screen this app&apos;s window moves to when Race Mode opens it. If that screen is off, the main screen is used."/>
-    <Button x:Name="Remove" Grid.Column="7" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
+    <Button x:Name="Remove" Grid.Column="6" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>
   </Grid>
 </Border>
 '@
@@ -901,19 +1045,15 @@ $FieldXaml = @'
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Background="{DynamicResource Panel}" CornerRadius="10" Margin="0,0,6,5" Padding="18,6,12,6">
   <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <StackPanel VerticalAlignment="Center">
       <TextBlock x:Name="FieldApp" Foreground="{DynamicResource Text}" FontSize="14"/>
       <TextBlock x:Name="FieldName" Foreground="{DynamicResource Soft}" FontSize="11"/>
     </StackPanel>
-    <Border x:Name="VrFrame" Grid.Column="1" Background="{DynamicResource Field}" CornerRadius="10" Height="30" Margin="6,0" Padding="12,0">
-      <TextBox x:Name="VrText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="120"/>
+    <Border x:Name="ValueFrame" Grid.Column="1" Background="{DynamicResource Field}" CornerRadius="10" Height="30" Margin="6,0" Padding="12,0">
+      <TextBox x:Name="ValueText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="120"/>
     </Border>
-    <ComboBox x:Name="VrPick" Grid.Column="1" Margin="6,0" Visibility="Collapsed"/>
-    <Border x:Name="MonitorFrame" Grid.Column="2" Background="{DynamicResource Field}" CornerRadius="10" Height="30" Margin="6,0" Padding="12,0">
-      <TextBox x:Name="MonitorText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Lime}" VerticalAlignment="Center" MaxLength="120"/>
-    </Border>
-    <ComboBox x:Name="MonitorPick" Grid.Column="2" Margin="6,0" Visibility="Collapsed"/>
+    <ComboBox x:Name="ValuePick" Grid.Column="1" Margin="6,0" Visibility="Collapsed"/>
   </Grid>
 </Border>
 '@
@@ -930,6 +1070,22 @@ $HintXaml = @'
       <TextBlock x:Name="HintPlace" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
     </StackPanel>
     <Button x:Name="Browse" Grid.Column="1" Content="Browse..." Height="30" VerticalAlignment="Center"/>
+  </Grid>
+</Border>
+'@
+
+# One program on the Quiet PC screen.
+$PickXaml = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="{DynamicResource Panel}" CornerRadius="10" Margin="0,0,6,5" Padding="18,8,10,8">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+      <TextBlock x:Name="PickName" Foreground="{DynamicResource Text}" FontSize="14"/>
+      <TextBlock x:Name="PickNote" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+    </StackPanel>
+    <CheckBox x:Name="Pick" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"/>
   </Grid>
 </Border>
 '@
@@ -963,44 +1119,25 @@ function Initialize-StyleWindow {
     } catch { }
 }
 
-# The refresh rate Setup has for a mode, or 0 if it has none.
-function Get-CardHz([string]$Name) {
-    if (-not $script:Configured -or -not $Screens[$Name].Screen) { return 0 }
-    return [int][double]($Screens[$Name].Screen.Split(',')[2])
+# ---------------- modes on the main screen ----------------
+
+# Three shapes of lap trace, used in turn.
+$Traces = @('0,30 14,30 18,6 40,6 46,30 60,30 64,6 92,6 98,30 110,30', '0,24 30,8 40,24 72,6 82,24 110,9', '0,28 20,28 28,10 36,28 60,28 70,5 78,28 110,28')
+
+# Run once for each mode, when its button is made.
+function Initialize-Mode($card, [int]$Index) {
+    $line = $Traces[$Index % $Traces.Count]
+    $card.FindName('Trace').Data = [System.Windows.Media.Geometry]::Parse("M $line")
+    $card.FindName('TraceFill').Data = [System.Windows.Media.Geometry]::Parse("M 0,34 $line 110,34 Z")
 }
 
-# ---------------- cards ----------------
+# Run when a mode becomes the one in use, or no longer is. The button itself follows its Tag.
+function Set-ModeLook($card, [string]$Id, [bool]$On) { }
 
-function Set-CardPictures {
-    foreach ($pair in @(@{ Ui = 'Vr'; File = 'VR' }, @{ Ui = 'Monitor'; File = 'Monitor' })) {
-        $light = ($script:Theme -eq 'Light')
-        $suffix = $(if ($light) { ' Light' } else { '' })
-        if ($script:Ui["$($pair.Ui)Card"].Tag -eq 'On') { $suffix = $(if ($light) { $LightLit } else { $DarkLit }) }
-        $script:Ui["$($pair.Ui)Image"].Source = Get-Picture "Card $($pair.File)$suffix.png"
-    }
-}
+function Set-HomeLook([string]$Id) { }
 
-# The last used mode's card is lit.
-function Set-CardLook([string]$Name, [int]$Column, [bool]$On) {
-    $card = $script:Ui["${Name}Card"]
-    $card.Tag = $(if ($On) { 'On' } else { '' })
-    if ($LitWidth) {
-        $width = $(if ($On) { $LitWidth } else { 1 })
-        $script:Ui.Cards.ColumnDefinitions[$Column].Width = New-Object System.Windows.GridLength($width, [System.Windows.GridUnitType]::Star)
-    }
-    $accent = $(if ($Name -eq 'Vr') { 'VrAccent' } else { 'MonAccent' })
-    if ($On) { $accent = 'LitSim' }
-    $card.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, $(if ($On) { 'LitText' } else { 'Text' }))
-    $script:Ui["${Name}Detail"].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($On) { 'LitDetail' } else { 'DetailText' }))
-    $script:Ui["${Name}SimName"].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $accent)
-    $hz = Get-CardHz $Name
-    $script:Window.FindName("${Name}Chip").Text = $(if ($hz) { "$hz Hz" } else { '-- Hz' })
-    Set-CardPictures
-}
-
-function Set-CardBadge([string]$Name, [string]$Sim) {
-    $script:Ui["${Name}Badge"].Text = 'LAST USED'
-}
+# The mode tabs and pictures in Setup.
+function Initialize-Tab($Tab) { }
 
 # ---------------- app tiles and list rows ----------------
 

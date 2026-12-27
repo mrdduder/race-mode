@@ -1,0 +1,131 @@
+# Takes a picture of every screen in one style, with made up modes and apps. Nothing on this PC is changed.
+# powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Look.ps1 -StyleName Dash
+param([string]$StyleName = 'Minimalist')
+
+$ErrorActionPreference = 'Stop'
+$lkRoot = Split-Path -Parent $PSScriptRoot
+$lkOut = [System.IO.Path]::Combine($PSScriptRoot, 'results', 'look', $StyleName)
+$lkTemp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "RaceModeLook-$PID")
+[void][System.IO.Directory]::CreateDirectory($lkOut)
+[void][System.IO.Directory]::CreateDirectory($lkTemp)
+$lkCuts = New-Object System.Collections.Generic.List[string]
+
+. (Join-Path $lkRoot 'RaceMode.ps1') -NoShow -StyleName $StyleName
+
+# The helpers of the self-test that are of use here too.
+$lkTree = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'SelfTest.ps1'), [ref]$null, [ref]$null)
+foreach ($lkName in 'Get-CutText', 'New-FakeScreens') {
+    $lkFound = $lkTree.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $lkName }, $true)
+    . ([scriptblock]::Create($lkFound.Extent.Text))
+}
+
+function Save-Look([string]$Name) {
+    $script:Window.UpdateLayout()
+    Wait-Seconds 1
+    foreach ($cut in @(Get-CutText $script:Window.Content | Select-Object -Unique)) { $lkCuts.Add("$StyleName, ${Name}: $cut") }
+    $visual = $script:Window.Content
+    # Drawn at twice the size, to see it as sharp as on a good screen.
+    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$visual.ActualWidth * 2, [int]$visual.ActualHeight * 2, 192, 192, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($visual)
+    $png = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+    $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [System.IO.File]::Create((Join-Path $lkOut "$Name.png"))
+    try { $png.Save($stream) } finally { $stream.Dispose() }
+}
+
+function Show-Note([string]$Text) { $lkCuts.Add("$StyleName, a message showed: $Text") }
+$SettingsDir = $lkTemp
+$SettingsFile = Join-Path $lkTemp 'settings.json'
+$StateFile = Join-Path $lkTemp 'lastmode.txt'
+$script:AreaOverride = @{ Width = 2560; Height = 1392 }
+
+$lkReal = ${function:Get-Process}
+$lkOpen = @()
+function Get-Process { foreach ($name in $lkOpen) { New-Object psobject -Property @{ ProcessName = $name; Id = 1; SessionId = 1; Path = '' } } }
+function Find-QuietApps($Items) {
+    $found = @{}
+    foreach ($item in $Items) { $found[$item.Key] = '' }
+    foreach ($key in 'OneDrive', 'Dropbox', 'Epic', 'Teams', 'Discord') { $found[$key] = 'Running now' }
+    foreach ($key in 'CreativeCloud', 'EA', 'Xbox', 'Updaters', 'WhatsApp', 'WallpaperEngine', 'Spotify', 'Chrome', 'Edge') { $found[$key] = 'Installed' }
+    return $found
+}
+
+try {
+    $script:Window.WindowStartupLocation = 'Manual'
+    $script:Window.Left = -4000
+    $script:Window.ShowInTaskbar = $false
+    $script:Started = $true
+    $script:Window.Show()
+    $script:Window.UpdateLayout()
+
+    Clear-Settings
+    $Apps.Clear()
+    $script:ModeNames = @('VR', 'Monitor', 'm1', 'm2', 'm3')
+    $Screens['VR'] = New-Mode 'iRacing VR' 'headset'
+    $Screens['Monitor'] = New-Mode 'LMU Monitor' 'monitor'
+    $Screens['m1'] = New-Mode 'iRacing Monitor' 'wheel'
+    $Screens['m2'] = New-Mode 'League Night' 'flag'
+    $Screens['m3'] = New-Mode 'Streaming' 'camera'
+    $Screens['VR'].Screen = '3840,2160,60'
+    $Screens['Monitor'].Screen = '7680,2160,240'
+    $Screens['m1'].Screen = '7680,2160,240'
+    $Screens['m2'].Screen = '3840,2160,120'
+    $Screens['VR'].Sim = 'iRacing'
+    $Screens['Monitor'].Sim = 'LMU'
+    foreach ($group in 'notify', 'cloud', 'launch') { $Screens['VR'].Quiet[$group] = $true }
+    foreach ($key in 'Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'GoFast', 'Paints', 'VNM', 'Beyond') {
+        if (-not $Catalog.Contains($key)) { continue }
+        $Apps[$key] = New-AppEntry $key 'C:\Windows\System32\notepad.exe'
+        if ($Catalog[$key].Url) { $Apps[$key].Path = '' }
+        $script:AppOrder += $key
+        foreach ($id in $ModeNames) { $Apps[$key].On[$id] = $true }
+    }
+    $script:Configured = $true
+    Set-LastMode 'VR'
+    $lkOpen = @($script:AppOrder | Select-Object -First 7 | ForEach-Object { @($Apps[$_].Processes)[0] })
+    Update-Cards
+    $script:Ui.StatusText.Text = 'iRacing VR is ready'
+    Save-Look '1 main'
+    Set-HomeView 'Log'
+    Write-Log '--- iRacing VR ---'
+    Write-Log 'Quiet PC: pop-up notifications are off (Do Not Disturb).'
+    Write-Log 'READY TO RACE.'
+    Set-PinHelp $true
+    Save-Look '2 activity'
+    Set-PinHelp $false
+    Set-HomeView 'Apps'
+    Open-Setup
+    Save-Look '3 setup'
+    Open-OptionsPage
+    Save-Look '4 options'
+    Close-OptionsPage
+    Open-QuietPage
+    Save-Look '5 quiet'
+    Close-QuietPage
+    Open-ProfilePage
+    Save-Look '6 profiles'
+    Close-ProfilePage
+    Close-Setup
+    & {
+        function Get-ScreenList { New-FakeScreens 4 }
+        Open-Setup
+        Add-ModeDraft
+        Save-Look '7 setup, four screens, a new mode'
+        Close-Setup
+    }
+    $script:Look = @{ Light = $true; Match = $false }
+    Reset-Look
+    Update-Cards
+    Save-Look '8 main, light'
+    Open-Setup
+    Save-Look '9 setup, light'
+    Close-Setup
+} finally {
+    ${function:Get-Process} = $null
+    Set-Content -LiteralPath (Join-Path $lkOut 'cut.txt') -Value $lkCuts -Encoding UTF8
+    $lkCuts | ForEach-Object { Write-Host "CUT   $_" -ForegroundColor Yellow }
+    $script:Busy = $false
+    try { $script:Window.Close() } catch { }
+    Remove-Item -LiteralPath $lkTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host "Pictures of $StyleName saved."

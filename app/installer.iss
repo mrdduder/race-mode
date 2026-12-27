@@ -35,6 +35,19 @@ CloseApplications=force
 RestartApplications=no
 ChangesAssociations=no
 
+[InstallDelete]
+; Icons and pictures carry the version in their names, so the ones of the last version would pile up.
+Type: filesandordirs; Name: "{app}\Styles\Minimalist\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Lap Data\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Dash\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Telemetry\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Carbon\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Timing Tower\Icons"
+Type: filesandordirs; Name: "{app}\Styles\80s Dash\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Flag Wave\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Tachometer\Icons"
+Type: filesandordirs; Name: "{app}\Styles\Neon Night\Icons"
+
 [Files]
 Source: "{#Source}\app\out\RaceMode.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\RaceMode.ps1"; DestDir: "{app}"; Flags: ignoreversion

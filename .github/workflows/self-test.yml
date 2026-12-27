@@ -6,7 +6,30 @@ on:
   workflow_dispatch:
 
 jobs:
+  # A commit with [look] in its message only takes pictures of every screen. That is quick.
+  look:
+    if: contains(github.event.head_commit.message, '[look]')
+    name: Pictures of every screen
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pictures
+        shell: powershell
+        run: |
+          foreach ($folder in Get-ChildItem Styles -Directory) {
+            powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Look.ps1 -StyleName $folder.Name
+            if ($LASTEXITCODE) { Write-Host "FAIL  $($folder.Name)"; $bad = $true }
+          }
+          if ($bad) { exit 1 }
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: look
+          path: tests/results/look/
+
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[look]') }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -29,6 +52,7 @@ jobs:
           path: tests/results/
 
   app:
+    if: ${{ !contains(github.event.head_commit.message, '[look]') }}
     name: Real app and installer
     runs-on: windows-latest
     timeout-minutes: 15
