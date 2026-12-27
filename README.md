@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-4.6.4.zip** from the [latest release](../../releases/latest).
+Get **RaceMode-4.7.0.zip** from the [latest release](../../releases/latest).
 Windows 10 or 11. Nothing to install.
 
 1. Right-click the zip, choose **Properties**, tick **Unblock** if you see it.
@@ -27,7 +27,7 @@ Your settings stay.
 - **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup)
 - The mode you last used shows as a wider, lit up card
 - **Running status** tile for each app, with start, restart and close buttons
-- **Start minimized** per app, where the app allows it
+- **Start minimized** per app: to the taskbar or to the tray, where the app allows it
 - **New version notice** with a one-click download (can be switched off)
 - Ten **styles**, picked from pictures on the main screen: Minimalist, Lap Data, Dash, Telemetry, Carbon, Timing
   Tower, 80s Dash, Flag Wave, Tachometer and Neon Night (fonts under the SIL Open Font License, in each

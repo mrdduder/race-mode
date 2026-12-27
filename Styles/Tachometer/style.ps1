@@ -1,7 +1,7 @@
 # Race Mode style "Tachometer": three big rev counters on carbon weave.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Tachometer 4.6.4'   # ends the names of this style's desktop icons
+$IconTag = 'Tachometer 4.7.0'   # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -506,7 +506,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="64" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="4.6.4" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.7.0" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,4,0,0"><Rectangle Width="36" Height="8" Fill="#FF2EE66B"/><Rectangle Width="27" Height="8" Fill="#FFFFCF1F"/><Rectangle Width="27" Height="8" Fill="#FFFF2A1F"/></StackPanel>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -869,7 +869,7 @@ $RowXaml = @'
     <CheckBox x:Name="Monitor" Grid.Column="2"/>
     <CheckBox x:Name="Switch" Grid.Column="3"/>
     <CheckBox x:Name="All" Grid.Column="4"/>
-    <CheckBox x:Name="Min" Grid.Column="5" ToolTip="Minimize this app when Race Mode starts it. Some apps do not allow it."/>
+    <ComboBox x:Name="Min" Grid.Column="5" Height="28" FontSize="12" Margin="4,0" VerticalAlignment="Center"/>
     <ComboBox x:Name="OpensOn" Grid.Column="6" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"
               ToolTip="Which screen this app&apos;s window moves to when Race Mode opens it. If that screen is off, the main screen is used."/>
     <Button x:Name="Remove" Grid.Column="7" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>

@@ -1,7 +1,7 @@
 # Race Mode style "Flag Wave": a waving checkered flag behind the title and cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Flag Wave 4.6.4'    # ends the names of this style's desktop icons
+$IconTag = 'Flag Wave 4.7.0'    # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 1.4                 # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ''                  # picture for the lit card in light mode
@@ -514,7 +514,7 @@ $MainXaml = @'
 
       <Grid x:Name="TitleBar" Background="Transparent" Height="72" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
-          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.6.4" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
+          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="4.7.0" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
         </StackPanel>
         <Border Background="{DynamicResource Extra2}" CornerRadius="8" Padding="8,5" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
@@ -872,7 +872,7 @@ $RowXaml = @'
     <CheckBox x:Name="Monitor" Grid.Column="2"/>
     <CheckBox x:Name="Switch" Grid.Column="3"/>
     <CheckBox x:Name="All" Grid.Column="4"/>
-    <CheckBox x:Name="Min" Grid.Column="5" ToolTip="Minimize this app when Race Mode starts it. Some apps do not allow it."/>
+    <ComboBox x:Name="Min" Grid.Column="5" Height="28" FontSize="12" Margin="4,0" VerticalAlignment="Center"/>
     <ComboBox x:Name="OpensOn" Grid.Column="6" Height="28" FontSize="12" Margin="2,0" VerticalAlignment="Center"
               ToolTip="Which screen this app&apos;s window moves to when Race Mode opens it. If that screen is off, the main screen is used."/>
     <Button x:Name="Remove" Grid.Column="7" Content="&#x2715;" ToolTip="Remove from the list" HorizontalAlignment="Right"/>

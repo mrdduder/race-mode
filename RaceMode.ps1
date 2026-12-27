@@ -1,4 +1,4 @@
-# Race Mode 4.6.4 - one click switches between VR and monitor sim racing.
+# Race Mode 4.7.0 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -13,7 +13,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '4.6.4'
+$AppVersion = '4.7.0'
 $AppRepo = 'mrdduder/race-mode'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -554,7 +554,8 @@ public static class RaceWindows
 # Where     = plain words for where it usually is, shown on the "Can't find one?" screen.
 # Quit      = the app's own command for closing itself. It also works while the app runs as administrator.
 # MinArg    = the app's own switch for starting out of the way, sent when "Start minimized" is ticked.
-# ToTray    = clicking X leaves it running in the tray, so "Start minimized" clicks X for it.
+# ToTray    = clicking X leaves it running in the tray, so "Start minimized" is offered as Tray
+#             without you having to know that. You can pick Taskbar or Tray yourself in Setup.
 # Start     = starting toggles: Open in VR, Open in Monitor, Close on switch, Close All.
 $Race       = @($true,  $true,  $true,  $true)
 $VrOnly     = @($true,  $false, $true,  $true)
@@ -573,7 +574,7 @@ $Catalog = [ordered]@{
     Chief      = @{ Label = 'CrewChief';  Processes = @('CrewChiefV4'); Exe = @('CrewChiefV4.exe'); Places = @('PF|Britton IT Ltd\CrewChiefV4','PF|CrewChiefV4'); Folder = 'CrewChiefV4'; Where = 'C:\Program Files (x86)\Britton IT Ltd\CrewChiefV4'; Start = $Race }
 
     # ---- Wheelbases, wheels and pedals ----
-    Moza       = @{ Label = 'MOZA Pit House'; Processes = @('MOZA Pit House'); Exe = @('MOZA Pit House.exe'); Places = @('PF|MOZA Pit House'); Links = @('MOZA Pit House*'); Folder = 'MOZA Pit House'; Where = 'C:\Program Files (x86)\MOZA Pit House'; Start = $Hardware }
+    Moza       = @{ Label = 'MOZA Pit House'; Processes = @('MOZA Pit House'); Exe = @('MOZA Pit House.exe'); Places = @('PF|MOZA Pit House'); Links = @('MOZA Pit House*'); Folder = 'MOZA Pit House'; Where = 'C:\Program Files (x86)\MOZA Pit House'; ToTray = $true; Start = $Hardware }
     Fanatec    = @{ Label = 'Fanatec App';    Processes = @('Fanatec','FanatecApp'); Exe = @('Fanatec.exe','FanatecApp.exe'); Places = @('PF|Fanatec\FanatecUI','PF|Fanatec\Fanatec Wheel\app'); Links = @('Fanatec App'); Folder = 'FanatecUI'; Where = 'C:\Program Files\Fanatec\FanatecUI\UI'; Start = $Hardware }
     FanaLab    = @{ Label = 'FanaLab';        Processes = @('FanaLab'); Exe = @('FanaLab.exe'); Places = @('PF|Fanatec\FanaLab'); Folder = 'FanaLab'; Where = 'C:\Program Files (x86)\Fanatec\FanaLab\Control'; Start = $Hardware }
     Simagic    = @{ Label = 'Simagic SimPro Manager'; Processes = @('simpro','simpro2','simpro3','SimPro Manager*'); Exe = @('simpro3.exe','simpro2.exe','simpro.exe','SimPro*.exe')
@@ -1308,6 +1309,8 @@ function Import-Settings {
                 $entry.CloseSwitch = [bool]$row.closeOnSwitch
                 $entry.CloseAll    = [bool]$row.closeAll
                 $entry.Minimized   = [bool]$row.startMinimized
+                # Settings from before Taskbar or Tray could be picked keep what the app is known to do.
+                if ($entry.Minimized -and $null -ne $row.toTray) { $entry.ToTray = [bool]$row.toTray }
                 $entry.Screen      = "$($row.opensOn)"
                 $Apps[$key] = $entry
                 $script:AppOrder += $key
@@ -1968,12 +1971,32 @@ function Add-XQuits([string]$Key) {
     } catch { Write-Log "Could not remember that: $($_.Exception.Message)" }
 }
 
-# Whether "Start minimized" means sending this app to the tray with its X. Only the apps marked
-# ToTray do. Overlays have to stay on the taskbar to work, so they, and anything you added
-# yourself, are only minimized. SteamVR never gets its X clicked, because that ends VR.
+# Picking Tray again in Setup gives an app another try.
+function Remove-XQuits([string]$Key) {
+    if (-not (Test-XQuits $Key)) { return }
+    try {
+        $rest = @(Get-Content -LiteralPath (Get-XQuitsFile) | Where-Object { $_ -ne $Key })
+        if ($rest.Count) { Set-Content -LiteralPath (Get-XQuitsFile) -Value $rest -Encoding UTF8 }
+        else { Remove-Item -LiteralPath (Get-XQuitsFile) -Force }
+    } catch { Write-Log "Could not forget that: $($_.Exception.Message)" }
+}
+
+# SteamVR never gets its X clicked, because that ends VR. A web link has no program to send anywhere.
+function Test-CanTray([string]$Key, $App) { return ($Key -ne 'SteamVR' -and -not $App.Url) }
+
+# What "Start minimized" shows for an app: '' (no), 'taskbar' or 'tray'.
+function Get-MinimizeChoice([string]$Key, $App) {
+    if (-not $App.Minimized) { return '' }
+    if ($App.ToTray -and (Test-CanTray $Key $App) -and -not (Test-XQuits $Key)) { return 'tray' }
+    return 'taskbar'
+}
+
+# Whether "Start minimized" means sending this app to the tray with its X: you pick that per app.
+# It starts out as Tray for the apps marked ToTray. Overlays have to stay on the taskbar to work,
+# so they, and anything you added yourself, start out as Taskbar.
 function Test-ToTray([string]$Key) {
     $app = $Apps[$Key]
-    if (-not $app.Minimized -or $app.Url) { return $false }
+    if (-not $app.Minimized -or -not (Test-CanTray $Key $app)) { return $false }
     return [bool]($app.ToTray -and -not (Test-XQuits $Key))
 }
 
@@ -3527,7 +3550,15 @@ function Add-AppRow([string]$Key, $App) {
     $row.FindName('Monitor').IsChecked = [bool]$App.OnMonitor
     $row.FindName('Switch').IsChecked = [bool]$App.CloseSwitch
     $row.FindName('All').IsChecked = [bool]$App.CloseAll
-    $row.FindName('Min').IsChecked = [bool]$App.Minimized
+    $min = $row.FindName('Min')
+    $labels = @('No', 'Taskbar')
+    $values = @('', 'taskbar')
+    if (Test-CanTray $Key $App) { $labels += 'Tray'; $values += 'tray' }
+    Set-Choices $min $labels $values (Get-MinimizeChoice $Key $App) 'Taskbar'
+    $tip = 'No opens it as usual. Taskbar minimizes it, and overlays need this. Tray clicks its X for you, so pick Tray only if X leaves the app running.'
+    if (-not (Test-CanTray $Key $App)) { $tip = 'No opens it as usual. Taskbar minimizes it.' }
+    elseif ($Catalog.Contains($Key) -and $Catalog[$Key].ToTray) { $tip = "$tip Tray is the usual choice for this app." }
+    $min.ToolTip = "$tip Some apps do not allow it."
     $pick = $row.FindName('OpensOn')
     $labels = @('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })
     $values = @('') + @($script:ScreenList | ForEach-Object { $_.Id })
@@ -3816,11 +3847,12 @@ function Save-Setup {
             Show-Note "Race Mode cannot find $label. Remove it, then add it again with Add app."
             return
         }
+        $min = Get-Choice $row.FindName('Min')
         $rows += [ordered]@{
             key = "$($info.Key)"; label = "$label"; path = "$($info.Path)"; custom = [bool]$info.Custom
             vr = $vr; monitor = $monitor
             closeOnSwitch = [bool]$row.FindName('Switch').IsChecked; closeAll = [bool]$row.FindName('All').IsChecked
-            startMinimized = [bool]$row.FindName('Min').IsChecked
+            startMinimized = [bool]$min; toTray = ($min -eq 'tray')
             opensOn = $(if ($script:MultiScreen) { Get-Choice $row.FindName('OpensOn') } else { "$($info.Screen)" })
         }
     }
@@ -3853,6 +3885,7 @@ function Save-Setup {
     $order = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
     Save-Settings ([ordered]@{ version = 3; modes = $modes; apps = @($rows); look = $look; checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeAi = [bool]$script:Ui.AiBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = $order })
+    foreach ($saved in @($rows | Where-Object { $_.toTray })) { Remove-XQuits $saved.key }
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
     if ($changed) { Set-LastMode '' }

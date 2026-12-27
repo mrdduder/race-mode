@@ -852,20 +852,52 @@ if ($stLoaded) {
             Open-Setup
             Add-AppRow 'my_dummy' (New-CustomEntry 'Dummy' $stDummy)
             $row = $script:Ui.AppList.Children[0]
-            Assert-That (-not $row.FindName('Min').IsChecked) 'Start minimized should start off'
-            $row.FindName('Min').IsChecked = $true
+            Assert-That ((Get-Choice $row.FindName('Min')) -eq '') 'Start minimized should start off'
+            Assert-That ($row.FindName('Min').Items.Count -eq 3) 'No, Taskbar and Tray should be offered'
+            $row.FindName('Min').SelectedIndex = 2
             $script:Ui.UpdateBox.IsChecked = $false
             Select-NoScreenChange
             Invoke-Click $script:Ui.SaveButton
             Assert-That $Apps['my_dummy'].Minimized 'Start minimized was lost'
             Assert-That (-not $script:CheckUpdates) 'The update choice was lost'
             Open-Setup
-            Assert-That $script:Ui.AppList.Children[0].FindName('Min').IsChecked 'The box was not shown ticked'
+            Assert-That $Apps['my_dummy'].ToTray 'The tray choice was lost'
+            Assert-That ((Get-Choice $script:Ui.AppList.Children[0].FindName('Min')) -eq 'tray') 'Tray was not shown'
             Assert-That (-not $script:Ui.UpdateBox.IsChecked) 'The update box was not shown empty'
+            $script:Ui.AppList.Children[0].FindName('Min').SelectedIndex = 1
             $script:Ui.UpdateBox.IsChecked = $true
             Select-NoScreenChange
             Invoke-Click $script:Ui.SaveButton
             Assert-That $script:CheckUpdates 'Updates could not be switched on again'
+            Assert-That ($Apps['my_dummy'].Minimized -and -not $Apps['my_dummy'].ToTray) 'The taskbar choice was lost'
+            Assert-That (-not (Test-ToTray 'my_dummy')) 'Taskbar should not click X'
+
+            # After X turned out to quit an app it shows as Taskbar, and picking Tray tries again.
+            Add-XQuits 'my_dummy'
+            Add-XQuits 'other'
+            $Apps['my_dummy'].ToTray = $true
+            Open-Setup
+            Assert-That ((Get-Choice $script:Ui.AppList.Children[0].FindName('Min')) -eq 'taskbar') 'An app X quits should show Taskbar'
+            $script:Ui.AppList.Children[0].FindName('Min').SelectedIndex = 2
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (Test-ToTray 'my_dummy') 'Picking Tray again did not try it again'
+            Assert-That (Test-XQuits 'other') 'Another app was forgotten too'
+            Remove-Item -LiteralPath (Get-XQuitsFile) -Force
+
+            # SteamVR is never offered the tray.
+            Open-Setup
+            Add-AppRow 'SteamVR' (New-AppEntry 'SteamVR' $stDummy)
+            $last = $script:Ui.AppList.Children[$script:Ui.AppList.Children.Count - 1]
+            Assert-That ($last.FindName('Min').Items.Count -eq 2) 'SteamVR was offered the tray'
+            Close-Setup
+
+            # Settings saved by an earlier version keep sending known tray apps to the tray.
+            $old = @{ version = 3; modes = @{ VR = @{}; Monitor = @{} }; apps = @(@{ key = 'Paints'; path = $stDummy; startMinimized = $true }) }
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value (ConvertTo-Json -InputObject $old -Depth 5)
+            Import-Settings
+            Assert-That (Test-ToTray 'Paints') 'Trading Paints stopped going to the tray after the update'
+            $script:CheckUpdates = $true
         }
 
         Invoke-Case 'AI apps: only the real apps are found, and they are closed' {
@@ -1605,9 +1637,7 @@ if ($stLoaded) {
 
                 # Overlays and programs you added yourself stay on the taskbar, and SteamVR is never closed.
                 $Apps['my_tray'].ToTray = $false
-                Assert-That (-not (Test-ToTray 'my_tray')) 'An app opened in both modes should only be minimized'
-                $Apps['my_tray'].OnMonitor = $false
-                Assert-That (-not (Test-ToTray 'my_tray')) 'A VR only app you added should only be minimized'
+                Assert-That (-not (Test-ToTray 'my_tray')) 'An app set to Taskbar should only be minimized'
                 foreach ($key in 'Kneeboard', 'RaceLab', 'GOFast', 'iOverlay') {
                     Assert-That (-not (New-AppEntry $key '').ToTray) "$key is an overlay and must stay on the taskbar"
                 }
@@ -1904,6 +1934,45 @@ if ($stLoaded) {
             Open-Setup
             Save-Picture (Join-Path $stResults 'setup.png')
             Close-Setup
+            # All three "Start minimized" choices at once, with several screens and with one.
+            foreach ($key in 'Steam', 'SimHub', 'RaceLab', 'Discord') { $Apps[$key].Minimized = $true }
+            $Apps['Paints'].Minimized = $true
+            function Test-MinimizeRows([string]$Name) {
+                Open-Setup
+                $script:Window.UpdateLayout()
+                Update-Ui
+                $seen = @()
+                foreach ($row in $script:Ui.AppList.Children) {
+                    $box = $row.FindName('Min')
+                    $seen += Get-Choice $box
+                    Assert-That ($box.ActualWidth -ge 70 -and $box.ActualHeight -ge 24) "$($row.Tag.Key): Start minimized is $($box.ActualWidth) x $($box.ActualHeight)"
+                }
+                foreach ($choice in '', 'taskbar', 'tray') { Assert-That ($seen -contains $choice) "No row shows '$choice'" }
+                Save-Picture (Join-Path $stResults "$Name.png")
+                # The open list is a window of its own, so it gets its own picture.
+                $box = $script:Ui.AppList.Children[$script:Ui.AppList.Children.Count - 1].FindName('Min')
+                $box.IsDropDownOpen = $true
+                Update-Ui
+                Wait-Seconds 1
+                $popup = $box.Template.FindName('PART_Popup', $box)
+                if ($popup -and $popup.Child -and $popup.Child.ActualWidth -ge 1) {
+                    $child = $popup.Child
+                    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$child.ActualWidth, [int]$child.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                    $bitmap.Render($child)
+                    $png = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                    $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+                    $stream = [System.IO.File]::Create((Join-Path $stResults "$Name-list.png"))
+                    try { $png.Save($stream) } finally { $stream.Dispose() }
+                } else { Write-Report "WARN  The open list could not be pictured for $Name" 'Yellow' }
+                $box.IsDropDownOpen = $false
+                Update-Ui
+                Close-Setup
+            }
+            Test-MinimizeRows 'startmin-screens'
+            & {
+                function Get-ScreenList { New-FakeScreens 1 }
+                Test-MinimizeRows 'startmin-one'
+            }
             Set-LastMode ''
             Update-Cards
             Save-Picture (Join-Path $stResults 'main-no-mode.png')
@@ -1928,6 +1997,7 @@ if ($stLoaded) {
             Open-Setup
             Save-Picture (Join-Path $stResults 'setup-light.png')
             Close-Setup
+            Test-MinimizeRows 'startmin-light'
         }
     } finally {
         Get-Process -Name 'RaceModeDummy', 'RaceModeDummyWin' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

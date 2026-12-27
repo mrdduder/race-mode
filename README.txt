@@ -1,4 +1,4 @@
-RACE MODE 4.6.4
+RACE MODE 4.7.0
 One click switches your PC between VR and monitor sim racing.
 For Windows 10 and 11. Nothing to install.
 
@@ -187,14 +187,17 @@ but nothing is closed.
 
 
 START MINIMIZED
-Tick it in Setup for any app you want out of the way. Race Mode asks the app to
-start minimized, then watches for up to 45 seconds and minimizes its window if it
-opens anyway. Nothing else waits for this.
-  - VR headset programs and Trading Paints go to the tray: Race Mode clicks
-    their X for you. If X turns out to quit one, it is opened again and
-    minimized instead.
-  - Overlays, and programs you added yourself, are only minimized to the
-    taskbar, so that they keep working.
+Pick it in Setup for any app you want out of the way:
+  No        The app opens as usual.
+  Taskbar   It is minimized. Overlays need this to keep working.
+  Tray      Race Mode clicks the app's X for you. Pick this only if X leaves the
+            app running. If X turns out to quit it, it is opened again and
+            minimized to the taskbar instead. Pick Tray again to try once more.
+            If an app asks whether to quit, pick Taskbar.
+Race Mode asks the app to start minimized, then watches for up to 45 seconds and
+minimizes or closes its window if it opens anyway. Nothing else waits for this.
+  - Tray is already the choice for VR headset programs, Trading Paints and MOZA
+    Pit House if they were set to start minimized before this version.
   - Not every app allows it. Some have no minimize button or restore themselves.
     Look for a "start minimized" option inside that app.
   - For an app running as administrator, use the app's own option.
@@ -226,7 +229,7 @@ Open in VR        Start this app in VR mode.
 Open on Monitor   Start this app in Monitor mode.
 Close on switch   Close this app when you change mode.
 Close All         Close this app with the Close All Apps button.
-Start minimized   Minimize this app when Race Mode starts it.
+Start minimized   No, Taskbar or Tray: how this app opens when Race Mode starts it.
 
 
 GOOD TO KNOW
