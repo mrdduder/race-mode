@@ -845,7 +845,7 @@ function Initialize-StyleWindow {
     } catch { }
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'SaveButton', 'CancelButton', 'AddButton', 'FindButton',
             'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton',
-            'AdminShowButton', 'BackButton', 'OtherButton', 'StylePick', 'StyleBackButton', 'UpdateButton', 'AppsTab', 'LogTab') { Enable-Round $script:Ui[$name] }
+            'AdminShowButton', 'BackButton', 'OtherButton', 'StylePick', 'StyleBackButton', 'UpdateButton', 'AppsTab', 'LogTab', 'ReportButton', 'NumbersButton') { Enable-Round $script:Ui[$name] }
 }
 
 # ---------------- cards ----------------

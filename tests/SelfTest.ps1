@@ -137,6 +137,14 @@ if ($stLoaded) {
     # Words that do not fit where they are shown: ended with dots, or cut by the edge of their space.
     function Get-CutText($Element) {
         if ($Element -is [System.Windows.UIElement] -and $Element.Visibility -ne 'Visible') { return }
+        # A button whose style draws its shape in code, missed out there.
+        if ($Element -is [System.Windows.Controls.Button] -and $Element.Template -and $Element.ActualHeight -gt 24) {
+            $face = $Element.Template.FindName('Face', $Element)
+            if ($face -is [System.Windows.Shapes.Path] -and -not $face.Data) { "button '$(if ($Element.Name) { $Element.Name } else { $Element.Content })' has no shape" }
+            $root = $Element.Template.FindName('Root', $Element)
+            if ((Get-Command Enable-Round -ErrorAction SilentlyContinue) -and $root -is [System.Windows.Controls.Border] -and $root.CornerRadius.TopLeft -gt 6 -and
+                $root.CornerRadius.TopLeft -lt $root.ActualHeight / 2 - 1) { "button '$(if ($Element.Name) { $Element.Name } else { $Element.Content })' is not round" }
+        }
         if ($Element -is [System.Windows.Controls.TextBlock]) {
             if (-not $Element.Text -or $Element.ActualWidth -lt 1) { return }
             $copy = New-Object System.Windows.Controls.TextBlock

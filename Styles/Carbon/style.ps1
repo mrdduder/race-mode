@@ -893,8 +893,8 @@ function Initialize-StyleWindow {
     Enable-Angle $script:Ui.SwitchCard 30 124
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'SaveButton', 'CancelButton', 'AddButton', 'FindButton',
             'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton',
-            'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
-    foreach ($name in 'StylePick', 'UpdateButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
+            'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton', 'ReportButton') { Enable-Angle $script:Ui[$name] 10 }
+    foreach ($name in 'StylePick', 'UpdateButton', 'AppsTab', 'LogTab', 'NumbersButton') { Enable-Angle $script:Ui[$name] 7 }
     foreach ($name in 'LogPanel', 'VrPanel', 'MonitorPanel', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
 }
 
