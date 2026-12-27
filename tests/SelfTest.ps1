@@ -2097,6 +2097,13 @@ if ($stLoaded) {
                 $script:Window.UpdateLayout()
                 Save-Picture (Join-Path $stResults 'tall-main.png')
 
+                # The check for words that do not fit has to notice some.
+                Assert-That (-not @(Get-CutText $script:Ui.StatusText).Count) 'Words that fit were reported as cut off'
+                $script:Ui.StatusText.Text = 'Words that go on and on ' * 20
+                $script:Window.UpdateLayout()
+                Assert-That (@(Get-CutText $script:Window.Content).Count -ge 1) 'Words that do not fit were not noticed'
+                $script:Ui.StatusText.Text = 'Pick a mode'
+
                 Reset-WindowSize
                 Assert-That ($null -eq $script:UserScale -and $null -eq $script:UserExtra.Home -and $null -eq $script:UserExtra.Setup) 'Double-click did not reset the size'
                 Assert-That (-not (Test-Path -LiteralPath $heights)) 'The kept height was not removed'
