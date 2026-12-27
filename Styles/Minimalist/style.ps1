@@ -1,29 +1,29 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 4.8.0'        # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 4.8.1'        # ends the names of this style's desktop icons
 $PinLogHeight = 110
 
 $ThemeXaml = @{
     Dark = @'
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Back" Color="#FF101209"/>
-  <SolidColorBrush x:Key="Panel" Color="#FF2A2E21"/>
-  <SolidColorBrush x:Key="Field" Color="#FF3A3F2E"/>
-  <SolidColorBrush x:Key="FieldBack" Color="#FF101209"/>
-  <SolidColorBrush x:Key="Line" Color="#FF3A3F2E"/>
-  <SolidColorBrush x:Key="Text" Color="#FFE4E3D8"/>
-  <SolidColorBrush x:Key="Soft" Color="#FFB4B8A5"/>
+  <SolidColorBrush x:Key="Back" Color="#FF181818"/>
+  <SolidColorBrush x:Key="Panel" Color="#FF303030"/>
+  <SolidColorBrush x:Key="Field" Color="#FF424242"/>
+  <SolidColorBrush x:Key="FieldBack" Color="#FF181818"/>
+  <SolidColorBrush x:Key="Line" Color="#FF424242"/>
+  <SolidColorBrush x:Key="Text" Color="#FFE8E8E8"/>
+  <SolidColorBrush x:Key="Soft" Color="#FFB9B9B9"/>
   <SolidColorBrush x:Key="Ink" Color="#FF1A2600"/>
   <SolidColorBrush x:Key="Lime" Color="#FFC3E65A"/>
   <SolidColorBrush x:Key="Fill" Color="#FFC3E65A"/>
-  <SolidColorBrush x:Key="Track" Color="#FF45493A"/>
-  <SolidColorBrush x:Key="Knob" Color="#FF979B88"/>
+  <SolidColorBrush x:Key="Track" Color="#FF4E4E4E"/>
+  <SolidColorBrush x:Key="Knob" Color="#FFA0A0A0"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
-  <SolidColorBrush x:Key="Thumb" Color="#FF55604A"/>
+  <SolidColorBrush x:Key="Thumb" Color="#FF636363"/>
   <SolidColorBrush x:Key="LogText" Color="#FFD3E8A0"/>
-  <SolidColorBrush x:Key="DetailText" Color="#FFB4B8A5"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FFB9B9B9"/>
   <SolidColorBrush x:Key="PlateInk" Color="#FF3D4A17"/>
   <SolidColorBrush x:Key="CloseFill" Color="#FFE03A34"/>
   <SolidColorBrush x:Key="CloseInk" Color="#FF160000"/>
@@ -32,22 +32,22 @@ $ThemeXaml = @{
     Light = @'
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Back" Color="#FFF9FAEF"/>
-  <SolidColorBrush x:Key="Panel" Color="#FFE7EAD6"/>
-  <SolidColorBrush x:Key="Field" Color="#FFF9FAEF"/>
-  <SolidColorBrush x:Key="FieldBack" Color="#FFF9FAEF"/>
-  <SolidColorBrush x:Key="Line" Color="#FFCDD1BC"/>
-  <SolidColorBrush x:Key="Text" Color="#FF1A1D12"/>
-  <SolidColorBrush x:Key="Soft" Color="#FF5C604F"/>
+  <SolidColorBrush x:Key="Back" Color="#FFF7F7F7"/>
+  <SolidColorBrush x:Key="Panel" Color="#FFE6E6E6"/>
+  <SolidColorBrush x:Key="Field" Color="#FFF7F7F7"/>
+  <SolidColorBrush x:Key="FieldBack" Color="#FFF7F7F7"/>
+  <SolidColorBrush x:Key="Line" Color="#FFCDCDCD"/>
+  <SolidColorBrush x:Key="Text" Color="#FF1B1B1B"/>
+  <SolidColorBrush x:Key="Soft" Color="#FF5C5C5C"/>
   <SolidColorBrush x:Key="Ink" Color="#FF1A2600"/>
   <SolidColorBrush x:Key="Lime" Color="#FF4C6700"/>
   <SolidColorBrush x:Key="Fill" Color="#FFC3E65A"/>
-  <SolidColorBrush x:Key="Track" Color="#FFCDD1BC"/>
-  <SolidColorBrush x:Key="Knob" Color="#FF6F7462"/>
+  <SolidColorBrush x:Key="Track" Color="#FFCDCDCD"/>
+  <SolidColorBrush x:Key="Knob" Color="#FF707070"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
-  <SolidColorBrush x:Key="Thumb" Color="#FFAEB39A"/>
+  <SolidColorBrush x:Key="Thumb" Color="#FFAEAEAE"/>
   <SolidColorBrush x:Key="LogText" Color="#FF3D5400"/>
-  <SolidColorBrush x:Key="DetailText" Color="#FF5C604F"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FF5C5C5C"/>
   <SolidColorBrush x:Key="PlateInk" Color="#FF3D4A17"/>
   <SolidColorBrush x:Key="CloseFill" Color="#FFE03A34"/>
   <SolidColorBrush x:Key="CloseInk" Color="#FF160000"/>
@@ -389,7 +389,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="4.8.0" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="4.8.1" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
