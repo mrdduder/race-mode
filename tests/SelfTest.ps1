@@ -1673,13 +1673,15 @@ if ($stLoaded) {
                 }
 
                 # A program that X really quits is opened again and only minimized from then on.
-                Add-MinimizeWatch 'my_tray' $stDummy
+                Add-MinimizeWatch 'my_tray' $stDummy @{ Start = @('-kept'); Live = @(); Names = @(); Notes = @() }
                 $script:MinWatch['my_tray'].Names = @('RaceModeNothingRunning')
                 $script:MinWatch['my_tray'].ClosedAt = Get-Date
                 $script:stAgain = 0
-                function Start-RigApp { $script:stAgain++ }
+                $script:stWith = ''
+                function Start-RigApp($Key, $Target, $Choice) { $script:stAgain++; $script:stWith = @($Choice.Start) -join ' ' }
                 Update-MinimizeWatch
                 Assert-That ($script:stAgain -eq 1) 'It was not opened again'
+                Assert-That ($script:stWith -eq '-kept') 'It was opened again without what it was first started with'
                 Assert-That (-not (Test-ToTray 'my_tray')) 'It was not remembered'
 
                 # Closed by another Race Mode window: that is not X quitting it.
@@ -1969,6 +1971,20 @@ if ($stLoaded) {
                     $box = $row.FindName('Min')
                     $seen += Get-Choice $box
                     Assert-That ($box.ActualWidth -ge 70 -and $box.ActualHeight -ge 24) "$($row.Tag.Key): Start minimized is $($box.ActualWidth) x $($box.ActualHeight)"
+                    $screen = $row.FindName('OpensOn')
+                    if ($screen.Visibility -eq 'Visible') {
+                        $space = Get-TextRoom $screen
+                        foreach ($word in @($screen.Items) + 'Unplugged') {
+                            $wide = Get-TextWidth $screen "$word"
+                            Assert-That ($null -ne $space -and $wide -le $space) "$Name : Opens on '$word' needs $wide wide, the drop-down has $space"
+                        }
+                    }
+                    # The wheel must scroll the list, not change the choice.
+                    $turn = New-Object System.Windows.Input.MouseWheelEventArgs([System.Windows.Input.Mouse]::PrimaryDevice, 0, -120)
+                    $turn.RoutedEvent = [System.Windows.UIElement]::PreviewMouseWheelEvent
+                    $before = $box.SelectedIndex
+                    $box.RaiseEvent($turn)
+                    Assert-That ($turn.Handled -and $box.SelectedIndex -eq $before) "$Name : the mouse wheel was not passed to the list"
                     $room = Get-TextRoom $box
                     foreach ($word in $box.Items) {
                         $wide = Get-TextWidth $box "$word"

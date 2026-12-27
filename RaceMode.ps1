@@ -1898,7 +1898,7 @@ function Start-RigApp([string]$Key, [string]$Target, $Choice) {
         Start-Process @start
         # Many apps ignore the request above, so their window is also watched for. The same
         # watch moves the window to the screen picked for it.
-        if ($app.Minimized -or $app.Screen) { Add-MinimizeWatch $Key $Target }
+        if ($app.Minimized -or $app.Screen) { Add-MinimizeWatch $Key $Target $Choice }
         $with = ''
         if ($Choice.Names.Count) { $with = " ($($Choice.Names -join ', '))" }
         Write-Log "  $($app.Label): started$with"
@@ -2001,11 +2001,12 @@ function Test-ToTray([string]$Key) {
 }
 
 # Nothing waits for this: the other apps keep opening while a timer looks for the window.
-function Add-MinimizeWatch([string]$Key, [string]$Target) {
+function Add-MinimizeWatch([string]$Key, [string]$Target, $Choice = $null) {
+    if (-not $Choice) { $Choice = @{ Start = @(); Live = @(); Names = @(); Notes = @() } }
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
         Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}
-        ToTray = (Test-ToTray $Key); ClosedAt = $null; Target = $Target; Started = [DateTime]::UtcNow.Ticks
+        ToTray = (Test-ToTray $Key); ClosedAt = $null; Target = $Target; Started = [DateTime]::UtcNow.Ticks; Choice = $Choice
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
@@ -2023,7 +2024,7 @@ function Update-MinimizeWatch {
             $script:MinWatch.Remove($key)
             Add-XQuits $key
             Write-Log "  $($Apps[$key].Label): X quits it, so it is opened again and only minimized from now on."
-            Start-RigApp $key $watch.Target @{ Start = @(); Live = @(); Names = @(); Notes = @() }
+            Start-RigApp $key $watch.Target $watch.Choice
             continue
         }
         if ($ids.Count) {
@@ -3531,6 +3532,18 @@ function Get-Choice($Box) {
     return "$(@($Box.Tag)[$Box.SelectedIndex])"
 }
 
+# Windows changes a drop-down you just used when the wheel turns over it. In a scrolling list
+# the wheel scrolls the list instead, so no choice is changed by accident.
+function Enable-ListWheel($Box) {
+    $Box.Add_PreviewMouseWheel({
+        if ($this.IsDropDownOpen) { return }
+        $_.Handled = $true
+        $again = New-Object System.Windows.Input.MouseWheelEventArgs($_.MouseDevice, $_.Timestamp, $_.Delta)
+        $again.RoutedEvent = [System.Windows.UIElement]::MouseWheelEvent
+        $this.Parent.RaiseEvent($again)
+    })
+}
+
 function Add-AppRow([string]$Key, $App) {
     $row = [System.Windows.Markup.XamlReader]::Parse($RowXaml)
     $row.Tag = @{
@@ -3555,26 +3568,18 @@ function Add-AppRow([string]$Key, $App) {
     $values = @('', 'taskbar')
     if (Test-CanTray $Key $App) { $labels += 'Tray'; $values += 'tray' }
     Set-Choices $min $labels $values (Get-MinimizeChoice $Key $App) 'Taskbar'
-    $tip = 'No opens it as usual. Taskbar minimizes it, and overlays need this. Tray clicks its X for you, so pick Tray only if X leaves the app running.'
-    if (-not (Test-CanTray $Key $App)) { $tip = 'No opens it as usual. Taskbar minimizes it.' }
-    elseif ($Catalog.Contains($Key) -and $Catalog[$Key].ToTray) { $tip = "$tip Tray is the usual choice for this app." }
-    $min.ToolTip = "$tip Some apps do not allow it."
-    # Windows changes a drop-down you just used when the wheel turns over it. Here the wheel
-    # scrolls the list instead, so no choice is changed by accident.
-    foreach ($box in $min, $pick) {
-        $box.Add_PreviewMouseWheel({
-            if ($this.IsDropDownOpen) { return }
-            $_.Handled = $true
-            $again = New-Object System.Windows.Input.MouseWheelEventArgs($_.MouseDevice, $_.Timestamp, $_.Delta)
-            $again.RoutedEvent = [System.Windows.UIElement]::MouseWheelEvent
-            $this.Parent.RaiseEvent($again)
-        })
-    }
+    # Windows does not wrap a tip by itself, so each line is kept short.
+    $tip = @('No: opens as usual.', 'Taskbar: minimized. Overlays need this.')
+    if (Test-CanTray $Key $App) { $tip += 'Tray: Race Mode clicks its X. Pick it only if X leaves the app running.' }
+    if ((Test-CanTray $Key $App) -and $Catalog.Contains($Key) -and $Catalog[$Key].ToTray) { $tip += 'Tray is the usual choice for this app.' }
+    $min.ToolTip = (@($tip) + 'Some apps do not allow it.') -join "`n"
     $pick = $row.FindName('OpensOn')
     $labels = @('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })
     $values = @('') + @($script:ScreenList | ForEach-Object { $_.Id })
     Set-Choices $pick $labels $values "$($App.Screen)" 'Unplugged'
     if (-not $script:MultiScreen) { $pick.Visibility = 'Collapsed' }
+    Enable-ListWheel $min
+    Enable-ListWheel $pick
     Set-ColumnWidths $row.Child
     $remove = $row.FindName('Remove')
     $remove.Style = $script:Window.FindResource('Chrome')
@@ -3640,6 +3645,7 @@ function Open-ProfilePage {
                 $values = @('') + @($field.Choices)
                 $labels = @('Leave as it is') + @($field.Choices | ForEach-Object { "Profile $_" })
                 Set-Choices $box $labels $values $value $value
+                Enable-ListWheel $box
                 $box.Visibility = 'Visible'
                 $row.FindName("$($pair.Ui)Frame").Visibility = 'Collapsed'
             } else {
