@@ -1658,6 +1658,28 @@ if ($stLoaded) {
                     Start-Sleep -Milliseconds 500
                 }
 
+                # A window that shows up just before the watch ends still goes to the tray.
+                Start-Process -FilePath $tray
+                $found = @()
+                for ($i = 0; $i -lt 100 -and -not $found.Count; $i++) {
+                    Start-Sleep -Milliseconds 100
+                    $ids = [int[]]@(Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                    $found = @(if ($ids.Count) { [RaceWindows]::Find($ids) })
+                }
+                Assert-That $found.Count 'The late window never opened'
+                Add-MinimizeWatch 'my_tray' $tray
+                $script:MinWatch['my_tray'].Until = (Get-Date).AddSeconds(1)
+                for ($i = 0; $i -lt 100 -and $found.Count; $i++) {
+                    Update-MinimizeWatch
+                    Start-Sleep -Milliseconds 100
+                    Update-Ui
+                    $found = @([RaceWindows]::Find($ids))
+                }
+                Assert-That (-not $found.Count) 'A window that showed late did not go to the tray'
+                Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                $script:MinWatch.Clear()
+                Start-Sleep -Milliseconds 500
+
                 # Overlays and programs you added yourself stay on the taskbar, and SteamVR is never closed.
                 $Apps['my_tray'].ToTray = $false
                 Assert-That (-not (Test-ToTray 'my_tray')) 'An app set to Taskbar should only be minimized'

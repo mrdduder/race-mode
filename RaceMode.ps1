@@ -2006,7 +2006,7 @@ function Add-MinimizeWatch([string]$Key, [string]$Target, $Choice = $null) {
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
         Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}
-        ToTray = (Test-ToTray $Key); ClosedAt = $null; Target = $Target; Started = [DateTime]::UtcNow.Ticks; Choice = $Choice
+        ToTray = (Test-ToTray $Key); ClosedAt = $null; Latest = (Get-Date).AddSeconds(55); Target = $Target; Started = [DateTime]::UtcNow.Ticks; Choice = $Choice
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
 }
@@ -2058,7 +2058,13 @@ function Update-MinimizeWatch {
                 # otherwise get the request over and over, and act on every one of them late.
                 if ($watch.ToTray) {
                     # A moment to finish opening first, so that the app is ready to go to the tray.
-                    if (-not $watch.Tried.ContainsKey($window)) { $watch.Tried[$window] = (Get-Date).AddSeconds(2) }
+                    if (-not $watch.Tried.ContainsKey($window)) {
+                        $watch.Tried[$window] = (Get-Date).AddSeconds(2)
+                        # A window that shows late still gets its X, with time after to see if that quit the app.
+                        $late = (Get-Date).AddSeconds(10)
+                        if ($late -gt $watch.Latest) { $late = $watch.Latest }
+                        if ($late -gt $watch.Until) { $watch.Until = $late }
+                    }
                     elseif ((Get-Date) -ge $watch.Tried[$window]) {
                         [RaceWindows]::Close($window)
                         $watch.ClosedAt = Get-Date
