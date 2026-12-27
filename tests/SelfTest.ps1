@@ -1745,12 +1745,13 @@ if ($stLoaded) {
                     @{ Name = 'you opened it and another one right after'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $true }; Stays = $true }
                     @{ Name = 'not in front'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $false }; Stays = $false }
                     @{ Name = 'opened minimized, then opened from the taskbar'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $true }; Stays = $true }
-                    @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false })) {
+                    @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false; Wait = 5 }
+                    @{ Name = 'opened minimized, then opened with Alt+Tab a while later'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $true; Wait = 55 })) {
                     $script:stSigns = @{ Front = $false; Idle = 60000; Taskbar = $false }
                     Start-Process -FilePath $window -WindowStyle $try.Style
                     Add-MinimizeWatch 'my_window' $window
                     Assert-That (Step-Watch 100 $small) "$($try.Name): it was not minimized at first"
-                    [void](Step-Watch 20)
+                    [void](Step-Watch $(if ($try.Wait) { $try.Wait } else { 20 }))
                     $script:stSigns = $try.Signs
                     [void][RaceTest.Show]::ShowWindow([IntPtr](Get-TestWindow), 9)
                     Assert-That (-not (& $small)) "$($try.Name): the test could not open the window"
