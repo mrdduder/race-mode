@@ -86,7 +86,8 @@ try {
     Update-Cards
     $script:Ui.StatusText.Text = 'iRacing VR is ready'
     Save-Look '1 main'
-    Set-Content -LiteralPath (Get-QuietFile) -Value '{}'
+    Save-QuietState @{ On = $true; Notify = $false; Apps = @(foreach ($name in 'OneDrive', 'Dropbox', 'Epic Games Launcher', 'Microsoft Teams') { @{ Key = $name; Label = $name; File = ''; Arguments = ''; App = '' } }) }
+    function Get-QuietNote { 'Closed by Quiet PC: Dropbox, Epic Games Launcher, Microsoft Teams, OneDrive. Pop-ups are off.' }
     Update-Cards
     $script:Ui.StatusText.Text = 'Quiet PC is on'
     Save-Look '1 main, Quiet PC on'

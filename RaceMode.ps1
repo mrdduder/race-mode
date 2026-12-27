@@ -3782,7 +3782,7 @@ try {
 
 $script:Ui = @{}
 foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
-        'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
+        'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','QuietNote','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
         'SetupPage','SetupWelcome','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
@@ -4261,6 +4261,15 @@ function Start-Mode([string]$Id) {
     Invoke-Locked { Invoke-RigMode $Id } "Switching to $(Get-ModeName $Id)..."
 }
 
+# What Quiet PC is doing now, in words, under your apps.
+function Get-QuietNote {
+    $state = Read-QuietState
+    $text = 'Quiet PC is on. None of the programs you picked were open.'
+    if ($state.Apps.Count) { $text = "Closed by Quiet PC: $((@($state.Apps | ForEach-Object { $_.Label }) | Sort-Object) -join ', ')." }
+    if ($state.Notify) { $text += ' Pop-ups are off.' }
+    return $text
+}
+
 # The Quiet PC button and its desktop icon: on when it is off, off when it is on.
 function Switch-Quiet {
     if (Test-QuietOn) { Invoke-Locked { $script:DoneText = 'Quiet PC is off'; Stop-Quiet } 'Turning Quiet PC off...' }
@@ -4288,6 +4297,8 @@ function Update-Cards {
     $script:Ui.StatusDetail.Text = $text
     $script:Ui.QuietCard.Tag = $(if ($quiet) { 'On' } else { '' })
     $script:Ui.QuietState.Text = $(if ($quiet) { 'On' } else { 'Off' })
+    $script:Ui.QuietNote.Text = $(if ($quiet) { Get-QuietNote } else { '' })
+    $script:Ui.QuietNote.Visibility = $(if ($quiet) { 'Visible' } else { 'Collapsed' })
     Set-HomeLook $shown
     try { Build-StatusList } catch { Write-Log "Could not show which apps are running: $($_.Exception.Message)" }
 }
@@ -5009,6 +5020,7 @@ function Close-OptionsPage {
 # It has a file of its own, so it can be opened from the main screen as well as from Setup.
 $script:QuietDraft = @{ Picks = @{}; Own = @() }
 $script:QuietFrom = 'HomePage'
+$script:QuietGo = $false            # $true when its button also turns Quiet PC on
 
 function New-QuietHeading([string]$Text, [string]$Color, [double]$Size) {
     $line = New-Object System.Windows.Controls.TextBlock
@@ -5039,6 +5051,7 @@ function Build-QuietList {
     $rig = @($script:AppOrder | ForEach-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) } | Where-Object { $_ })
     $items = @(Get-QuietItems $script:QuietDraft.Own | Where-Object { -not @($_.Names | Where-Object { Test-NameMatch $_ $rig }).Count })
     $found = Find-QuietApps $items
+    foreach ($app in (Read-QuietState).Apps) { $found[$app.Key] = 'Closed now by Quiet PC' }
     $here = @($items | Where-Object { $found[$_.Key] })
     $good = @($here | Where-Object { $_.Yes -and -not $_.Path })
     $mine = @($here | Where-Object { $_.Path })
@@ -5062,8 +5075,9 @@ function Open-QuietPage {
     $script:QuietDraft = @{ Picks = @{}; Own = @($script:QuietOwn) }
     foreach ($key in @($script:QuietPicks.Keys)) { $script:QuietDraft.Picks[$key] = $script:QuietPicks[$key] }
     $script:Ui.QuietNotify.IsChecked = $script:QuietNotify
-    # From the main screen it is there to turn Quiet PC on, the first time.
-    $script:Ui.QuietDoneButton.Content = $(if ($script:QuietFrom -eq 'HomePage') { 'Turn on' } else { 'Done' })
+    # The first time, from the main screen, it is there to turn Quiet PC on.
+    $script:QuietGo = ($script:QuietFrom -eq 'HomePage' -and -not $script:QuietChosen -and -not (Test-QuietOn))
+    $script:Ui.QuietDoneButton.Content = $(if ($script:QuietGo) { 'Turn on' } else { 'Done' })
     $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
     try { Build-QuietList } finally { $script:Window.Cursor = $null }
     $script:Ui.QuietScroll.ScrollToTop()
@@ -5092,9 +5106,8 @@ function Close-QuietPage {
     $script:QuietOwn = @($script:QuietDraft.Own | Where-Object { $_ })
     $script:QuietNotify = [bool]$script:Ui.QuietNotify.IsChecked
     Export-QuietPicks
-    $home1 = ($script:QuietFrom -eq 'HomePage')
     Exit-QuietPage
-    if ($home1 -and -not (Test-QuietOn)) { Switch-Quiet }
+    if ($script:QuietGo) { Switch-Quiet }
 }
 
 # A program of your own for Quiet PC to close.
@@ -5597,6 +5610,7 @@ $script:Ui.QuietAuto.Add_Click({ Invoke-Safely { if ($script:Ui.QuietAuto.IsChec
 $script:Ui.QuietAddButton.Add_Click({ Invoke-Safely { Add-QuietApp } })
 $script:Ui.QuietDoneButton.Add_Click({ Invoke-Safely { Close-QuietPage } })
 $script:Ui.QuietBackButton.Add_Click({ Invoke-Safely { Exit-QuietPage } })
+$script:Ui.QuietCard.Add_MouseRightButtonUp({ Invoke-Safely { if (-not $script:Busy) { Open-QuietPage } } })
 $script:Ui.QuietCard.Add_Click({ Invoke-Safely { if ($script:QuietChosen -or (Test-QuietOn)) { Switch-Quiet } else { Open-QuietPage } } })
 $script:Ui.BackButton.Add_Click({ Invoke-Safely { Close-FindPage } })
 $script:Ui.OtherButton.Add_Click({ Invoke-Safely { Select-NewApp } })

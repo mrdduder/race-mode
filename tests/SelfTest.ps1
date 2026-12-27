@@ -1920,7 +1920,14 @@ if ($stLoaded) {
                 Assert-That ($script:stDnd -eq $QuietOn) 'Do Not Disturb was not turned on'
                 Assert-That ($script:Ui.QuietCard.Tag -eq 'On' -and $script:Ui.QuietState.Text -eq 'On' -and $script:Ui.StatusDetail.Text -like '*Quiet PC on') "The main screen does not show it: $($script:Ui.StatusDetail.Text)"
                 Assert-That ((Get-ItemProperty -LiteralPath $QuietRunOnce).RaceModeQuiet -like '*-Run QuietEnd') 'Windows was not asked to put notifications back'
+                Assert-That ($script:Ui.QuietNote.Visibility -eq 'Visible' -and $script:Ui.QuietNote.Text -eq 'Closed by Quiet PC: Good. Pop-ups are off.') "It says: $($script:Ui.QuietNote.Text)"
                 Save-Picture (Join-Path $stResults 'quiet-on.png')
+                # The list, opened from the main screen while it is on.
+                Open-QuietPage
+                Assert-That (@($script:Ui.QuietList.Children | Where-Object { $_.Tag -eq 'Good' })[0].FindName('PickNote').Text -like '*Closed now by Quiet PC') 'The list does not say what is closed now'
+                Assert-That ($script:Ui.QuietDoneButton.Content -eq 'Done') 'It offers to turn on what is on'
+                Invoke-Click $script:Ui.QuietDoneButton
+                Assert-That ((Test-QuietOn) -and $script:Ui.HomePage.Visibility -eq 'Visible') 'Done turned it off'
 
                 # Pressing the mode in use again is not a change of mode.
                 Invoke-Click (Get-ModeCard 'VR')
