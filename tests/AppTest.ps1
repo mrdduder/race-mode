@@ -30,9 +30,16 @@ function Wait-Window([int]$Not = 0) {
     }
     throw "No Race Mode window appeared. Running: $((Get-App | ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)'" }) -join ', ')"
 }
+# Waits for this one program only. Start-Process -Wait would also wait for whatever it opens.
+function Start-AndWait([string]$File, [string]$Told, [int]$Seconds = 180) {
+    $run = Start-Process -FilePath $File -ArgumentList $Told -PassThru
+    $keep = $run.Handle          # without this the exit code is lost
+    if (-not $run.WaitForExit($Seconds * 1000)) { Save-Screen 'stuck'; $run.Kill(); throw "$(Split-Path -Leaf $File) was still busy after $Seconds seconds ($keep)" }
+    return $run.ExitCode
+}
 function Install([string]$Extra) {
-    $done = Start-Process -FilePath $script:setup -PassThru -Wait -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$home1`" /LOG=`"$(Join-Path $results 'install-log.txt')`" $Extra"
-    Check ($done.ExitCode -eq 0) "The installer ended with code $($done.ExitCode)"
+    $code = Start-AndWait $script:setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$home1`" /LOG=`"$(Join-Path $results 'install-log.txt')`" $Extra"
+    Check ($code -eq 0) "The installer ended with code $code"
 }
 
 $base = Join-Path ([System.IO.Path]::GetTempPath()) "RaceMode App Test [1]"
@@ -87,8 +94,8 @@ Step 'It installs over the version from before, without an administrator, and yo
 $note = Join-Path $base 'error.txt'
 Step 'The program loads the app without an error' {
     foreach ($style in 'Minimalist', 'Tachometer') {
-        $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-NoShow -StyleName `"$style`" -ErrorFile `"$note`"" -PassThru -Wait
-        Check ($run.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $note)) "$style, code $($run.ExitCode): $(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
+        $code = Start-AndWait (Join-Path $home1 'RaceMode.exe') "-NoShow -StyleName `"$style`" -ErrorFile `"$note`""
+        Check ($code -eq 0 -and -not (Test-Path -LiteralPath $note)) "$style, code ${code}: $(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
     }
 }
 $first = $null
@@ -137,14 +144,14 @@ Step 'A missing file is explained' {
     $script = Join-Path $home1 'RaceMode.ps1'
     Move-Item -LiteralPath $script -Destination "$script.away"
     try {
-        $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`"" -PassThru -Wait
-        Check ($run.ExitCode -eq 1 -and (Get-Content -LiteralPath $note -Raw) -like '*Install Race Mode again*') "Code $($run.ExitCode)"
+        $code = Start-AndWait (Join-Path $home1 'RaceMode.exe') "-ErrorFile `"$note`""
+        Check ($code -eq 1 -and (Get-Content -LiteralPath $note -Raw) -like '*Install Race Mode again*') "Code $code"
     } finally { Move-Item -LiteralPath "$script.away" -Destination $script }
 }
 Step 'Uninstalling removes the app and keeps your settings' {
-    $done = Start-Process -FilePath (Join-Path $home1 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+    $code = Start-AndWait (Join-Path $home1 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath (Join-Path $home1 'RaceMode.exe')); $i++) { Start-Sleep -Milliseconds 500 }
-    Check ($done.ExitCode -eq 0) "Code $($done.ExitCode)"
+    Check ($code -eq 0) "Code $code"
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
     Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*4.8*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }

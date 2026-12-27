@@ -2336,7 +2336,7 @@ if ($stLoaded) {
             }
         }
 
-        Invoke-Case 'Random clicks: one screen at a time, nothing crashes, Save and Cancel keep what they should' {
+        Invoke-Case 'Random clicks and window sizes: one screen at a time, nothing cut off, nothing crashes, Save and Cancel keep what they should' {
             # GitHub's test branches click much longer, with a new pattern each time.
             $clicks = 260
             if ($env:RACEMODE_CLICKS) { $clicks = [int]$env:RACEMODE_CLICKS }
@@ -2393,6 +2393,12 @@ if ($stLoaded) {
                 foreach ($name in 'VrScreens', 'MonitorScreens') { "$name=$(@($script:Ui[$name].Children | ForEach-Object { $_.Tag.On }) -join ',')" }
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
+            # A PC from a small laptop to an ultrawide, in the units Windows gives a window.
+            $areas = @(3840, 1032), @(5120, 1392), @(2560, 1392), @(1920, 1032), @(1536, 816), @(1366, 720), @(1280, 672), @(1024, 728), @(1080, 1872), @(853, 432)
+            $sized = 0
+            $looked = 0
+            # Words that do not fit. A name you typed yourself may be longer than any space for it.
+            function Find-Cut { @(Get-CutText $script:Window.Content | Where-Object { $_ -notlike '*long name*' } | Select-Object -Unique) }
             $typed = 'My "profile" 1', '', '  spaces  ', 'VR.json', '3', ('long name ' * 12), '{0} & <b> %PATH%', "$([char]0xE9)$([char]0x4E2D)", 'sim'
             try {
                 Remove-Item -LiteralPath $SettingsFile, $StateFile -Force -ErrorAction SilentlyContinue
@@ -2407,6 +2413,32 @@ if ($stLoaded) {
                 $dropped = 0
                 for ($step = 1; $step -le $clicks; $step++) {
                     $page = Get-Shown
+                    if ($step -eq 1 -or $random.Next(100) -lt 12) {
+                        $sized++
+                        if ($step -eq 1 -or $random.Next(3) -eq 0) {
+                            $area = $areas[$random.Next($areas.Count)]
+                            $script:AreaOverride = @{ Width = $area[0]; Height = $area[1] }
+                            Set-WindowFit
+                            $trail.Add("screen $($area -join ' x ')")
+                        } elseif ($random.Next(6) -eq 0) {
+                            Reset-WindowSize
+                            $trail.Add('usual size')
+                        } else {
+                            $way = ('T', 'B', 'L', 'R', 'TL', 'TR', 'BL', 'BR')[$random.Next(8)]
+                            $script:Drag = New-DragState $way $area[0] $area[1]
+                            foreach ($pull in 1..3) { Set-DragSize ($random.Next(-700, 700)) ($random.Next(-500, 500)); Update-Ui }
+                            Stop-ResizeDrag
+                            $trail.Add("drag $way to $([int]$script:Window.Width) x $([int]$script:Window.Height)")
+                        }
+                        $script:Window.UpdateLayout()
+                        $last = @($trail | Select-Object -Last 8) -join ' > '
+                        Assert-That ($script:Window.Width -le $area[0] * 0.9 + 1 -and $script:Window.Height -le $area[1] * 0.9 + 1) "Seed $seed, step ${step}: the window is too big for the screen. $last"
+                        Assert-That ($script:Ui.Surface.ActualHeight -gt 500 -and [math]::Abs($script:Ui.Surface.ActualHeight * $script:Scale - $script:Window.Content.ActualHeight) -lt 3) "Seed $seed, step ${step}: the window does not fit its frame. $last"
+                        Assert-That (-not $script:stCrashes.Count) "Seed $seed, step ${step}: $($script:stCrashes -join ' '). $last"
+                        $cut = @(Find-Cut)
+                        $looked++
+                        Assert-That (-not $cut.Count) "Seed $seed, step ${step}: cut off on ${page} at $([math]::Round($script:Scale, 3)): $($cut -join ' ; '). $last"
+                    }
                     $parts = New-Object System.Collections.Generic.List[object]
                     Find-Parts $script:Window.Content $parts
                     $moves = @($parts | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Name -and $script:Ui[$_.Name] -eq $_ })
@@ -2432,6 +2464,11 @@ if ($stLoaded) {
                     Assert-That (-not $script:Busy -and $script:Ui.Cards.IsEnabled -and $script:Ui.Tools.IsEnabled) "Seed $seed, step ${step}: the buttons stayed off. $last"
                     Assert-That (($script:Ui.StylePick.Visibility -eq 'Visible') -eq ($now -eq 'HomePage')) "Seed $seed, step ${step}: the Style button is wrong on $now. $last"
                     Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
+                    if ($now -ne $page -or $random.Next(10) -eq 0) {
+                        $cut = @(Find-Cut)
+                        $looked++
+                        Assert-That (-not $cut.Count) "Seed $seed, step ${step}: cut off on ${now}: $($cut -join ' ; '). $last"
+                    }
                     if ($form) {
                         $saved++
                         Assert-That ($now -eq 'HomePage') "Seed $seed, step ${step}: Save went to $now. $last"
@@ -2449,9 +2486,13 @@ if ($stLoaded) {
                         $script:stScreens = 1 + $random.Next(4)
                     }
                 }
-                Write-Report "      $($trail.Count) random clicks, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked" 'DarkGray'
+                Write-Report "      $($trail.Count) random moves, $sized window sizes, $looked looks for cut off words, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked" 'DarkGray'
             } finally {
                 foreach ($name in $real.Keys) { Set-Item "function:script:$name" $real[$name] }
+                $script:Drag = $null
+                $script:AreaOverride = @{ Width = 1920; Height = 1032 }
+                Reset-WindowSize
+                $script:AreaOverride = $null
                 $script:AdminBlocked = @()
                 $script:Problems = 0
                 foreach ($name in $pages) { $script:Ui[$name].Visibility = $(if ($name -eq 'HomePage') { 'Visible' } else { 'Collapsed' }) }

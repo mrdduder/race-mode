@@ -31,7 +31,7 @@ jobs:
   app:
     name: Real app and installer
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Get Inno Setup and the last released version
