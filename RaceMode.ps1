@@ -2551,7 +2551,6 @@ function Wait-Steam {
     Wait-Seconds 5
 }
 
-# Everything opens at once. Steam links such as SteamVR follow as soon as Steam is up.
 # How these apps start in this mode: as usual, on the taskbar or in the tray.
 function Set-ModeMinimize($Keys, [string]$ModeName) {
     foreach ($key in @($Keys)) {
@@ -2562,6 +2561,7 @@ function Set-ModeMinimize($Keys, [string]$ModeName) {
     }
 }
 
+# Everything opens at once. Steam links such as SteamVR follow as soon as Steam is up.
 function Open-RigApps($Keys, $Targets, [string]$ModeName) {
     Set-ModeMinimize $Keys $ModeName
     $later = @($Keys | Where-Object { $Apps[$_].Url })
@@ -2702,7 +2702,9 @@ function Update-MinimizeWatch {
         $grace = $(if ($watch.Yours) { 4 } else { 10 })
         if (-not $ids.Count -and $watch.ClosedAt -and (Get-Date) -lt $watch.ClosedAt.AddSeconds($grace) -and -not (Test-ClosedSince $watch.Started)) {
             $script:MinWatch.Remove($key)
+            if (-not $Apps[$key]) { continue }      # taken off the list in Setup meanwhile
             Add-XQuits $key
+            $Apps[$key].Minimized = $watch.Minimize
             Write-Log "  $($Apps[$key].Label): X quits it, so it is opened again and only minimized from now on."
             Start-RigApp $key $watch.Target $watch.Choice
             continue
@@ -3576,7 +3578,10 @@ function Invoke-SingleApp([string]$Key, [string]$What) {
         if (Test-AppRunning $app $target) { Write-Log "  $($app.Label): still open, so it was not restarted."; return }
     }
     # A Steam link such as SteamVR starts Steam by itself, so there is nothing to wait for.
-    if ($app.Url) { Set-ModeMinimize $Key (Get-LastMode); Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
+    # With no mode in use, after Close All Apps for example, it starts as in your normal mode.
+    $last = Get-LastMode
+    Set-ModeMinimize $Key $(if ($ModeNames -contains $last) { $last } else { Get-NormalMode })
+    if ($app.Url) { Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
     Open-RigApps @($Key) @{ $Key = $target } (Get-LastMode)
 }
 
@@ -3981,6 +3986,7 @@ public static class RaceVr {
     static byte[] last, now;
     static Box box;
     public static string How = "";        // how the picture gets there, for the log
+    public static bool Moved;             // a controller pointed at it
     public static int Sent;               // pictures sent
 
     static T Call<T>(IntPtr table, int index) where T : class {
@@ -4178,6 +4184,7 @@ public static class RaceVr {
             int kind = Marshal.ReadInt32(eventData);
             if (kind == 700) return true;
             if (kind < 300 || kind > 302) continue;
+            Moved = true;
             float[] at = new float[2];
             Marshal.Copy(new IntPtr(eventData.ToInt64() + 16), at, 0, 2);
             Point(at[0], at[1]);
@@ -4270,6 +4277,7 @@ function Update-VrPanel {
     if ([RaceVr]::Listen()) { Stop-VrPanel; return }              # SteamVR is closing
     $again = ([RaceVr]::Again -or ($script:VrSignal -and $script:VrSignal.WaitOne(0)))
     [RaceVr]::Again = $false
+    if ([RaceVr]::Moved) { [RaceVr]::Moved = $false; $script:VrSince.Restart() }
     $idle = [math]::Min([RaceVr]::Idle(), $script:VrSince.Elapsed.TotalSeconds)
     if (-not $script:Busy -and ($again -or $idle -gt $VrIdleMinutes * 60)) { $script:Window.Close(); return }
     if (-not $script:Window.Topmost) { $script:Window.Topmost = $true }
@@ -6223,6 +6231,7 @@ $Tips = @{
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
     NormalPick      = "The screen you use when you are not racing.`n`"Choose for me`" takes your monitor mode."
+    QuietPanel      = "Quiet PC closes background programs you pick, such as OneDrive or game launchers, and stops pop-ups while you race.`nIt frees up memory and processor time for your sim. Your racing apps are never closed.`nClose All Apps opens everything again."
     QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
     QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."
     OtherButton     = "Pick a program that is not in this list"
@@ -6352,7 +6361,7 @@ $script:Window.Add_ContentRendered({
         try { [void](Update-Shortcuts) } catch { Write-Log "Could not update the shortcuts: $($_.Exception.Message)" }
 
         Update-Cards
-        if (-not $script:Configured) { Open-Setup; return }
+        if (-not $script:Configured) { Close-VrSignal; Open-Setup; return }
         $asked = $(if ('Screen', 'Close', 'Quiet', 'InVR' -contains $Run) { '' } else { Find-Mode $Run })
         if ($asked) {
             Invoke-Locked { Invoke-RigMode $asked } "Switching to $(Get-ModeName $asked)..."
@@ -6390,6 +6399,11 @@ if ($Run -eq 'QuietEnd' -and -not $NoShow) {
 }
 # Asked by the uninstaller: nothing may stay closed or silent.
 if ($Run -eq 'QuietOff' -and -not $NoShow) {
+    # A window that is still open would keep its files in use.
+    $others = @(Get-Process -Name 'RaceMode' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and (Get-ProcessFile $_) -eq $AppExe })
+    foreach ($proc in $others) { try { [void]$proc.CloseMainWindow(); if (-not $proc.WaitForExit(4000)) { $proc.Kill() } } catch { } }
+    # Its icons on the desktop would lead nowhere.
+    try { foreach ($own in @(Get-OwnShortcuts (New-Object -ComObject WScript.Shell) @(Get-ShortcutPlaces)[0])) { Remove-Item -LiteralPath $own.File.FullName -Force -ErrorAction SilentlyContinue } } catch { }
     Initialize-SettingsFolder
     Import-QuietPicks
     Stop-Quiet

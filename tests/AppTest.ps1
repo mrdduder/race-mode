@@ -189,6 +189,68 @@ Step 'Closing it leaves nothing running' {
     for ($i = 0; $i -lt 20 -and (Get-App); $i++) { Start-Sleep -Milliseconds 500 }
     Check (-not (Get-App)) 'Race Mode is still running after its window was closed'
 }
+Step 'The very first start: it finds your apps, SteamVR too, and Save keeps them' {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Move-Item -LiteralPath (Join-Path $home1 'Settings') -Destination (Join-Path $base 'settings kept')
+    # Pretend Steam and SteamVR, where Steam really installs.
+    $steam = Join-Path ${env:ProgramFiles(x86)} 'Steam'
+    Check (-not (Test-Path -LiteralPath $steam)) 'This PC has a real Steam, so this is not tried'
+    [void][System.IO.Directory]::CreateDirectory((Join-Path $steam 'steamapps'))
+    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\where.exe') -Destination (Join-Path $steam 'steam.exe')
+    Set-Content -LiteralPath (Join-Path $steam 'steamapps\appmanifest_250820.acf') -Value 'pretend'
+    try {
+        Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`""
+        $app = Wait-Window
+        $save = $null
+        for ($i = 0; $i -lt 120 -and -not $save; $i++) {
+            Start-Sleep -Milliseconds 500
+            $app.Refresh()
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $wanted = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Save')
+            $save = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $wanted)
+            if ($save -and ($save.Current.IsOffscreen -or -not $save.Current.IsEnabled)) { $save = $null }
+        }
+        Save-Screen 'first-start'
+        Check $save 'Setup did not open'
+        Start-Sleep -Seconds 2
+        $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $file = Join-Path $home1 'Settings\settings.json'
+        for ($i = 0; $i -lt 40 -and -not (Test-Path -LiteralPath $file); $i++) { Start-Sleep -Milliseconds 500 }
+        Check (Test-Path -LiteralPath $file) 'Save saved nothing'
+        Start-Sleep -Seconds 1
+        $keys = @((Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).apps | ForEach-Object { $_.key })
+        Say "      Found: $($keys -join ', ')"
+        Check ($keys -contains 'Steam' -and $keys -contains 'SteamVR') 'Steam or SteamVR was not found'
+        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+        Check ($log -notmatch 'Could not|went wrong') "Log: $log"
+        [void]$app.CloseMainWindow()
+        Check ($app.WaitForExit(15000)) 'It did not close'
+    } finally {
+        Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        Remove-Item -LiteralPath $steam, (Join-Path $home1 'Settings') -Recurse -Force -ErrorAction SilentlyContinue
+        Move-Item -LiteralPath (Join-Path $base 'settings kept') -Destination (Join-Path $home1 'Settings')
+    }
+}
+Step 'Every desktop icon does its own thing through the program' {
+    $kept = [System.IO.File]::ReadAllText((Join-Path $home1 'Settings\settings.json'))
+    [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "VR Gaming", "headset": true }, "Monitor": { "name": "Monitor Gaming" } }, "apps": [], "checkUpdates": false }')
+    try {
+        foreach ($pair in @('Monitor', '--- Monitor Gaming ---'), @('Screen', '--- Back to normal screen ---'), @('Close', '--- Close all apps ---'), @('Quiet', ''), @('InVR', '')) {
+            Remove-Item -LiteralPath $note -Force -ErrorAction SilentlyContinue
+            $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run $($pair[0]) -ErrorFile `"$note`"" -PassThru
+            $done = $run.WaitForExit(12000)
+            $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+            Check (-not (Test-Path -LiteralPath $note)) "$($pair[0]): $(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
+            Check ("$log".Contains($pair[1])) "$($pair[0]) did not do it. Log: $log"
+            if (-not $done) { [void]$run.CloseMainWindow(); Check ($run.WaitForExit(15000)) "$($pair[0]): the window did not close" }
+            Say "      $($pair[0]): $(if ($done) { 'closed by itself' } else { 'stayed open' })"
+        }
+    } finally {
+        Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
+        [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), $kept)
+    }
+}
 Step 'A missing file is explained' {
     $script = Join-Path $home1 'RaceMode.ps1'
     Move-Item -LiteralPath $script -Destination "$script.away"
@@ -198,6 +260,10 @@ Step 'A missing file is explained' {
     } finally { Move-Item -LiteralPath "$script.away" -Destination $script }
 }
 Step 'Uninstalling removes the app and keeps your settings' {
+    # With its window still open.
+    Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`""
+    [void](Wait-Window)
+    Start-Sleep -Seconds 6
     # With Quiet PC still on: it has to end first.
     $quiet = Join-Path $home1 'Settings\quiet.json'
     Set-Content -LiteralPath $quiet -Encoding UTF8 -Value ('{ "when": "' + [datetime]::UtcNow.Ticks + '", "notify": false, "apps": [] }')
@@ -206,6 +272,8 @@ Step 'Uninstalling removes the app and keeps your settings' {
         { Start-Sleep -Milliseconds 500 }
     Check ($code -eq 0) "Code $code"
     Check (-not (Test-Path -LiteralPath $quiet)) 'Quiet PC was left on'
+    Check (-not (Get-App)) 'Its window is still open'
+    Check (-not (Test-Path -LiteralPath (Join-Path $desk 'VR Gaming.lnk'))) 'Its desktop icons were left behind'
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
     Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.0*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }

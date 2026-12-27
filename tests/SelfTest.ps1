@@ -1040,6 +1040,7 @@ public static class RaceTestSize {
             Add-XQuits 'my_dummy'
             Add-XQuits 'other'
             $Apps['my_dummy'].ToTray = $true
+            foreach ($id in $ModeNames) { $Apps['my_dummy'].Min[$id] = 'tray' }
             Open-Setup
             Assert-That ((Get-Choice $script:Ui.AppList.Children[0].FindName('Min')) -eq 'taskbar') 'An app X quits should show Taskbar'
             $script:Ui.AppList.Children[0].FindName('Min').SelectedIndex = 2

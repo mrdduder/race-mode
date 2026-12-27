@@ -346,5 +346,6 @@ openvr_api.dll from Valve, with its license.
 
 
 UNINSTALL
-Windows Settings > Apps > Race Mode > Uninstall. It asks whether to delete your settings too.
+Windows Settings > Apps > Race Mode > Uninstall. It asks whether to delete your settings too,
+and removes its desktop icons. Icons you pinned to the taskbar you unpin yourself.
 With the zip version, delete the RaceMode folder. Then delete the desktop shortcuts.
