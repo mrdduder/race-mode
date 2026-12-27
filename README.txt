@@ -141,7 +141,8 @@ Missing one? In Setup:
   - press "Add app" for anything at all (a desktop shortcut works too).
 
 Starting switches are chosen to be safe, and you can change every one:
-  - Wheel software stays open when you change mode.
+  - Wheel software stays open when you change mode (except VNM SimCenter, which
+    is restarted).
   - Sound, mouse and keyboard software is never closed.
   - Motion, haptics, setup tools and everyday apps are not opened for you.
   - Monitoring apps are left completely alone.
@@ -234,7 +235,7 @@ Start minimized   No, Taskbar or Tray: how this app opens when Race Mode starts 
 
 GOOD TO KNOW
 - Apps are FORCE CLOSED. Save your work before switching.
-  Chrome, Edge, Firefox and Brave are closed normally, like clicking X.
+  Chrome, Edge, Firefox, Brave and OBS are closed normally, like clicking X.
 - If Race Mode sees a common sim running, it closes nothing and does not switch
   modes (the Play button beside an app still works). Still, close your game
   before switching: not every game can be detected.

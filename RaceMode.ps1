@@ -2088,7 +2088,7 @@ function Add-MinimizeWatch([string]$Key, [string]$Target, $Choice = $null) {
     if (-not $Choice) { $Choice = @{ Start = @(); Live = @(); Names = @(); Notes = @() } }
     $script:MinWatch[$Key] = @{
         Names = @(Get-AppNames $Apps[$Key] $Target); Until = (Get-Date).AddSeconds(45); Done = @(); Found = $false; Handled = $false
-        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}; Away = @{}
+        Minimize = [bool]$Apps[$Key].Minimized; Screen = "$($Apps[$Key].Screen)"; Seen = @{}; Tried = @{}; Away = @{}; Yours = $false
         ToTray = (Test-ToTray $Key); ClosedAt = $null; Latest = (Get-Date).AddSeconds(55); Target = $Target; Started = [DateTime]::UtcNow.Ticks; Choice = $Choice
     }
     if ($script:MinTimer) { $script:MinTimer.Start() }
@@ -2101,7 +2101,7 @@ function Get-OpenSigns([long]$Window) {
 $script:AtTaskbar = [datetime]::MinValue       # when the mouse was last seen on the taskbar or the tray
 
 # Whether you opened this window yourself after it was put away, rather than the app opening it
-# again while it loads: it is in front, and you have just used the mouse or keyboard.
+# again while it loads. You must have just used the mouse or keyboard.
 function Test-YouOpened($Watch, [long]$Window) {
     $away = $Watch.Away[$Window]
     $asked = $Watch.Tried.ContainsKey($Window)
@@ -2111,12 +2111,14 @@ function Test-YouOpened($Watch, [long]$Window) {
         # first and their main one later, so a new one is only yours if you were at the taskbar.
         if (-not $away -and -not $Watch.Seen.ContainsKey($Window)) { $away = $Watch.ClosedAt; $asked = $false }
     }
-    # Back within a moment is the app itself.
-    if (-not $away -or (Get-Date) -lt $away.AddMilliseconds(1500)) { return $false }
+    if (-not $away) { return $false }
     $signs = Get-OpenSigns $Window
-    if (-not $signs.Front -or $signs.Idle -gt 3000) { return $false }
-    # An app that opened minimized may still show itself once, so the same goes for that.
-    return ($asked -or $signs.Taskbar)
+    if ($signs.Idle -gt 3000) { return $false }
+    # Back within a moment is the app itself, unless you clearly opened it from the taskbar.
+    if ((Get-Date) -lt $away.AddMilliseconds(1500) -and -not ($signs.Front -and $signs.Taskbar)) { return $false }
+    # Any two of these will do: it was put away by Race Mode before, it is in front, you were at the
+    # taskbar. Of two windows you open one after the other, only the last one is still in front.
+    return (@($asked, $signs.Front, $signs.Taskbar | Where-Object { $_ }).Count -ge 2)
 }
 
 # Each window is put away once. An app that opens it again by itself while it loads gets it put
@@ -2129,15 +2131,17 @@ function Update-MinimizeWatch {
         $running = @(Get-Process -Name $watch.Names -ErrorAction SilentlyContinue)
         $ids = [int[]]@($running | ForEach-Object { $_.Id })
         # Clicking X ended this program instead of sending it to the tray. It is opened again,
-        # and from now on it is only minimized.
-        if (-not $ids.Count -and $watch.ClosedAt -and (Get-Date) -lt $watch.ClosedAt.AddSeconds(10) -and -not (Test-ClosedSince $watch.Started)) {
+        # and from now on it is only minimized. One you have opened since then may have been closed
+        # by you, so there it only counts right after the click.
+        $grace = $(if ($watch.Yours) { 4 } else { 10 })
+        if (-not $ids.Count -and $watch.ClosedAt -and (Get-Date) -lt $watch.ClosedAt.AddSeconds($grace) -and -not (Test-ClosedSince $watch.Started)) {
             $script:MinWatch.Remove($key)
             Add-XQuits $key
             Write-Log "  $($Apps[$key].Label): X quits it, so it is opened again and only minimized from now on."
             Start-RigApp $key $watch.Target $watch.Choice
             continue
         }
-        if ($ids.Count) {
+        if ($ids.Count -and -not $watch.Yours) {
             $open = @([RaceWindows]::Find($ids))
             foreach ($old in @($watch.Seen.Keys)) { if ($open -notcontains $old -and -not $watch.Away[$old]) { $watch.Away[$old] = Get-Date } }
             foreach ($window in $open) {
@@ -2163,8 +2167,11 @@ function Update-MinimizeWatch {
                 }
                 if (-not $small) {
                     if ($watch.Minimize -and (Test-YouOpened $watch $window)) {
+                        # A slow app may still be about to answer the click on its X, so it is only
+                        # let go of once that is over.
                         $watch.Handled = $true
-                        $script:MinWatch.Remove($key)
+                        $watch.Yours = $true
+                        $watch.Until = $(if ($watch.ClosedAt) { $watch.ClosedAt.AddSeconds(4) } else { Get-Date })
                         Write-Log "  $($Apps[$key].Label): you opened it, so it stays open."
                         break
                     }
@@ -2619,9 +2626,14 @@ function Switch-LmuGraphics([string]$ModeName) {
             Write-Log "LMU graphics: saved what you have now for both modes. Change them in the game and each mode keeps its own."
             return
         }
-        if ($store.InPlace -eq $ModeName) { return }
-        # Saved back only if LMU was really last run in the mode whose set is in.
         $ran = Get-LmuLastRun $folder $store.Switched
+        if ($store.InPlace -eq $ModeName) {
+            # Nothing to put in, but what you changed is kept now, in case LMU is run in the other
+            # mode before the next switch.
+            if ($ran -eq $ModeName) { $store[$ModeName] = $live; Save-LmuStore $store }
+            return
+        }
+        # Saved back only if LMU was really last run in the mode whose set is in.
         if ($ran -and ($ran -eq $store.InPlace -or -not $store.InPlace)) { $store[$ran] = $live }
         elseif ($ran) { Write-Log "LMU graphics: LMU was last run in $ran while the $($store.InPlace) graphics were in, so nothing was saved from it." }
         $next = Set-LmuValues $text $store[$ModeName]

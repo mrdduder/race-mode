@@ -1462,6 +1462,14 @@ if ($stLoaded) {
                 Switch-LmuGraphics 'VR'
                 Assert-That ((Get-Text) -match '"Shadows":1,') 'A monitor run overwrote the VR graphics'
                 Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir 'LMU backups')).Count -ge 1) 'No backup was made'
+                # Tuned in VR, VR pressed again, then run once on the monitor without switching.
+                Set-Text ($start.Replace('"Shadows":3', '"Shadows":0'))
+                Set-LmuRan '+VR'
+                Switch-LmuGraphics 'VR'
+                Set-LmuRan ''
+                Switch-LmuGraphics 'Monitor'
+                Switch-LmuGraphics 'VR'
+                Assert-That ((Get-Text) -match '"Shadows":0,') 'What was tuned in VR was lost'
                 Set-Text '{ "nothing": 1 }'
                 $before = $script:Problems
                 Switch-LmuGraphics 'Monitor'
@@ -1734,6 +1742,7 @@ if ($stLoaded) {
                 foreach ($try in @(
                     @{ Name = 'you opened it'; Style = 'Normal'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $true }
                     @{ Name = 'nobody at the PC'; Style = 'Normal'; Signs = @{ Front = $true; Idle = 60000; Taskbar = $false }; Stays = $false }
+                    @{ Name = 'you opened it and another one right after'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $true }; Stays = $true }
                     @{ Name = 'not in front'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $false }; Stays = $false }
                     @{ Name = 'opened minimized, then opened from the taskbar'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $true }; Stays = $true }
                     @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false })) {
@@ -2212,6 +2221,138 @@ if ($stLoaded) {
                 if ($script:Ui.SetupPage.Visibility -eq 'Visible') { Close-Setup }
                 Remove-Item -LiteralPath $heights -Force -ErrorAction SilentlyContinue
                 Set-WindowFit -Center
+            }
+        }
+
+        Invoke-Case 'Random clicks: one screen at a time, nothing crashes, Save and Cancel keep what they should' {
+            $seed = 100 + [Array]::IndexOf([string[]]$StyleOrder, $stStyle)
+            $random = New-Object System.Random($seed)
+            $trail = New-Object System.Collections.Generic.List[string]
+            # What would open, close or switch something for real only counts here.
+            $fake = @{
+                'Invoke-RigMode'      = { param($ModeName) Set-LastMode $ModeName; Write-Log "test: $ModeName" }
+                'Invoke-SwitchScreen' = { Set-ScreenOnly }
+                'Invoke-CloseAll'     = { Set-LastMode '' }
+                'Invoke-SingleApp'    = { param($Key, $What) if ($What -eq 'Close') { Add-AdminBlocked $Key } }
+                'Invoke-Check'        = { Write-Log 'test: check' }
+                'New-DesktopShortcut' = { Write-Log 'test: shortcuts'; Set-PinHelp $true }
+                'New-ProblemReport'   = { throw 'not for the test' }
+                'Switch-Style'        = { param($Name) $script:stSwitched++ }
+                'Show-ScreenNumbers'  = { }
+                'Add-FoundApps'       = { }
+                'Select-NewApp'       = { param($Key) Add-AppRow ('my_' + [guid]::NewGuid().ToString('N').Substring(0, 8)) (New-CustomEntry 'Added' $stDummy); Close-FindPage }
+                'Get-ScreenList'      = { New-FakeScreens $script:stScreens }
+                'Get-CurrentScreen'   = { '3840,2160,60' }
+            }
+            $real = @{}
+            foreach ($name in $fake.Keys) { $real[$name] = (Get-Item "function:$name").ScriptBlock; Set-Item "function:script:$name" $fake[$name] }
+            $script:stSwitched = 0
+            $script:stScreens = 1 + $random.Next(4)
+            $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'FindPage', 'AdminPage', 'StylePage'
+            $skip = 'CloseButton', 'MinButton', 'ReportButton', 'AdminShowButton', 'AdminFixButton', 'UpdateButton'
+            function Get-Shown { @($pages | Where-Object { $script:Ui[$_].Visibility -eq 'Visible' }) -join ' and ' }
+            function Find-Parts($Element, $List) {
+                if ($Element -is [System.Windows.UIElement] -and (-not $Element.IsVisible -or -not $Element.IsEnabled)) { return }
+                if ($Element -is [System.Windows.Controls.Primitives.ScrollBar]) { return }
+                $ours = $Element -is [System.Windows.FrameworkElement] -and $skip -notcontains $Element.Name
+                if ($Element -is [System.Windows.Controls.ComboBox]) { $List.Add($Element); return }
+                if ($Element -is [System.Windows.Controls.TextBox]) { if (-not $Element.IsReadOnly) { $List.Add($Element) }; return }
+                if ($Element -is [System.Windows.Controls.Primitives.ButtonBase]) { if ($ours) { $List.Add($Element) }; return }
+                for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Element); $i++) { Find-Parts ([System.Windows.Media.VisualTreeHelper]::GetChild($Element, $i)) $List }
+            }
+            # Everything Setup shows, as text.
+            function Read-Form {
+                foreach ($row in $script:Ui.AppList.Children) {
+                    $label = $row.FindName('AppName').Text.Trim()
+                    if (-not $label) { $label = 'RaceModeDummy' }
+                    $line = @($row.Tag.Key, $label)
+                    foreach ($name in 'Vr', 'Monitor', 'Switch', 'All') { $line += [bool]$row.FindName($name).IsChecked }
+                    $where = "$($row.Tag.Screen)"
+                    if ($script:MultiScreen) { $where = Get-Choice $row.FindName('OpensOn') }
+                    ($line + (Get-Choice $row.FindName('Min')) + $where) -join '|'
+                }
+                foreach ($name in 'VrScreen', 'VrScale', 'VrSim', 'MonitorScreen', 'MonitorScale', 'MonitorSim') { "$name=$(Get-Choice $script:Ui[$name])" }
+                foreach ($name in 'LightBox', 'MatchBox', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox') { "$name=$([bool]$script:Ui[$name].IsChecked)" }
+                foreach ($mode in $ModeNames) { "$mode profiles=$(Format-ProfileSet $script:Draft[$mode])" }
+                foreach ($name in 'VrScreens', 'MonitorScreens') { "$name=$(@($script:Ui[$name].Children | ForEach-Object { $_.Tag.On }) -join ',')" }
+            }
+            function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
+            $typed = 'My "profile" 1', '', '  spaces  ', 'VR.json', '3', ('long name ' * 12), '{0} & <b> %PATH%', "$([char]0xE9)$([char]0x4E2D)", 'sim'
+            try {
+                Remove-Item -LiteralPath $SettingsFile, $StateFile -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+                $Apps.Clear()
+                $script:AppOrder = @()
+                foreach ($key in 'SimHub', 'Chief', 'VoiceAttack', 'OBS', 'FanControl', 'Afterburner', 'RaceLab', 'Beyond') { $Apps[$key] = New-AppEntry $key $stDummy; $script:AppOrder += $key }
+                Open-Setup
+                Invoke-Click $script:Ui.SaveButton
+                $script:Window.UpdateLayout()
+                $saved = 0
+                $dropped = 0
+                for ($step = 1; $step -le 260; $step++) {
+                    $page = Get-Shown
+                    $parts = New-Object System.Collections.Generic.List[object]
+                    Find-Parts $script:Window.Content $parts
+                    $moves = @($parts | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Name -and $script:Ui[$_.Name] -eq $_ })
+                    $pick = $parts[$random.Next($parts.Count)]
+                    if ($moves.Count -and $random.Next(100) -lt 35) { $pick = $moves[$random.Next($moves.Count)] }
+                    $what = "$page $($pick.GetType().Name) '$(if ($pick.Name) { $pick.Name } else { $pick.Content })'"
+                    $trail.Add($what)
+                    $form = $null
+                    if ($page -eq 'SetupPage' -and $pick -eq $script:Ui.SaveButton) { $form = @(Read-Form) }
+                    $file = Read-File
+                    $choice = 0
+                    if ($pick -is [System.Windows.Controls.ComboBox]) { $choice = $random.Next($pick.Items.Count); $pick.SelectedIndex = $choice; Update-Ui }
+                    elseif ($pick -is [System.Windows.Controls.TextBox]) { $pick.Text = $typed[$random.Next($typed.Count)]; Update-Ui }
+                    else {
+                        if ($pick -is [System.Windows.Controls.Primitives.ToggleButton]) { $pick.IsChecked = -not $pick.IsChecked }
+                        Invoke-Click $pick
+                    }
+                    $script:Window.UpdateLayout()
+                    $now = Get-Shown
+                    $last = @($trail | Select-Object -Last 8) -join ' > '
+                    Assert-That ($pages -contains $now) "Seed $seed, step ${step}: the screens showing are '$now'. $last"
+                    Assert-That (-not $stNotes.Count -and -not $script:stCrashes.Count) "Seed $seed, step ${step}: $($stNotes -join ' ') $($script:stCrashes -join ' '). $last"
+                    Assert-That (-not $script:Busy -and $script:Ui.Cards.IsEnabled -and $script:Ui.Tools.IsEnabled) "Seed $seed, step ${step}: the buttons stayed off. $last"
+                    Assert-That (($script:Ui.StylePick.Visibility -eq 'Visible') -eq ($now -eq 'HomePage')) "Seed $seed, step ${step}: the Style button is wrong on $now. $last"
+                    Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
+                    if ($form) {
+                        $saved++
+                        Assert-That ($now -eq 'HomePage') "Seed $seed, step ${step}: Save went to $now. $last"
+                        Open-Setup
+                        $again = @(Read-Form)
+                        $wrong = @(Compare-Object $form $again | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+                        Assert-That (-not $wrong.Count) "Seed $seed, step ${step}: Save changed something: $($wrong -join ' ; '). $last"
+                        Close-Setup
+                    } elseif ($page -ne 'HomePage') {
+                        if ($pick -eq $script:Ui.CancelButton) { $dropped++ }
+                        Assert-That ((Read-File) -ceq $file) "Seed $seed, step ${step}: the settings were saved without Save. $last"
+                    }
+                    if ($now -eq 'HomePage' -and $page -ne $now) {
+                        Assert-That (@($script:Ui.StatusList.Children).Count -eq @(Get-StatusKeys).Count) "Seed $seed, step ${step}: the app tiles do not match the apps. $last"
+                        $script:stScreens = 1 + $random.Next(4)
+                    }
+                }
+                Write-Report "      $($trail.Count) random clicks, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked" 'DarkGray'
+            } finally {
+                foreach ($name in $real.Keys) { Set-Item "function:script:$name" $real[$name] }
+                $script:AdminBlocked = @()
+                $script:Problems = 0
+                foreach ($name in $pages) { $script:Ui[$name].Visibility = $(if ($name -eq 'HomePage') { 'Visible' } else { 'Collapsed' }) }
+                Set-WindowPage 'Home'
+                Clear-LeftAdmin
+                Set-PinHelp $false
+                Set-HomeView 'Apps'
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+                $Apps.Clear()
+                $script:AppOrder = @()
+                $script:Look = @{ Light = $false; Match = $false }
+                $script:CheckUpdates = $true
+                $script:CloseAi = $true
+                $script:CloseVr = $true
+                $script:LmuSwap = $false
+                Reset-Look
             }
         }
 
