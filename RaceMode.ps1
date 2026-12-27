@@ -3754,6 +3754,7 @@ public static class RaceVr {
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
     [DllImport("user32.dll")] static extern bool GetCursorInfo(ref Pointer pointer);
+    [DllImport("user32.dll", EntryPoint = "LoadCursorW")] static extern IntPtr LoadCursor(IntPtr program, IntPtr name);
     [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon, out PointerInfo info);
     [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -3887,7 +3888,9 @@ public static class RaceVr {
         if (!StretchBlt(dc, 0, 0, tw, th, screen, box.Left, box.Top, w, h, 0x40CC0020)) return false;
         Pointer pointer = new Pointer();
         pointer.Size = Marshal.SizeOf(typeof(Pointer));
-        if (GetCursorInfo(ref pointer) && (pointer.Flags & 1) != 0) {
+        if (GetCursorInfo(ref pointer)) {
+            // Windows hides it after a touch, and some games do too. In VR you still need to see it.
+            if ((pointer.Flags & 1) == 0 || pointer.Handle == IntPtr.Zero) pointer.Handle = LoadCursor(IntPtr.Zero, (IntPtr)32512);
             PointerInfo info;
             if (GetIconInfo(pointer.Handle, out info)) {
                 DrawIconEx(dc, (int)((pointer.At.X - box.Left) * size) - info.HotX, (int)((pointer.At.Y - box.Top) * size) - info.HotY, pointer.Handle, 0, 0, 0, IntPtr.Zero, 3);
