@@ -190,9 +190,11 @@ START MINIMIZED
 Tick it in Setup for any app you want out of the way. Race Mode asks the app to
 start minimized, then watches for up to 45 seconds and minimizes its window if it
 opens anyway. Nothing else waits for this.
-  - VR programs and Trading Paints go to the tray: Race Mode clicks their X for
-    you. If X turns out to quit one, it is opened again and minimized instead.
-    A program you added yourself counts when it opens in VR and not in Monitor.
+  - VR headset programs and Trading Paints go to the tray: Race Mode clicks
+    their X for you. If X turns out to quit one, it is opened again and
+    minimized instead.
+  - Overlays, and programs you added yourself, are only minimized to the
+    taskbar, so that they keep working.
   - Not every app allows it. Some have no minimize button or restore themselves.
     Look for a "start minimized" option inside that app.
   - For an app running as administrator, use the app's own option.

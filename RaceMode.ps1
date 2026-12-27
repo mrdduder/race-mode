@@ -644,7 +644,7 @@ $Catalog = [ordered]@{
     Pico       = @{ Label = 'PICO Connect';   Processes = @('PICO Connect'); Exe = @('PICO Connect.exe'); Places = @('PF|PICO Connect'); Links = @('PICO Connect*'); ToTray = $true; Start = $VrOnly }
     Varjo      = @{ Label = 'Varjo Base';     Processes = @('VarjoBase'); Exe = @('VarjoBase.exe'); Places = @('PF|Varjo'); Links = @('Varjo Base*'); ToTray = $true; Start = $VrOnly }
     ALVR       = @{ Label = 'ALVR';           Processes = @('ALVR Dashboard','alvr_dashboard'); Exe = @('ALVR Dashboard.exe','alvr_dashboard.exe'); Places = @('PF|ALVR'); Links = @('ALVR*'); Portable = $true; Where = 'the folder you unzipped ALVR into'; ToTray = $true; Start = $VrOnly }
-    Kneeboard  = @{ Label = 'OpenKneeboard';  Processes = @('OpenKneeboardApp'); Exe = @('OpenKneeboardApp.exe'); Places = @('PF|OpenKneeboard'); Links = @('OpenKneeboard*'); ToTray = $true; Start = $VrOnly }
+    Kneeboard  = @{ Label = 'OpenKneeboard';  Processes = @('OpenKneeboardApp'); Exe = @('OpenKneeboardApp.exe'); Places = @('PF|OpenKneeboard'); Links = @('OpenKneeboard*'); Start = $VrOnly }
 
     # ---- Everyday ----
     Discord    = @{ Label = 'Discord';        Processes = @('Discord'); Exe = @('Discord.exe'); Places = @('LOCAL|Discord'); Start = $Personal }
@@ -1968,14 +1968,13 @@ function Add-XQuits([string]$Key) {
     } catch { Write-Log "Could not remember that: $($_.Exception.Message)" }
 }
 
-# Whether "Start minimized" means sending this app to the tray with its X. VR programs do, and so
-# does a program you added yourself that opens in VR and not in Monitor. SteamVR never does,
-# because its X ends VR.
+# Whether "Start minimized" means sending this app to the tray with its X. Only the apps marked
+# ToTray do. Overlays have to stay on the taskbar to work, so they, and anything you added
+# yourself, are only minimized. SteamVR never gets its X clicked, because that ends VR.
 function Test-ToTray([string]$Key) {
     $app = $Apps[$Key]
     if (-not $app.Minimized -or $app.Url) { return $false }
-    $tray = $app.ToTray -or ($app.Custom -and $app.OnVR -and -not $app.OnMonitor)
-    return [bool]($tray -and -not (Test-XQuits $Key))
+    return [bool]($app.ToTray -and -not (Test-XQuits $Key))
 }
 
 # Nothing waits for this: the other apps keep opening while a timer looks for the window.

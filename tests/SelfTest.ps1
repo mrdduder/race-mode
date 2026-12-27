@@ -1603,11 +1603,15 @@ if ($stLoaded) {
                     Start-Sleep -Milliseconds 500
                 }
 
-                # A VR program you added yourself counts too, and SteamVR never does.
+                # Overlays and programs you added yourself stay on the taskbar, and SteamVR is never closed.
                 $Apps['my_tray'].ToTray = $false
                 Assert-That (-not (Test-ToTray 'my_tray')) 'An app opened in both modes should only be minimized'
                 $Apps['my_tray'].OnMonitor = $false
-                Assert-That (Test-ToTray 'my_tray') 'A VR only app should go to the tray'
+                Assert-That (-not (Test-ToTray 'my_tray')) 'A VR only app you added should only be minimized'
+                foreach ($key in 'Kneeboard', 'RaceLab', 'GOFast', 'iOverlay') {
+                    Assert-That (-not (New-AppEntry $key '').ToTray) "$key is an overlay and must stay on the taskbar"
+                }
+                $Apps['my_tray'].ToTray = $true
                 $Apps['SteamVR'] = New-AppEntry 'SteamVR' ''
                 $Apps['SteamVR'].Minimized = $true
                 Assert-That (-not (Test-ToTray 'SteamVR')) 'SteamVR must never have its X clicked'
