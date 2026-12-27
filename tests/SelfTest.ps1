@@ -134,6 +134,17 @@ if ($stLoaded) {
         foreach ($box in 'VrScreen', 'VrScale', 'MonitorScreen', 'MonitorScale') { $script:Ui[$box].SelectedIndex = 0 }
     }
 
+    # Ends a test program and waits until it is really gone, which can take a while on a busy PC.
+    function Stop-Dummy([string]$Name) {
+        for ($i = 0; $i -lt 60; $i++) {
+            $left = @(Get-Process -Name $Name -ErrorAction SilentlyContinue)
+            if (-not $left.Count) { break }
+            $left | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 250
+        }
+        Start-Sleep -Milliseconds 250
+    }
+
     # Words that do not fit where they are shown: ended with dots, or cut by the edge of their space.
     function Get-CutText($Element) {
         if ($Element -is [System.Windows.UIElement] -and $Element.Visibility -ne 'Visible') { return }
@@ -895,7 +906,7 @@ if ($stLoaded) {
                 Assert-That ($got -ceq '-switchgame|LMU') "A running program received: $got"
                 Assert-That ($script:Ui.LogBox.Text -match 'already running, switched to Le Mans Ultimate') 'The switch was not reported'
             } finally {
-                Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummy'
                 Wait-Seconds 1
             }
         }
@@ -1327,7 +1338,7 @@ if ($stLoaded) {
                 $timer.Stop()
                 foreach ($name in @($keep.Keys)) { Set-Item "function:script:$name" $keep[$name] }
                 foreach ($id in $script:stMine) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-                Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummy'
                 Reset-Screens
                 Set-LastMode ''
                 $script:Problems = 0
@@ -1626,9 +1637,8 @@ if ($stLoaded) {
                 return $false
             }
             function Stop-TestWindow {
-                Get-Process -Name 'RaceModeDummyWin' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummyWin'
                 $script:MinWatch.Clear()
-                Start-Sleep -Milliseconds 500
             }
             $Apps.Clear()
             $Apps['my_window'] = New-CustomEntry 'Window' $window
@@ -1643,7 +1653,7 @@ if ($stLoaded) {
                 Remove-Item -LiteralPath "$window.args" -Force -ErrorAction SilentlyContinue
 
                 Start-RigApp 'my_window' $window @{ Start = @(); Live = @(); Names = @(); Notes = @() }
-                Assert-That ($script:MinWatch.ContainsKey('my_window')) 'The app is not being watched'
+                Assert-That ($script:MinWatch.ContainsKey('my_window')) "The app is not being watched (still running from before: $(Test-AppRunning $Apps['my_window'] $window))"
                 Assert-That (Test-Minimized) 'It did not start minimized'
                 $got = @(Get-Content -LiteralPath "$window.args") -join '|'
                 Assert-That ($got -ceq '-silent') "The program received: $got"
@@ -1682,9 +1692,8 @@ if ($stLoaded) {
                 }
                 Assert-That $minimized 'A window with a hidden owner was not minimized'
             } finally {
-                Get-Process -Name 'RaceModeDummyOwned' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummyOwned'
                 $script:MinWatch.Clear()
-                Start-Sleep -Milliseconds 500
             }
         }
 
@@ -1714,9 +1723,8 @@ if ($stLoaded) {
                     }
                     Assert-That $hidden "Opened ${style}: the window did not go away"
                     Assert-That (Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue) "Opened ${style}: the program closed"
-                    Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Stop-Dummy 'RaceModeDummyTray'
                     $script:MinWatch.Clear()
-                    Start-Sleep -Milliseconds 500
                 }
 
                 # A window that shows up just before the watch ends still goes to the tray.
@@ -1737,9 +1745,8 @@ if ($stLoaded) {
                     $found = @([RaceWindows]::Find($ids))
                 }
                 Assert-That (-not $found.Count) 'A window that showed late did not go to the tray'
-                Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummyTray'
                 $script:MinWatch.Clear()
-                Start-Sleep -Milliseconds 500
 
                 # Overlays and programs you added yourself stay on the taskbar, and SteamVR is never closed.
                 $Apps['my_tray'].ToTray = $false
@@ -1778,7 +1785,7 @@ if ($stLoaded) {
                 Assert-That ($script:stAgain -eq 1) 'It was opened again after being closed on purpose'
                 Assert-That (Test-ToTray 'my_tray') 'Closing it on purpose was taken for X quitting it'
             } finally {
-                Get-Process -Name 'RaceModeDummyTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-Dummy 'RaceModeDummyTray'
                 $script:MinWatch.Clear()
                 Remove-Item -LiteralPath (Get-XQuitsFile) -Force -ErrorAction SilentlyContinue
                 $script:Problems = 0
