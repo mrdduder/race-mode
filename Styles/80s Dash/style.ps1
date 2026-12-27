@@ -676,7 +676,7 @@ $MainXaml = @'
             <Grid>
               <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top" Margin="0,0,-8,0"/>
+                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top" Margin="0,0,-7,0"/>
                   <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="10,4,10,0"/>
                 </StackPanel>
               </ScrollViewer>
