@@ -1910,7 +1910,7 @@ public static class RaceTestSize {
                 Assert-That ("$($link.Arguments)" -like "*-Run $id" -and $link.IconLocation -like "*Mode trophy $IconTag.ico,0") "It runs $($link.Arguments), icon $($link.IconLocation)"
                 # The button on the main screen makes them all, without a second one of what is there.
                 New-DesktopShortcut
-                Assert-That (@(Get-ChildItem -LiteralPath $desk).Count -eq 7) "Icons: $(Get-Names)"
+                Assert-That (@(Get-ChildItem -LiteralPath $desk).Count -eq 8) "Icons: $(Get-Names)"
                 foreach ($pair in @('Race Mode', ''), @('VR Gaming', 'VR'), @('Monitor Gaming', 'Monitor'), @('Quiet PC', 'Quiet'), @('Back to normal screen', 'Screen'), @('Close All Apps', 'Close')) {
                     $link = $shell.CreateShortcut((Join-Path $desk "$($pair[0]).lnk"))
                     Assert-That ((Get-ShortcutRun $link) -ceq $pair[1]) "$($pair[0]) runs '$(Get-ShortcutRun $link)'"
