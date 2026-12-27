@@ -49,7 +49,10 @@ Closes programs you do not need while racing, and turns on Do Not Disturb.
 RACE MODE IN VR (optional, SteamVR only)
 Shows the Race Mode window in front of you inside the headset.
   - Press "Desktop shortcuts" once. Then Ctrl + Alt + V opens it while SteamVR runs.
-    The same keys can be put on a wheel button or a Stream Deck.
+    Want other keys? Setup > Options: click the keys, then press the ones you want.
+  - On a button box, wheel or dash: pick keys such as F13, which no keyboard has, and
+    let its own software, or SimHub's keyboard emulator, send them.
+  - On a Stream Deck: send the keys, or simply let it open the "Race Mode in VR" icon.
   - Use your mouse or a VR controller. While it is open they work Race Mode, not the
     game.
   - Esc on the main screen, or the same keys, closes it, and it closes by itself after two minutes without

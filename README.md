@@ -23,7 +23,7 @@ Rather have no installer? **RaceMode-5.0.zip** is there too. Extract it, put the
   apps, screen settings and sim, and gets its own desktop icon
 - **Quiet PC**: closes background programs such as OneDrive and game launchers, and turns pop-ups off, while you race.
   Turn it on yourself or with a mode. Everything comes back with Close All Apps
-- **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V, and quits when you are done
+- **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V or keys you pick, also from a button box or Stream Deck, and quits when you are done
 - **Back to normal screen**: puts your normal screen settings back without opening or closing any apps
 - **Close All Apps** for the end of a session; in VR it asks whether to put your monitor screen settings back too
 - **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed when you switch to a mode without a headset and on Close All Apps, even when they hide in the tray (a tick box in Setup, under Options)

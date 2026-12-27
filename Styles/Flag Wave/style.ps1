@@ -908,6 +908,11 @@ $MainXaml = @'
             <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate Le Mans Ultimate graphics for VR and monitor" Margin="0,8,0,0"
                       ToolTip="Keeps LMU's own graphics settings for both and swaps them when you switch. A backup is made each time."/>
             <TextBlock Text="Closed apps are force closed. Save your work first." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="0,9,0,16"/>
+            <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+            <DockPanel Margin="0,6,0,14">
+              <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" DockPanel.Dock="Left" Width="190" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
+              <TextBlock x:Name="VrKeyNote" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            </DockPanel>
             <TextBlock Text="Updates" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
             <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" Margin="0,7,0,2" ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
           </StackPanel>

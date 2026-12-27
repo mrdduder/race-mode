@@ -1640,6 +1640,10 @@ public static class RaceTestSize {
                 $script:Busy = $true
                 Complete-UpdateDownload
                 $script:Busy = $false
+                # Nor while Setup is open: what you changed there would be lost.
+                $script:Ui.HomePage.Visibility = 'Collapsed'
+                Complete-UpdateDownload
+                $script:Ui.HomePage.Visibility = 'Visible'
                 Assert-That (-not $script:stRan.Count -and -not $script:stLeft) 'The update started too early'
                 Complete-UpdateDownload
                 Assert-That ($script:stRan.Count -eq 1 -and $script:stLeft -eq 1) "Started: $($script:stRan -join ', '), left $($script:stLeft)"
@@ -1889,6 +1893,29 @@ public static class RaceTestSize {
             [void][RaceTest.Keys]::SendMessage((Get-WindowHandle), 0x112, [IntPtr]0xF150, [IntPtr]::Zero)
             Assert-That ([RaceVr]::Again) 'The keys were not noticed'
             [RaceVr]::Again = $false
+            # The keys: what can be picked, and what is said about the rest.
+            foreach ($try in @('V', 1, 1, 0, 'CTRL+ALT+V'), @('V', 1, 0, 0, ''), @('V', 0, 0, 0, ''), @('D7', 0, 1, 1, 'ALT+SHIFT+7'), @('F5', 0, 0, 0, ''), @('F5', 1, 0, 0, 'CTRL+F5'), @('F13', 0, 0, 0, 'F13'), @('F24', 0, 0, 1, 'SHIFT+F24'), @('Space', 1, 1, 0, ''), @('OemPlus', 1, 1, 0, '')) {
+                $got = Get-KeyChoice $try[0] $try[1] $try[2] $try[3]
+                Assert-That ($got -ceq $try[4]) "$($try -join ' ') gave '$got'"
+                if ($got) { Assert-That (Test-Keys $got) "$got would not be read back" }
+            }
+            Open-Setup
+            Invoke-Click $script:Ui.OptionsButton
+            Assert-That ($script:Ui.VrKeyButton.Content -eq 'Ctrl + Alt + V') "The button says $($script:Ui.VrKeyButton.Content)"
+            Invoke-Click $script:Ui.VrKeyButton
+            Assert-That ($script:VrKeyWait) 'It does not wait for keys'
+            Set-VrKeyPress 'LeftCtrl' $true $false $false
+            Set-VrKeyPress 'Q' $true $false $false
+            Assert-That ($script:VrKeyWait -and $script:VrKeyDraft -eq 'CTRL+ALT+V') 'Keys that cannot work were taken'
+            Save-Picture (Join-Path $stResults 'keys.png')
+            Set-VrKeyPress 'F13' $false $false $false
+            Assert-That ($script:Ui.VrKeyButton.Content -eq 'F13' -and -not $script:VrKeyWait) "The button says $($script:Ui.VrKeyButton.Content)"
+            Invoke-Click $script:Ui.OptionsDoneButton
+            & { function Update-VrKeys { $script:stKeys = $script:VrKey }; $script:stKeys = ''; Invoke-Click $script:Ui.SaveButton }
+            Assert-That ($script:VrKey -eq 'F13' -and $script:stKeys -eq 'F13' -and (Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json).vrKey -eq 'F13') "Saved: $($script:VrKey)"
+            Remove-Item -LiteralPath $SettingsFile -Force
+            Clear-Settings
+            Update-Cards
             # A job runs as usual when the panel is not there.
             $script:stRan = 0
             Invoke-VrJob { $script:stRan++ }
@@ -1924,6 +1951,12 @@ public static class RaceTestSize {
                     $link = $shell.CreateShortcut((Join-Path $desk "$($pair[0]).lnk"))
                     Assert-That ((Get-ShortcutRun $link) -ceq $pair[1]) "$($pair[0]) runs '$(Get-ShortcutRun $link)'"
                     Assert-That (Test-Path -LiteralPath ($link.IconLocation -replace ',0$', '')) "$($pair[0]) has no picture"
+                }
+                $vrLink = Join-Path $desk 'Race Mode in VR.lnk'
+                # Every kind of key goes into the file and stays a working shortcut.
+                foreach ($keys in 'CTRL+ALT+K', 'F13', 'CTRL+F24', 'CTRL+ALT+SHIFT+7', '', 'CTRL+ALT+V') {
+                    Set-ShortcutKeys $shell $vrLink $keys
+                    Assert-That ((Get-FileKeyCode $vrLink) -eq (Get-KeyCode $keys) -and (Get-ShortcutRun $shell.CreateShortcut($vrLink)) -eq 'InVR') "Keys '$keys' became $(Get-FileKeyCode $vrLink)"
                 }
                 Assert-That ($shell.CreateShortcut((Join-Path $desk 'Race Mode in VR.lnk')).Hotkey -eq 'Alt+Ctrl+V') "Keys: $($shell.CreateShortcut((Join-Path $desk 'Race Mode in VR.lnk')).Hotkey)"
                 # One pinned to the taskbar, one renamed by hand.

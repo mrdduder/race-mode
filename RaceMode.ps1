@@ -31,6 +31,7 @@ Add-Type -AssemblyName WindowsBase
 # The console is hidden, so show startup errors in a message box.
 trap {
     if ($NoShow) { break }          # let the self-test report it
+    if ('QuietOff', 'QuietEnd' -contains $Run) { exit 1 }     # nobody is there to answer
     [void][System.Windows.Forms.MessageBox]::Show("$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)", 'Race Mode error')
     exit 1
 }
@@ -879,7 +880,7 @@ $OtherSettingsDirs = @(
 )
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
-    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt')
+    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt')
 $LmuBackups = 'LMU backups'
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
@@ -891,6 +892,8 @@ $script:AdminBlocked = @()  # apps that could not be closed because they run as 
 $script:CheckUpdates = $true
 $script:CloseAi = $true       # close AI apps (Claude, ChatGPT and so on) when switching mode and on Close All
 $script:CloseVr = $true       # close VR headset apps on Close All and when switching to Monitor
+$VrKeyFirst = 'CTRL+ALT+V'
+$script:VrKey = $VrKeyFirst  # opens and closes Race Mode in VR, through its desktop icon
 $script:LmuSwap = $false      # keep separate LMU graphics for VR and Monitor
 $script:LmuFolderOverride = ''   # used by the self-test
 $script:ReportFolder = ''         # where reports go; the Desktop unless the self-test says otherwise
@@ -1369,6 +1372,7 @@ function Clear-Settings {
     $script:CloseAi = $true
     $script:CloseVr = $true
     $script:LmuSwap = $false
+    $script:VrKey = $VrKeyFirst
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
     $Screens.Clear()
@@ -1469,6 +1473,7 @@ function Import-Settings {
             $script:CloseAi = ($saved.closeAi -ne $false)
             $script:CloseVr = ($saved.closeVr -ne $false)
             $script:LmuSwap = ($saved.lmuSwap -eq $true)
+            if ($null -ne $saved.vrKey -and (-not "$($saved.vrKey)" -or (Test-Keys "$($saved.vrKey)"))) { $script:VrKey = "$($saved.vrKey)" }
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
             # From version 4 there can be any number of modes. Before that there were always these two.
@@ -2902,7 +2907,8 @@ function Get-SetupArguments { return "/SILENT /NORESTART /REOPEN=1 /DIR=`"$PSScr
 
 function Complete-UpdateDownload {
     $task = $script:UpdateDownload
-    if (-not $task.IsCompleted -or $script:Busy) { return }      # never in the middle of a mode switch
+    # Never in the middle of a mode switch, nor while you are changing something in Setup.
+    if (-not $task.IsCompleted -or $script:Busy -or $script:Ui.HomePage.Visibility -ne 'Visible') { return }
     if ($task.IsFaulted -or $task.IsCanceled) { Stop-Update 'The update could not be downloaded.'; return }
     if (-not (Test-UpdateFile $task.Result $script:Update.Setup)) { Stop-Update 'The update did not arrive as it should, so it was not used.'; return }
     try {
@@ -3296,12 +3302,13 @@ function Reset-LmuInPlace {
 
 # Takes your Windows user name and PC name out of text that will be shared.
 function Hide-Personal([string]$Text) {
+    $Text = $Text.Replace('\u0027', "'").Replace('\u0026', '&')      # how these letters of a name are written in a settings file
     if ($env:USERPROFILE) {
         $Text = $Text -ireplace [regex]::Escape($env:USERPROFILE.Replace('\', '\\')), 'C:\\Users\\USER'
         $Text = $Text -ireplace [regex]::Escape($env:USERPROFILE), 'C:\Users\USER'
     }
     foreach ($pair in @(@($env:USERNAME, 'USER'), @($env:COMPUTERNAME, 'PC'))) {
-        if ($pair[0] -and $pair[0].Length -ge 3) { $Text = $Text -ireplace "(?<![A-Za-z0-9])$([regex]::Escape($pair[0]))(?![A-Za-z0-9])", $pair[1] }
+        if ($pair[0] -and $pair[0].Length -ge 2) { $Text = $Text -ireplace "(?<![A-Za-z0-9])$([regex]::Escape($pair[0]))(?![A-Za-z0-9])", $pair[1] }
     }
     return $Text
 }
@@ -3618,7 +3625,7 @@ function Invoke-Check {
 function Get-FileTitle([string]$Name, $Taken) {
     # Windows makes no shortcut file with letters it does not have in this PC's own set, such as an emoji.
     $set = [System.Text.Encoding]::Default
-    $Name = -join @($Name.ToCharArray() | ForEach-Object { if ($set.GetString($set.GetBytes([string]$_)) -ceq [string]$_) { $_ } else { ' ' } })
+    $Name = -join @($Name.ToCharArray() | ForEach-Object { $c = $set.GetString($set.GetBytes([string]$_)); if ($c -ceq [string]$_ -or ($c -ne '?' -and $c -ne [string][char]0xFFFD)) { $c } else { ' ' } })
     $title = (($Name -replace '[\\/:*?"<>|\x00-\x1F]', ' ') -replace '\s+', ' ').Trim([char[]]' .')
     if (-not $title) { $title = 'Mode' }
     if ($title -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?$') { $title = "Mode $title" }
@@ -3636,7 +3643,7 @@ function Get-ShortcutSet {
         $taken += $name
         @{ Name = $name; Run = $id; Picture = "Mode $($Screens[$id].Icon)" }
     }
-    if (@($ModeNames | Where-Object { $Screens[$_].Headset }).Count) { @{ Name = 'Race Mode in VR'; Run = 'InVR'; Picture = 'Race Mode in VR'; Key = $VrKey } }
+    if (@($ModeNames | Where-Object { $Screens[$_].Headset }).Count) { @{ Name = 'Race Mode in VR'; Run = 'InVR'; Picture = 'Race Mode in VR'; Key = $script:VrKey } }
     @{ Name = 'Quiet PC'; Run = 'Quiet'; Picture = 'Quiet PC' }
     @{ Name = 'Back to normal screen'; Run = 'Screen'; Picture = 'Back to normal screen' }
     @{ Name = 'Close All Apps'; Run = 'Close'; Picture = 'Close All Apps' }
@@ -3695,6 +3702,66 @@ function Get-OwnShortcuts($Shell, [string]$Folder) {
     }
 }
 
+# ---- the keys of a shortcut, as "CTRL+ALT+V" ----
+
+function Get-KeyText([string]$Keys) {
+    if (-not $Keys) { return 'None' }
+    return (@($Keys.Split('+') | ForEach-Object { $_.Substring(0, 1).ToUpper() + $_.Substring(1).ToLower() }) -join ' + ')
+}
+
+# What was pressed, as such a text, or '' when Windows or a sim could not do with it. Windows wants two of
+# Ctrl, Alt and Shift, or one with an F key. F13 to F24 are on no keyboard, but a button box or a Stream
+# Deck can send them, so those also work alone.
+function Get-KeyChoice([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
+    $name = $Key.ToUpper() -replace '^D(\d)$', '$1'
+    $with = @($(if ($Ctrl) { 'CTRL' }), $(if ($Alt) { 'ALT' }), $(if ($Shift) { 'SHIFT' }) | Where-Object { $_ })
+    if ($name -match '^F([1-9]|1\d|2[0-4])$') { if (-not $with.Count -and [int]$Matches[1] -lt 13) { return '' } }
+    elseif ($name -notmatch '^[A-Z0-9]$' -or $with.Count -lt 2) { return '' }
+    return (@($with) + $name) -join '+'
+}
+
+function Test-Keys([string]$Keys) { return ($Keys -cmatch '^((CTRL|ALT|SHIFT)\+){0,3}([A-Z0-9]|F([1-9]|1\d|2[0-4]))$') }
+
+# The same as the number Windows keeps in the shortcut file.
+function Get-KeyCode([string]$Keys) {
+    if (-not $Keys) { return 0 }
+    $part = $Keys.Split('+')
+    $name = $part[-1]
+    $code = $(if ($name.Length -gt 1) { 0x6F + [int]$name.Substring(1) } else { [int][char]$name })
+    if ($part -contains 'SHIFT') { $code += 0x100 }
+    if ($part -contains 'CTRL') { $code += 0x200 }
+    if ($part -contains 'ALT') { $code += 0x400 }
+    return $code
+}
+
+function Get-FileKeyCode([string]$File) { $bytes = [System.IO.File]::ReadAllBytes($File); return ($bytes[0x40] + 256 * $bytes[0x41]) }
+
+function Set-ShortcutKeys($Shell, [string]$File, [string]$Keys) {
+    try { $link = $Shell.CreateShortcut($File); $link.Hotkey = $Keys; $link.Save() } catch { }
+    # It does not know every key, such as F13. Then it is written into the file itself.
+    $want = Get-KeyCode $Keys
+    if ((Get-FileKeyCode $File) -ne $want) {
+        $bytes = [System.IO.File]::ReadAllBytes($File)
+        $bytes[0x40] = [byte]($want -band 0xFF)
+        $bytes[0x41] = [byte]($want -shr 8)
+        [System.IO.File]::WriteAllBytes($File, $bytes)
+    }
+    [RaceShell]::Refresh($File)
+}
+
+# Other keys picked in Setup: they go to the icon on the desktop, which is made if it is not there.
+function Update-VrKeys {
+    $item = @(Get-ShortcutSet | Where-Object { $_.Run -eq 'InVR' })
+    if (-not $item.Count) { return }
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $have = @(Get-OwnShortcuts $shell @(Get-ShortcutPlaces)[0] | Where-Object { $_.Run -eq 'InVR' })
+        foreach ($own in $have) { Set-ShortcutKeys $shell $own.File.FullName $script:VrKey }
+        if (-not $have.Count -and $script:VrKey) { [void](Add-Shortcuts $item) }
+        Write-Log "Keys for Race Mode in VR: $(Get-KeyText $script:VrKey)."
+    } catch { Write-Log "Could not set the keys for Race Mode in VR: $($_.Exception.Message)" }
+}
+
 # Whether a file is a shortcut to Race Mode, also to a copy of it somewhere else.
 function Test-RaceModeLink($Shell, [string]$File) {
     try { $link = $Shell.CreateShortcut($File); return ("$($link.TargetPath) $($link.Arguments)" -match '(?i)[\\/]RaceMode\.(exe|ps1)') } catch { return $false }
@@ -3720,10 +3787,10 @@ function Add-Shortcuts($Items) {
             }
             $link = $shell.CreateShortcut($file)
         }
-        # Its keys are given once. Keys you picked yourself stay.
-        if ($item.Key -and -not (Test-Path -LiteralPath $file)) { $link.Hotkey = $item.Key }
         [void](Set-Shortcut $link $item)
         $link.Save()
+        # Keys are given to a new one. After that they only change when you pick others in Setup.
+        if (-not $old.Count -and $item.Key) { Set-ShortcutKeys $shell $file $item.Key }
         [RaceShell]::Refresh($file)
         $made += $file
         $names += [System.IO.Path]::GetFileNameWithoutExtension($file)
@@ -3736,7 +3803,7 @@ function New-DesktopShortcut {
     $names = @(Add-Shortcuts @(Get-ShortcutSet))
     Save-ShortcutNote
     Write-Log "On your desktop: $($names -join ', ')."
-    if ($names -contains 'Race Mode in VR') { Write-Log 'Race Mode in VR also opens with Ctrl + Alt + V, while SteamVR runs.' }
+    if ($names -contains 'Race Mode in VR' -and $script:VrKey) { Write-Log "Race Mode in VR also opens with $(Get-KeyText $script:VrKey), while SteamVR runs. Change the keys in Setup > Options." }
     Write-Log 'Keep the Race Mode folder where it is.'
     if ($script:Ui) { Set-PinHelp $true }
 }
@@ -3787,7 +3854,7 @@ function Update-Shortcuts {
                 if ($changed) { $own.Link.Save() }
                 # "Spa (2)" is "Spa" where that name was taken.
                 $plain = $own.File.BaseName -replace ' \(\d+\)$', ''
-                if ($desktop -and @($own.File.BaseName, $plain) -notcontains $item[0].Name -and @(@($own.File.BaseName, $plain) | Where-Object { @($given[$own.Run]) -contains $_ }).Count) {
+                if ($desktop -and $own.File.BaseName -ne $item[0].Name -and @(@($own.File.BaseName, $plain) | Where-Object { @($given[$own.Run]) -contains $_ }).Count) {
                     # After all of them have been seen, because two modes can have swapped names.
                     $moves += @{ From = $file; Way = [System.IO.Path]::Combine($folder, "RaceMode-$([guid]::NewGuid().ToString('N')).lnk"); To = [System.IO.Path]::Combine($folder, "$($item[0].Name).lnk") }
                     $count++
@@ -3817,7 +3884,6 @@ function Update-Shortcuts {
 # Shows this window on a panel in front of you in SteamVR, through Valve's own openvr_api.dll (in the VR
 # folder). It is there only while this window is open: it opens when you ask, and quits with it.
 $VrDll = Join-Path $PSScriptRoot 'VR\openvr_api.dll'
-$VrKey = 'CTRL+ALT+V'                # opens and closes it, through its desktop icon
 $VrIdleMinutes = 2                   # closes by itself when neither mouse, keyboard nor controller is used
 $VrSignalName = 'RaceModeInVR'
 $script:VrAgain = $false
@@ -4291,7 +4357,7 @@ foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsBut
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
-        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','OptionsDoneButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','OptionsDoneButton',
         'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
         'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
         'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
@@ -5060,6 +5126,7 @@ function Switch-ScreenChip($Holder) {
 $script:Drafts = @{}            # by mode ID
 $script:DraftOrder = @()
 $script:SetupMode = ''          # the mode that shows
+$script:VrKeyDraft = ''         # the keys for Race Mode in VR, as picked under Options
 $script:NormalDraft = ''        # the mode whose screen is the usual one, as picked under Options
 $script:ScreenList = @()        # connected screens while Setup is open
 $script:MultiScreen = $false
@@ -5509,6 +5576,25 @@ function Format-ProfileSet($Set) { return (@($ProfileFields.Keys | ForEach-Objec
 
 # ---------------- Options page ----------------
 
+# The button with the keys. With -Wait it waits for you to press others.
+function Show-VrKeys([switch]$Wait, [string]$Hint = '') {
+    $script:VrKeyWait = [bool]$Wait
+    $script:Ui.VrKeyButton.Content = $(if ($Wait) { 'Press the keys...' } else { Get-KeyText $script:VrKeyDraft })
+    if (-not $Hint) { $Hint = $(if ($Wait) { 'Backspace for none, Esc to leave it as it was.' } else { 'Opens Race Mode in VR, and closes it. A button box, wheel or Stream Deck can send these keys too.' }) }
+    $script:Ui.VrKeyNote.Text = $Hint
+}
+$script:VrKeyWait = $false
+
+function Set-VrKeyPress([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
+    if ($Key -match '^(Left|Right)(Ctrl|Alt|Shift)$|^[LR]Win$|^(None|DeadCharProcessed|ImeProcessed)$') { return }      # the rest is still to come
+    if ($Key -eq 'Escape') { Show-VrKeys; return }
+    if ($Key -eq 'Back' -or $Key -eq 'Delete') { $script:VrKeyDraft = ''; Show-VrKeys; return }
+    $new = Get-KeyChoice $Key $Ctrl $Alt $Shift
+    if (-not $new) { Show-VrKeys -Wait 'Hold two of Ctrl, Alt and Shift with a letter or number. F keys need one, F13 to F24 none.'; return }
+    $script:VrKeyDraft = $new
+    Show-VrKeys
+}
+
 function Open-OptionsPage {
     Save-ModeDraft
     $values = @('') + @($script:DraftOrder)
@@ -5519,6 +5605,7 @@ function Open-OptionsPage {
 }
 
 function Close-OptionsPage {
+    Show-VrKeys
     $script:NormalDraft = Get-Choice $script:Ui.NormalPick
     Show-SetupPart 'SetupPage'
 }
@@ -5547,7 +5634,9 @@ function Add-QuietRow($Item, [string]$Found) {
     $note = $(if ($Item.Path) { $Found } else { "$($QuietGroups[$Item.Group]). $Found" })
     if ($Item.Note) { $note = "$note. $($Item.Note)" }
     $row.FindName('PickNote').Text = $note.TrimEnd('.')
-    $row.FindName('Pick').IsChecked = Test-QuietPicked $Item $script:QuietDraft.Picks
+    # Installed after you last looked: not closed until you say so.
+    $known = (-not $script:QuietChosen -or $Item.Path -or $script:QuietDraft.Picks.ContainsKey($Item.Key))
+    $row.FindName('Pick').IsChecked = ($known -and (Test-QuietPicked $Item $script:QuietDraft.Picks))
     Initialize-Row $row
     [void]$script:Ui.QuietList.Children.Add($row)
 }
@@ -5669,6 +5758,8 @@ function Open-Setup {
     $script:DraftOrder = @($ModeNames)
     foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
     $script:NormalDraft = $script:NormalMode
+    $script:VrKeyDraft = $script:VrKey
+    Show-VrKeys
     # The mode you used last shows first.
     $script:SetupMode = $ModeNames[0]
     if ($ModeNames -contains (Get-LastMode)) { $script:SetupMode = Get-LastMode }
@@ -5806,6 +5897,8 @@ function Select-NewApp([string]$Key) {
         $Key = 'my_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
         $entry = New-CustomEntry $label $path
     }
+    Save-ModeDraft
+    $entry.On = @{}          # worked out for the modes as they are in Setup now
     Add-AppRow $Key $entry
     Close-FindPage
     $script:Ui.AppScroll.ScrollToEnd()
@@ -5818,12 +5911,13 @@ function Add-FoundApps {
     try {
         Update-Ui
         Reset-Search
+        Save-ModeDraft
         $listed = Get-ListedKeys
         foreach ($key in $Catalog.Keys) {
             if ($listed -contains $key) { continue }
             try {
                 $entry = Find-KnownApp $key
-                if ($entry) { Add-AppRow $key $entry; $added += $entry.Label }
+                if ($entry) { $entry.On = @{}; Add-AppRow $key $entry; $added += $entry.Label }
             } catch { Write-Log "Could not look for $($Catalog[$key].Label): $($_.Exception.Message)" }
             Update-Ui
         }
@@ -5895,7 +5989,7 @@ function Save-Setup {
     Save-Settings ([ordered]@{
         version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@($order | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
         apps = @($rows); look = $look
-        checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
+        checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked; vrKey = $script:VrKeyDraft
         closeAi = [bool]$script:Ui.AiBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
     })
@@ -5903,13 +5997,16 @@ function Save-Setup {
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
     if ($changed) { Set-LastMode '' }
+    $newKeys = ($script:VrKeyDraft -cne $script:VrKey)
     Import-Settings
     Close-Setup
     $script:Ui.StatusText.Text = 'Setup saved. Pick a mode'
     Write-Log 'Setup saved.'
     Update-ModeShortcuts $added
+    if ($newKeys) { Update-VrKeys }
     if (-not $script:CheckUpdates) {
         $script:Update = $null
+        $script:UpdateDownload = $null
         $script:Ui.UpdateButton.Visibility = 'Collapsed'
     } elseif (-not $NoShow) { Start-UpdateCheck }
 }
@@ -6116,6 +6213,15 @@ $script:Ui.MoveDownButton.Add_Click({ Invoke-Safely { Move-ModeDraft 1 } })
 $script:Ui.UseNowButton.Add_Click({ Invoke-Safely { Set-ScreenAsNow } })
 $script:Ui.OptionsButton.Add_Click({ Invoke-Safely { Open-OptionsPage } })
 $script:Ui.OptionsDoneButton.Add_Click({ Invoke-Safely { Close-OptionsPage } })
+$script:Ui.VrKeyButton.Add_Click({ Invoke-Safely { Show-VrKeys -Wait } })
+$script:Ui.VrKeyButton.Add_LostKeyboardFocus({ try { if ($script:VrKeyWait) { Show-VrKeys } } catch { } })
+$script:Ui.VrKeyButton.Add_PreviewKeyDown({ param($source, $evt) try {
+    if (-not $script:VrKeyWait) { return }
+    $evt.Handled = $true
+    $key = $(if ($evt.Key -eq [System.Windows.Input.Key]::System) { $evt.SystemKey } else { $evt.Key })
+    $held = [System.Windows.Input.Keyboard]::Modifiers
+    Set-VrKeyPress "$key" (($held -band 2) -ne 0) (($held -band 1) -ne 0) (($held -band 4) -ne 0)
+} catch { } })
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
 # Ticked for the first time: see what it would close.
 $script:Ui.QuietAuto.Add_Click({ Invoke-Safely { if ($script:Ui.QuietAuto.IsChecked -and -not $script:QuietChosen) { Open-QuietPage } } })
@@ -6180,10 +6286,15 @@ $script:Window.Add_ContentRendered({
             Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...'
         } elseif ($Run -eq 'Close') {
             if (-not (Start-CloseAll)) { $script:Window.Close(); return }
-        } else { return }
+        } else {
+            if ($Run) { $script:Ui.StatusText.Text = 'That mode is no longer there. Pick a mode' }
+            return
+        }
         # Started from a desktop shortcut: close the window if everything worked.
         if (-not $script:Problems) {
             Wait-Seconds 3
+            # You started something in the window meanwhile.
+            if ($script:Ui.HomePage.Visibility -ne 'Visible' -or $script:UpdateDownload) { return }
             if (Test-NewNotice) { $script:Ui.StatusText.Text = 'New version available. See the top of the window.' }
             else { $script:Window.Close() }
         }
