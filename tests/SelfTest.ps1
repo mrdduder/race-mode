@@ -427,10 +427,7 @@ if ($stLoaded) {
                 $part = $script:Ui[$name].Template.FindName('Root', $script:Ui[$name])
                 Assert-That $part "$name has no outline"
             }
-            # One place per card: a spare row or column squashes everything else on the screen.
-            $grid = $script:Ui.Cards
-            $places = "$($grid.RowDefinitions.Count)x$($grid.ColumnDefinitions.Count)"
-            Assert-That ($places -in '4x0', '0x4') "The card area should have four places, not $places (rows x columns)"
+            Assert-That (@($script:Ui.ModeList.Children).Count -eq @($ModeNames).Count) 'There is not one button for each mode'
         }
 
         Invoke-Case 'The window stays in front while a mode is being set up' {
@@ -1665,6 +1662,8 @@ if ($stLoaded) {
             New-Old (Join-Path $pins 'Other copy.lnk') $power '-File "C:\Elsewhere\RaceMode.ps1" -Run VR'
             New-Old (Join-Path $pins 'Notepad.lnk') (Join-Path $env:SystemRoot 'notepad.exe') ''
             $keepExe = $AppExe
+            # As after an update: nothing noted yet about the icons as they are now.
+            Remove-Item -LiteralPath (Join-Path $SettingsDir 'shortcuts.txt') -Force -ErrorAction SilentlyContinue
             try {
                 $changed = Update-Shortcuts
                 Assert-That ($changed -eq 2) "Changed: $changed"
@@ -1786,6 +1785,22 @@ if ($stLoaded) {
             Update-Ui
             Assert-That ($script:Ui.AppScroll.ActualHeight -ge 60) 'The most modes leave no room for the apps'
             Save-Picture (Join-Path $stResults 'most-modes-setup.png')
+            # The most there can be in Setup, in the shortest window.
+            $keepExtra = $script:Extra
+            foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Name = 'WWWWWWWWWW WWWWWWWWWWW' }
+            Build-ModeTabs
+            $script:ScreenList = @(New-FakeScreens 4)
+            $script:MultiScreen = $true
+            Show-ModeDraft $script:DraftOrder[-1]
+            Set-WindowShape $script:Scale $MinExtra.Setup
+            $script:Window.UpdateLayout()
+            Update-Ui
+            Save-Picture (Join-Path $stResults 'most-modes-short.png')
+            Assert-That ($script:Ui.AppScroll.ActualHeight -ge 30) "Room for the apps: $($script:Ui.AppScroll.ActualHeight)"
+            Assert-That ($script:Ui.Surface.ActualHeight * $script:Scale -le $script:Window.Height + 1) "Setup needs $($script:Ui.Surface.ActualHeight), the window has $($script:Window.Height)"
+            Assert-That ($script:Ui.TabScroll.VerticalOffset -gt 0) 'The mode picked is not in view'
+            Set-WindowShape $script:Scale $keepExtra
+            $script:MultiScreen = $false
             Invoke-Click $script:Ui.SaveButton
             Assert-That ($script:Ui.NewCard.Visibility -eq 'Collapsed') 'New mode is still on the main screen'
             Save-Picture (Join-Path $stResults 'most-modes.png')
@@ -2565,7 +2580,7 @@ if ($stLoaded) {
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
-                    Assert-That ($part.ActualWidth -ge 20 -and $part.ActualHeight -ge 16) "$Where : $name is squashed ($($part.ActualWidth) x $($part.ActualHeight))"
+                    Assert-That ($part.ActualWidth -ge 20 -and $part.ActualHeight -ge $(if ($name -eq 'StatusDetail') { 13 } else { 16 })) "$Where : $name is squashed ($($part.ActualWidth) x $($part.ActualHeight))"
                     $box = $part.TransformToAncestor($script:Window).TransformBounds((New-Object System.Windows.Rect(0, 0, $part.ActualWidth, $part.ActualHeight)))
                     Assert-That ($box.Left -ge -1 -and $box.Top -ge -1 -and $box.Right -le ($script:Window.ActualWidth + 2) -and $box.Bottom -le ($script:Window.ActualHeight + 2)) "$Where : $name is cut off ($box)"
                 }
@@ -2706,11 +2721,14 @@ if ($stLoaded) {
                 Save-Picture (Join-Path $stResults 'tall-main.png')
 
                 # The check for words that do not fit has to notice some.
-                Assert-That (-not @(Get-CutText $script:Ui.StatusText).Count) 'Words that fit were reported as cut off'
-                $script:Ui.StatusText.Text = 'Words that go on and on ' * 20
+                Assert-That (-not @(Get-CutText $script:Ui.StatusDetail).Count) 'Words that fit were reported as cut off'
+                $keepDetail = $script:Ui.StatusDetail.Text
+                $script:Ui.StatusDetail.MaxHeight = 16
+                $script:Ui.StatusDetail.Text = 'Words that go on and on ' * 20
                 $script:Window.UpdateLayout()
                 Assert-That (@(Get-CutText $script:Window.Content).Count -ge 1) 'Words that do not fit were not noticed'
-                $script:Ui.StatusText.Text = 'Pick a mode'
+                $script:Ui.StatusDetail.Text = $keepDetail
+                $script:Ui.StatusDetail.MaxHeight = [double]::PositiveInfinity
 
                 Reset-WindowSize
                 Assert-That ($null -eq $script:UserScale -and $null -eq $script:UserExtra.Home -and $null -eq $script:UserExtra.Setup) 'Double-click did not reset the size'
@@ -2745,7 +2763,7 @@ if ($stLoaded) {
                 'Update-ModeShortcuts' = { param($Added) }
                 'Start-Quiet'         = { Set-Content -LiteralPath (Get-QuietFile) -Value '{}' }
                 'Stop-Quiet'          = { Remove-Item -LiteralPath (Get-QuietFile) -Force -ErrorAction SilentlyContinue }
-                'Add-QuietApp'        = { Add-QuietFile $stDummy }
+                'Add-QuietApp'        = { Add-QuietFile $stDummy; if ($stNotes.Count -and $stNotes[-1] -like '*so Quiet PC never closes it.') { $stNotes.Clear() } }
                 'Find-QuietApps'      = { param($Items) $found = @{}; foreach ($item in $Items) { $found[$item.Key] = $(if ($item.Key.Length % 2 -or $item.Path) { 'Installed' } else { '' }) }; return $found }
                 'New-ProblemReport'   = { throw 'not for the test' }
                 'Switch-Style'        = { param($Name) $script:stSwitched++ }

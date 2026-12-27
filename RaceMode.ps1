@@ -3784,7 +3784,7 @@ $script:Ui = @{}
 foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
         'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','QuietNote','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
-        'SetupPage','SetupWelcome','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
+        'SetupPage','SetupWelcome','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
@@ -3815,7 +3815,7 @@ $script:Extra = 0.0          # how much taller than the design it is now, before
 $script:Page = 'Home'        # 'Setup' while Setup, or a screen opened from it, shows
 $script:UserExtra = @{ Home = $null; Setup = $null }     # the extra height you dragged each one to
 $script:SetupExtra = 0.0     # what Setup needs to show $SetupRows apps
-$MinExtra = @{ Home = 0; Setup = -90 }
+$MinExtra = @{ Home = 0; Setup = -50 }
 $SetupRows = 8
 $script:AreaOverride = $null      # used by the self-test
 $script:Drag = $null
@@ -3867,7 +3867,7 @@ function Read-WindowHeights {
             $name, $text = "$line".Trim() -split '\s+', 2
             if (-not $found.ContainsKey("$name")) { continue }
             $value = [double]::Parse($text, [System.Globalization.CultureInfo]::InvariantCulture)
-            if ($value -ge $MinExtra[$name] -and $value -le 5000) { $found[$name] = $value }
+            if ($value -ge -200 -and $value -le 5000) { $found[$name] = [math]::Max($MinExtra[$name], $value) }
         }
     } catch { }
     return $found
@@ -4753,7 +4753,11 @@ function Show-ModeDraft([string]$Id) {
             }
         }
         foreach ($row in $script:Ui.AppList.Children) { $row.FindName('Open').IsChecked = [bool]$row.Tag.On[$Id] }
-        foreach ($tab in $script:Ui.ModeTabs.Children) { $tab.Tag = $(if ($tab.Uid -eq $Id) { 'On' } else { '' }) }
+        # Two rows of modes show. With more, the one picked comes into view.
+        foreach ($tab in $script:Ui.ModeTabs.Children) {
+            $tab.Tag = $(if ($tab.Uid -eq $Id) { 'On' } else { '' })
+            if ($tab.Uid -eq $Id) { $tab.BringIntoView() }
+        }
         $place = [Array]::IndexOf([string[]]$script:DraftOrder, $Id)
         $script:Ui.DeleteModeButton.IsEnabled = ($script:DraftOrder.Count -gt 1)
         $script:Ui.CopyModeButton.IsEnabled = ($script:DraftOrder.Count -lt $MaxModes)
@@ -4774,7 +4778,7 @@ function Add-ModeDraft([string]$From = '') {
     if ($script:DraftOrder.Count -ge $MaxModes) { return }
     Save-ModeDraft
     do { $id = New-ModeId } while ($script:Drafts.ContainsKey($id))
-    $names = @($script:DraftOrder | ForEach-Object { $script:Drafts[$_].Name.Trim() })
+    $names = @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
     if ($From) {
         $draft = Copy-Mode $script:Drafts[$From]
         $draft.Name = Get-FreeName $draft.Name $names

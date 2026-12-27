@@ -800,7 +800,9 @@ $MainXaml = @'
           <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <WrapPanel x:Name="ModeTabs" Margin="0,0,-6,4"/>
+        <ScrollViewer x:Name="TabScroll" VerticalScrollBarVisibility="Auto" MaxHeight="80" Margin="0,0,0,4">
+          <WrapPanel x:Name="ModeTabs" Margin="0,0,-6,0"/>
+        </ScrollViewer>
         <TextBlock x:Name="SetupWelcome" Grid.Row="1" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="6,0,6,8" Visibility="Collapsed"/>
 
         <Grid Grid.Row="2">
