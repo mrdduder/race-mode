@@ -12,7 +12,7 @@ Windows may say "Windows protected your PC", because the installer is not signed
 Choose **More info**, then **Run anyway**.
 
 **Updating from an older version?** Run the installer. It replaces the old files in
-**Documents > RaceMode** and keeps your settings. After this one, Race Mode updates itself with one click.
+**Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). After this one, Race Mode updates itself with one click.
 
 Rather have no installer? **RaceMode-5.0.zip** is there too. Extract it, put the **RaceMode** folder in
 **Documents** and open **Race Mode.bat**.

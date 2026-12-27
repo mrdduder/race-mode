@@ -65,6 +65,10 @@ Name: "{userprograms}\Race Mode"; Filename: "{app}\RaceMode.exe"; WorkingDir: "{
 Filename: "{app}\RaceMode.exe"; Description: "Open Race Mode"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\RaceMode.exe"; Parameters: "-Updated"; WorkingDir: "{app}"; Flags: nowait; Check: ReopenAfterUpdate
 
+[UninstallRun]
+; Quiet PC may still be on: what it closed is opened again and Do Not Disturb goes off.
+Filename: "{app}\RaceMode.exe"; Parameters: "-Run QuietOff"; WorkingDir: "{app}"; RunOnceId: "QuietOff"; Flags: waituntilterminated skipifdoesntexist
+
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"
 

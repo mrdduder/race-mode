@@ -7,6 +7,7 @@ GET STARTED
 1. Open RaceMode-Setup-5.0.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
+   Is your old Race Mode in another folder? Choose that folder in the installer.
    Using the zip instead? Right-click it > Properties > tick "Unblock" if it is
    there, extract it, put the "RaceMode" folder in Documents and open "Race Mode.bat".
 2. Have your sim apps open the first time, so every one of them is found.
@@ -39,7 +40,10 @@ Closes programs you do not need while racing, and turns on Do Not Disturb.
   - It goes off, and the programs open again, with Close All Apps, when you change
     mode, or when you press the button again.
   - Your racing apps are never closed by it.
-  - If the PC restarts while it is on, everything is put back when Windows starts.
+  - Only programs you switched on in its list are closed. One that still shows a window
+    after it is asked to close is left open, because it may want to save your work.
+  - If the PC restarts while it is on, notifications come back when Windows starts.
+    Programs that do not start with Windows you open yourself.
 
 
 RACE MODE IN VR (optional, SteamVR only)
@@ -48,7 +52,7 @@ Shows the Race Mode window in front of you inside the headset.
     The same keys can be put on a wheel button or a Stream Deck.
   - Use your mouse or a VR controller. While it is open they work Race Mode, not the
     game.
-  - Esc or the same keys close it, and it closes by itself after two minutes without
+  - Esc on the main screen, or the same keys, closes it, and it closes by itself after two minutes without
     use. When you change mode or close all apps it leaves VR first.
 
 
@@ -69,8 +73,8 @@ These choices appear in Setup when Windows sees two or more screens.
 
 
 LE MANS ULTIMATE GRAPHICS (optional)
-LMU uses one set of graphics settings for VR and monitor. Tick "Separate LMU
-graphics per mode" in Setup > Options and press Save, and each mode keeps its own.
+LMU uses one set of graphics settings for VR and monitor. Tick "Separate Le
+Mans Ultimate graphics for VR and monitor" in Setup > Options and press Save, and each mode keeps its own.
   - Your first switch saves what you have now for both. Nothing changes yet.
   - Then tune each mode in the game as usual. Race Mode keeps the changes.
   - It swaps only graphics such as shadows, reflections, visible cars, textures
@@ -240,7 +244,8 @@ minimizes or closes its window if it opens anyway. Nothing else waits for this.
 NEW VERSIONS
 When it opens, Race Mode asks GitHub for the newest release. If there is one, a
 button for it appears at the top: press it, and Race Mode downloads it, installs it
-and opens again. With the zip version it opens the download page in your browser.
+and opens again. This works for the zip version too: it becomes the installed version,
+in the same folder, with your settings.
 A desktop shortcut leaves the window open the first time a new version is found, so
 you can see it.
 Nothing about you or your PC is sent beyond what any web request includes, and

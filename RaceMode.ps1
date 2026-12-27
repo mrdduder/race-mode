@@ -557,7 +557,7 @@ public static class RaceWindows
     [DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
-    static extern IntPtr GetForegroundWindow();
+    public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
     static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("user32.dll")]
@@ -1422,9 +1422,10 @@ function Get-FreeName([string]$Name, $Taken) {
 }
 
 # The mode whose screen is your normal one, for "Back to normal screen": the one picked in Setup,
-# else the first without a headset that sets the screen, else the first without a headset. '' = none.
+# else Monitor, else the first without a headset that sets the screen, else the first without one. '' = none.
 function Get-NormalMode {
     if ($script:NormalMode -and $ModeNames -contains $script:NormalMode) { return $script:NormalMode }
+    if ($ModeNames -contains 'Monitor' -and -not $Screens['Monitor'].Headset) { return 'Monitor' }
     $flat = @($ModeNames | Where-Object { -not $Screens[$_].Headset })
     $set = @($flat | Where-Object { $Screens[$_].Screen -or $Screens[$_].Scale })
     return "$(@($set + $flat + '')[0])"
@@ -1941,6 +1942,12 @@ function Test-QuietPicked($Item, $Picks = $script:QuietPicks) {
     return [bool]$Item.Yes
 }
 
+# Only what you have seen on its screen is closed: a program you installed after that waits for your yes.
+function Test-QuietClose($Item) {
+    if ($script:QuietChosen) { return ($script:QuietPicks[$Item.Key] -eq $true) }
+    return (Test-QuietPicked $Item)
+}
+
 function Get-QuietPickFile { return [System.IO.Path]::Combine($SettingsDir, 'quiet-apps.json') }
 
 function Import-QuietPicks {
@@ -1972,10 +1979,11 @@ function Export-QuietPicks {
 
 # The running programs of each of these items, as pairs of Item and Procs. Never Windows itself, a game,
 # or a program on your own list of apps: that has its own ticks in Setup.
-function Get-QuietRunning($Items) {
+function Get-QuietRunning($Items, [switch]$RigToo) {
     $items = @($Items)
     if (-not $items.Count) { return }
-    $mine = @($script:AppOrder | ForEach-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) } | Where-Object { $_ })
+    $mine = @()
+    if (-not $RigToo) { $mine = @($script:AppOrder | ForEach-Object { @($Apps[$_].Processes) + @($Apps[$_].CloseAlso) } | Where-Object { $_ }) }
     $session = (Get-Process -Id $PID).SessionId
     $all = @(Get-Process | Where-Object { $_.Id -ne $PID -and $_.SessionId -eq $session -and $GameProcesses -notcontains $_.ProcessName -and $BlockedNames -notcontains $_.ProcessName })
     foreach ($item in $items) {
@@ -2016,12 +2024,14 @@ function Read-QuietState {
         if (-not (Test-Path -LiteralPath (Get-QuietFile))) { return $state }
         $saved = Get-Content -LiteralPath (Get-QuietFile) -Raw -Encoding UTF8 | ConvertFrom-Json
         $state.On = $true
+        # Damaged, by a power cut for example. Do Not Disturb may be on because of it.
+        if (-not $saved) { $state.Notify = $true; return $state }
         if ($saved.when) { $state.When = New-Object DateTime ([long]$saved.when), ([DateTimeKind]::Utc) }
         $state.Notify = ($saved.notify -eq $true)
         $state.Apps = @($saved.apps | Where-Object { $_ -and $_.key } | ForEach-Object {
             @{ Key = "$($_.key)"; Label = "$($_.label)"; File = "$($_.file)"; Arguments = "$($_.arguments)"; App = "$($_.app)" }
         })
-    } catch { }
+    } catch { $state.On = $true; $state.Notify = $true }
     return $state
 }
 
@@ -2033,10 +2043,16 @@ function Save-QuietState($State) {
         [void][System.IO.Directory]::CreateDirectory($SettingsDir)
         $data = [ordered]@{ when = "$([datetime]::UtcNow.Ticks)"; notify = [bool]$State.Notify
             apps = @($State.Apps | Where-Object { $_ } | ForEach-Object { [ordered]@{ key = $_.Key; label = $_.Label; file = $_.File; arguments = $_.Arguments; app = $_.App } }) }
-        Set-Content -LiteralPath (Get-QuietFile) -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8
+        # Written next to it first, so that there is always a whole one.
+        $new = "$(Get-QuietFile).new"
+        Set-Content -LiteralPath $new -Value (ConvertTo-Json -InputObject $data -Depth 4) -Encoding UTF8 -ErrorAction Stop
+        Move-Item -LiteralPath $new -Destination (Get-QuietFile) -Force -ErrorAction Stop
     }
-    Set-QuietReminder ([bool]($State.On -and $State.Notify))
+    Set-QuietReminder ([bool](($State.On -and $State.Notify) -or (Test-Path -LiteralPath (Get-QuietUndoFile))))
 }
+
+# There while Windows has not yet turned Do Not Disturb off again. Race Mode tries again each time it opens.
+function Get-QuietUndoFile { return [System.IO.Path]::Combine($SettingsDir, 'quiet-undo.txt') }
 
 # Do Not Disturb stays on when the PC is switched off, and Race Mode does not keep running. So
 # Windows is asked to run Race Mode once, at the next sign-in, to put it back. Turning Quiet PC off
@@ -2055,10 +2071,24 @@ function Set-QuietReminder([bool]$On) {
 function Get-DoNotDisturb { return [RaceQuiet]::Get() }
 function Set-DoNotDisturb([string]$Id) { return [RaceQuiet]::Set($Id) }
 
+# Sets it and looks whether it worked, for a few seconds: Windows can be slow to answer, or not ready yet.
+# Returns what it is now, '' = Windows does not say.
+function Switch-DoNotDisturb([string]$Id, [int]$Seconds = 2) {
+    $now = ''
+    for ($try = 0; $try -le $Seconds; $try++) {
+        if ($try) { Wait-Seconds 1 }
+        [void](Set-DoNotDisturb $Id)
+        $now = Get-DoNotDisturb
+        if ($now -eq $Id) { break }
+    }
+    return $now
+}
+
 # ---- pausing and putting back ----
 
-# Closes these programs. Returns what is needed to open each of them again.
-function Stop-QuietApps($Items) {
+# Closes these programs. $Note is told what is needed to open each of them again, before any is closed.
+# Returns that for the ones that did close.
+function Stop-QuietApps($Items, $Note) {
     $running = @(Get-QuietRunning $Items)
     if (-not $running.Count) { return }
     Write-Log "Closing: $((@($running | ForEach-Object { $_.Item.Label })) -join ', ')"
@@ -2068,20 +2098,26 @@ function Stop-QuietApps($Items) {
         if (-not $main.Count) { $main = @($one.Procs | Sort-Object { try { $_.StartTime } catch { [datetime]::MaxValue } } | Select-Object -First 1) }
         $file = Get-ProcessFile $main[0]
         $notes += @{ Key = $one.Item.Key; Label = $one.Item.Label; File = $file; Arguments = (Get-StartupArguments $file); App = [RaceShell]::AppId($main[0].Id) }
-        # Asked nicely first, so that it can save what it was doing.
-        if ($one.Item.Quit) { try { Start-Process -FilePath $file -ArgumentList $one.Item.Quit -WindowStyle Hidden } catch { } }
+    }
+    if ($Note) { $null = & $Note $notes }
+    # Asked nicely first, so that it can save what it was doing.
+    foreach ($one in $running) {
+        if ($one.Item.Quit) { $file = @($notes | Where-Object { $_.Key -eq $one.Item.Key })[0].File; try { Start-Process -FilePath $file -ArgumentList $one.Item.Quit -WindowStyle Hidden } catch { } }
         else { foreach ($proc in $one.Procs) { try { [void]$proc.CloseMainWindow() } catch { } } }
     }
     $left = @()
-    foreach ($try in 1..4) {
+    foreach ($try in 1..6) {
         Wait-Seconds 1
         $left = @(Get-QuietRunning $Items)
         if (-not $left.Count) { break }
-        # Many only hide in the tray when they are asked, so what is still there after that is ended.
-        if ($try -ge 2) { Stop-Process -Id @($left | ForEach-Object { $_.Procs.Id }) -Force -ErrorAction SilentlyContinue }
+        if ($try -lt 2) { continue }
+        # Many only hide in the tray when they are asked, so what is still there after that is ended. One that
+        # still shows a window may be asking whether to save your work, so that one is left alone.
+        $hidden = @($left | Where-Object { -not @($_.Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count })
+        if ($hidden.Count -and $try -lt 6) { Stop-Process -Id @($hidden | ForEach-Object { $_.Procs.Id }) -Force -ErrorAction SilentlyContinue }
     }
     $stuck = @($left | ForEach-Object { $_.Item.Key })
-    if ($stuck.Count) { Write-Log "Still open: $((@($left | ForEach-Object { $_.Item.Label })) -join ', ')" }
+    if ($stuck.Count) { Write-Log "Left open, because it did not close by itself: $((@($left | ForEach-Object { $_.Item.Label })) -join ', '). It may be asking you something." }
     return @($notes | Where-Object { $stuck -notcontains $_.Key })
 }
 
@@ -2089,7 +2125,7 @@ function Open-QuietApps($Closed) {
     $items = @{}
     foreach ($item in @(Get-QuietItems)) { $items[$item.Key] = $item }
     foreach ($app in @($Closed)) {
-        if ($items.ContainsKey($app.Key) -and @(Get-QuietRunning @($items[$app.Key])).Count) { continue }
+        if ($items.ContainsKey($app.Key) -and @(Get-QuietRunning @($items[$app.Key]) -RigToo).Count) { continue }
         try {
             if ($app.App) { Start-Process -FilePath 'explorer.exe' -ArgumentList "shell:AppsFolder\$($app.App)" }
             elseif ($app.File -and (Test-Path -LiteralPath $app.File)) {
@@ -2111,28 +2147,50 @@ function Start-Quiet {
     if ($script:QuietNotify -and -not $state.Notify) {
         $now = Get-DoNotDisturb
         if (-not $now) { Write-Log 'This Windows does not let Race Mode turn on Do Not Disturb. Turn it on yourself.' }
-        elseif ($now -ne $QuietOff) { Write-Log 'Do Not Disturb was already on.' }
-        elseif (Set-DoNotDisturb $QuietOn) {
+        elseif ($now -ne $QuietOff -and -not (Test-Path -LiteralPath (Get-QuietUndoFile))) { Write-Log 'Do Not Disturb was already on.' }
+        else {
+            # Written down before it is done, so that it is always put back.
             $state.Notify = $true
+            Remove-Item -LiteralPath (Get-QuietUndoFile) -Force -ErrorAction SilentlyContinue
             Save-QuietState $state
-            Write-Log 'Pop-up notifications are off (Do Not Disturb).'
-        } else { Write-Log 'Windows did not turn on Do Not Disturb. Turn it on yourself.' }
+            if ($now -eq $QuietOff) { $now = Switch-DoNotDisturb $QuietOn }
+            if ($now -eq $QuietOff) {
+                $state.Notify = $false
+                Save-QuietState $state
+                Write-Log 'Windows did not turn on Do Not Disturb. Turn it on yourself.'
+            } else { Write-Log 'Pop-up notifications are off (Do Not Disturb).' }
+        }
     }
-    $closed = @(Stop-QuietApps @(Get-QuietItems | Where-Object { Test-QuietPicked $_ }))
-    if ($closed.Count) {
-        $new = @($closed | ForEach-Object { $_.Key })
-        $state.Apps = @(@($state.Apps | Where-Object { $new -notcontains $_.Key }) + $closed)
+    $earlier = @($state.Apps)
+    $remember = {
+        param($Closed)
+        $new = @($Closed | Where-Object { $_ } | ForEach-Object { $_.Key })
+        $state.Apps = @(@($earlier | Where-Object { $new -notcontains $_.Key }) + @($Closed | Where-Object { $_ }))
         Save-QuietState $state
-    } elseif (-not $state.Apps.Count) { Write-Log 'None of the programs you picked were open.' }
+    }
+    $closed = @(Stop-QuietApps @(Get-QuietItems | Where-Object { Test-QuietClose $_ }) $remember)
+    $null = & $remember $closed
+    if (-not $closed.Count -and -not $state.Apps.Count) { Write-Log 'None of the programs you picked were open.' }
     Write-Log 'It goes off again with Close All Apps, or when you change mode.'
 }
 
-# Only if it is still on the way Race Mode set it.
-function Undo-DoNotDisturb {
-    if ((Get-DoNotDisturb) -eq $QuietOn) {
-        if (Set-DoNotDisturb $QuietOff) { Write-Log 'Pop-up notifications are on again.' }
-        else { Write-Log 'Windows did not turn off Do Not Disturb. Turn it off yourself.' }
+# Together with a mode: only once you have been to its screen and said what it may close.
+function Start-ModeQuiet {
+    if (Test-QuietOn) { return }
+    if ($script:QuietChosen) { Start-Quiet }
+    else { Write-Log 'Quiet PC stayed off: first pick what it closes, with the Quiet PC button.' }
+}
+
+# Only if it is still on the way Race Mode set it. If Windows does not do it now, that is written down for later.
+function Undo-DoNotDisturb([int]$Seconds = 2) {
+    $now = Get-DoNotDisturb
+    if (-not $now -or $now -eq $QuietOn) {
+        $now = Switch-DoNotDisturb $QuietOff $Seconds
+        if ($now -eq $QuietOff) { Write-Log 'Pop-up notifications are on again.' }
     }
+    if ($now -and $now -ne $QuietOn) { Remove-Item -LiteralPath (Get-QuietUndoFile) -Force -ErrorAction SilentlyContinue; return }
+    Set-Content -LiteralPath (Get-QuietUndoFile) -Value 'Do Not Disturb still has to be turned off.' -Encoding UTF8
+    Write-Log 'Windows did not turn off Do Not Disturb yet. Race Mode tries again the next time it opens, or turn it off yourself.'
 }
 
 # Turns Quiet PC off and puts everything back. Does nothing when it is not on.
@@ -2152,13 +2210,16 @@ function Stop-Quiet {
 
 # When Race Mode opens: if the PC was switched off with Quiet PC on, that ends here and notifications are put back.
 # What starts with Windows is running again by itself, so no programs are opened.
-function Repair-Quiet {
+function Repair-Quiet([int]$Seconds = 1) {
     try {
         $state = Read-QuietState
-        if (-not $state.On) { return }
+        if (-not $state.On) {
+            if (Test-Path -LiteralPath (Get-QuietUndoFile)) { Undo-DoNotDisturb $Seconds; Save-QuietState @{ On = $false } }
+            return
+        }
         $since = Get-SignInTime
         if (-not $since -or $state.When -ge $since.ToUniversalTime()) { return }
-        if ($state.Notify) { Undo-DoNotDisturb }
+        if ($state.Notify) { Undo-DoNotDisturb $Seconds }
         Save-QuietState @{ On = $false }
     } catch { }
 }
@@ -2836,7 +2897,8 @@ function Test-UpdateFile($Bytes, $Setup) {
 }
 
 # What the installer is told: no questions, the folder Race Mode is in now, and open it again.
-function Get-SetupArguments { return "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=1 /DIR=`"$PSScriptRoot`"" }
+# It shows how far it is, and says so when something goes wrong.
+function Get-SetupArguments { return "/SILENT /NORESTART /REOPEN=1 /DIR=`"$PSScriptRoot`"" }
 
 function Complete-UpdateDownload {
     $task = $script:UpdateDownload
@@ -3310,7 +3372,7 @@ function Invoke-RigMode([string]$ModeName) {
         Switch-LmuGraphics $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
-        if ($want.Quiet -and -not (Test-QuietOn)) { Start-Quiet }
+        if ($want.Quiet) { Start-ModeQuiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count) {
             Write-Log 'Opening only what is not running:'
@@ -3322,7 +3384,7 @@ function Invoke-RigMode([string]$ModeName) {
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
-        if ($want.Quiet -and -not (Test-QuietOn)) { Start-Quiet }
+        if ($want.Quiet) { Start-ModeQuiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count -eq 0) { Write-Log "Already in $($want.Name). Nothing to do."; return }
         Write-Log "Already in $($want.Name). Opening only what is not running:"
@@ -3350,7 +3412,7 @@ function Invoke-RigMode([string]$ModeName) {
     Open-RigApps $keys $targets $ModeName
     if ($screenOk) { Set-LastMode $ModeName }
     # Last, so that it never holds up your apps. Between two modes that want it, it stays on.
-    if ($want.Quiet) { if (-not (Test-QuietOn)) { Start-Quiet } } else { Stop-Quiet }
+    if ($want.Quiet) { Start-ModeQuiet } else { Stop-Quiet }
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
     else { Write-Log 'READY TO RACE.' }
@@ -3554,6 +3616,9 @@ function Invoke-Check {
 
 # What to call a shortcut file for a mode: its name, without what Windows does not allow in one.
 function Get-FileTitle([string]$Name, $Taken) {
+    # Windows makes no shortcut file with letters it does not have in this PC's own set, such as an emoji.
+    $set = [System.Text.Encoding]::Default
+    $Name = -join @($Name.ToCharArray() | ForEach-Object { if ($set.GetString($set.GetBytes([string]$_)) -ceq [string]$_) { $_ } else { ' ' } })
     $title = (($Name -replace '[\\/:*?"<>|\x00-\x1F]', ' ') -replace '\s+', ' ').Trim([char[]]' .')
     if (-not $title) { $title = 'Mode' }
     if ($title -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?$') { $title = "Mode $title" }
@@ -3615,7 +3680,7 @@ function Get-ShortcutPlaces {
 # What a shortcut runs ('' = only opens Race Mode), or $null if it is not one of this copy of Race Mode.
 function Get-ShortcutRun($Link) {
     if ($Link.TargetPath -ne $AppExe -and "$($Link.Arguments)".IndexOf("`"$AppScript`"", [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $null }
-    if ("$($Link.Arguments)" -match '-Run\s+(\S+)') { return $Matches[1] }
+    if ("$($Link.Arguments)" -match '-Run\s+(?:"([^"]+)"|(\S+))') { return "$($Matches[1])$($Matches[2])" }
     return ''
 }
 
@@ -3630,26 +3695,39 @@ function Get-OwnShortcuts($Shell, [string]$Folder) {
     }
 }
 
-# Puts these shortcuts on the desktop. One that is there already is brought up to date instead.
+# Whether a file is a shortcut to Race Mode, also to a copy of it somewhere else.
+function Test-RaceModeLink($Shell, [string]$File) {
+    try { $link = $Shell.CreateShortcut($File); return ("$($link.TargetPath) $($link.Arguments)" -match '(?i)[\\/]RaceMode\.(exe|ps1)') } catch { return $false }
+}
+
+# Puts these shortcuts on the desktop. One that is there already is brought up to date instead. An icon
+# that is not Race Mode's own is never touched: the new one gets a number behind its name.
 function Add-Shortcuts($Items) {
     $shell = New-Object -ComObject WScript.Shell
     $desktop = @(Get-ShortcutPlaces)[0]
     $have = @(Get-OwnShortcuts $shell $desktop)
     $names = @()
+    $made = @()
     foreach ($item in @($Items)) {
-        $link = $null
-        $file = [System.IO.Path]::Combine($desktop, "$($item.Name).lnk")
-        if (-not (Test-Path -LiteralPath $file)) {
-            $old = @($have | Where-Object { $_.Run -eq $item.Run } | Select-Object -First 1)
-            if ($old.Count) { $link = $old[0].Link; $file = $old[0].File.FullName }
+      try {
+        $old = @($have | Where-Object { $_.Run -eq $item.Run } | Sort-Object { $_.File.BaseName -ne $item.Name } | Select-Object -First 1)
+        if ($old.Count) { $link = $old[0].Link; $file = $old[0].File.FullName }
+        else {
+            $taken = @($have | ForEach-Object { $_.File.FullName }) + $made
+            $file = [System.IO.Path]::Combine($desktop, "$($item.Name).lnk")
+            for ($n = 2; (Test-Path -LiteralPath $file) -and ($taken -contains $file -or -not (Test-RaceModeLink $shell $file)); $n++) {
+                $file = [System.IO.Path]::Combine($desktop, "$($item.Name) ($n).lnk")
+            }
+            $link = $shell.CreateShortcut($file)
         }
-        if (-not $link) { $link = $shell.CreateShortcut($file) }
         # Its keys are given once. Keys you picked yourself stay.
         if ($item.Key -and -not (Test-Path -LiteralPath $file)) { $link.Hotkey = $item.Key }
         [void](Set-Shortcut $link $item)
         $link.Save()
         [RaceShell]::Refresh($file)
+        $made += $file
         $names += [System.IO.Path]::GetFileNameWithoutExtension($file)
+      } catch { Write-Log "Could not make the desktop icon $($item.Name): $($_.Exception.Message)" }
     }
     return $names
 }
@@ -3693,6 +3771,7 @@ function Update-Shortcuts {
     $count = 0
     $shell = New-Object -ComObject WScript.Shell
     $places = @(Get-ShortcutPlaces)
+    $moves = @()
     foreach ($folder in $places) {
         $desktop = ($folder -eq $places[0])
         foreach ($own in @(Get-OwnShortcuts $shell $folder)) {
@@ -3700,24 +3779,34 @@ function Update-Shortcuts {
                 $file = $own.File.FullName
                 $item = @($set | Where-Object { $_.Run -eq $own.Run } | Select-Object -First 1)
                 if (-not $item.Count) {
-                    # Its mode has been deleted.
-                    if ($desktop -and $script:Configured) { Remove-Item -LiteralPath $file -Force; [RaceShell]::Refresh($file); $count++ }
+                    # Its mode has been deleted. One you made yourself, with a mode's name in it, stays.
+                    if ($desktop -and $script:Configured -and $own.Run -match '^(m[0-9a-f]{7}|VR|Monitor|InVR)$') { Remove-Item -LiteralPath $file -Force; [RaceShell]::Refresh($file); $count++ }
                     continue
                 }
                 $changed = Set-Shortcut $own.Link $item[0]
                 if ($changed) { $own.Link.Save() }
-                if ($desktop -and $own.File.BaseName -ne $item[0].Name -and @($given[$own.Run]) -contains $own.File.BaseName) {
-                    $to = [System.IO.Path]::Combine($folder, "$($item[0].Name).lnk")
-                    if (-not (Test-Path -LiteralPath $to)) {
-                        Move-Item -LiteralPath $file -Destination $to
-                        [RaceShell]::Refresh($file)
-                        $file = $to
-                        $changed = $true
-                    }
+                # "Spa (2)" is "Spa" where that name was taken.
+                $plain = $own.File.BaseName -replace ' \(\d+\)$', ''
+                if ($desktop -and @($own.File.BaseName, $plain) -notcontains $item[0].Name -and @(@($own.File.BaseName, $plain) | Where-Object { @($given[$own.Run]) -contains $_ }).Count) {
+                    # After all of them have been seen, because two modes can have swapped names.
+                    $moves += @{ From = $file; Way = [System.IO.Path]::Combine($folder, "RaceMode-$([guid]::NewGuid().ToString('N')).lnk"); To = [System.IO.Path]::Combine($folder, "$($item[0].Name).lnk") }
+                    $count++
+                    continue
                 }
                 if ($changed) { [RaceShell]::Refresh($file); $count++ }
             } catch { Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" }
         }
+    }
+    foreach ($move in $moves) { try { Move-Item -LiteralPath $move.From -Destination $move.Way -ErrorAction Stop } catch { $move.Way = '' } }
+    foreach ($move in $moves) {
+        if (-not $move.Way) { continue }
+        try {
+            $to = $move.To
+            for ($n = 2; Test-Path -LiteralPath $to; $n++) { $to = $move.To -replace '\.lnk$', " ($n).lnk" }
+            Move-Item -LiteralPath $move.Way -Destination $to -ErrorAction Stop
+            [RaceShell]::Refresh($move.From)
+            [RaceShell]::Refresh($to)
+        } catch { try { Move-Item -LiteralPath $move.Way -Destination $move.From } catch { } }
     }
     Save-ShortcutNote
     return $count
@@ -3731,6 +3820,8 @@ $VrDll = Join-Path $PSScriptRoot 'VR\openvr_api.dll'
 $VrKey = 'CTRL+ALT+V'                # opens and closes it, through its desktop icon
 $VrIdleMinutes = 2                   # closes by itself when neither mouse, keyboard nor controller is used
 $VrSignalName = 'RaceModeInVR'
+$script:VrAgain = $false
+$script:VrSince = $null
 $script:VrOn = $false
 $script:VrTimer = $null
 $script:VrSignal = $null
@@ -3760,9 +3851,10 @@ public static class RaceVr {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int data, IntPtr extra);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput last);
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr a, IntPtr b);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BitmapHead head, int use, out IntPtr bits, IntPtr section, int offset);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr thing);
@@ -3788,6 +3880,7 @@ public static class RaceVr {
     delegate int ScaleCall(ulong panel, float[] scale);
     delegate int TextureCall(ulong panel, ref VrTexture texture);
     delegate int RawCall(ulong panel, IntPtr bits, uint w, uint h, uint each);
+    [return: MarshalAs(UnmanagedType.I1)] delegate bool SystemEventCall(IntPtr data, uint size);
     [return: MarshalAs(UnmanagedType.I1)] delegate bool EventCall(ulong panel, IntPtr data, uint size);
     delegate void PoseCall(int origin, float ahead, IntPtr poses, uint count);
     delegate void AdapterCall(ref int index);
@@ -3811,6 +3904,32 @@ public static class RaceVr {
         return (T)(object)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, index * IntPtr.Size), typeof(T));
     }
     static T Method<T>(IntPtr thing, int index) where T : class { return Call<T>(Marshal.ReadIntPtr(thing), index); }
+
+    // Real pixels, also where Windows scales one screen differently from another.
+    static IntPtr Aware() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { return IntPtr.Zero; } }
+    static void Restore(IntPtr was) { if (was != IntPtr.Zero) SetThreadDpiAwarenessContext(was); }
+
+    // Windows gives the keys of a shortcut to the window it opened, and only brings that forward the next
+    // time. This gives them back, and notices when Windows does it anyway.
+    public static bool Again;
+    static System.Windows.Interop.HwndSourceHook hook;
+    public static void Watch(IntPtr window) {
+        Again = false;
+        SendMessage(window, 0x32, IntPtr.Zero, IntPtr.Zero);
+        if (hook != null) return;
+        hook = delegate(IntPtr w, int message, IntPtr a, IntPtr b, ref bool done) {
+            if (message == 0x112 && ((int)a.ToInt64() & 0xFFF0) == 0xF150) { Again = true; done = true; }
+            return IntPtr.Zero;
+        };
+        System.Windows.Interop.HwndSource.FromHwnd(window).AddHook(hook);
+    }
+
+    public static void Middle(IntPtr window) {
+        IntPtr was = Aware();
+        Box at;
+        if (GetWindowRect(window, out at)) SetCursorPos((at.Left + at.Right) / 2, (at.Top + at.Bottom) / 2);
+        Restore(was);
+    }
 
     // '' when the panel is there, else what went wrong.
     public static string Open(string dll, float wide) {
@@ -3879,6 +3998,10 @@ public static class RaceVr {
 
     // The window as it is on the screen, with its lists, questions and the mouse pointer. False = as it was.
     public static bool Take(IntPtr window, int most) {
+        IntPtr was = Aware();
+        try { return TakeNow(window, most); } finally { Restore(was); }
+    }
+    static bool TakeNow(IntPtr window, int most) {
         if (!GetWindowRect(window, out box)) return false;
         int w = box.Right - box.Left, h = box.Bottom - box.Top;
         if (w < 1 || h < 1) return false;
@@ -3979,12 +4102,16 @@ public static class RaceVr {
             if (kind == 301 && button == 1) mouse_event(2, 0, 0, 0, IntPtr.Zero);
             if (kind == 302 && button == 1) mouse_event(4, 0, 0, 0, IntPtr.Zero);
         }
+        SystemEventCall general = Call<SystemEventCall>(system, 30);
+        for (int i = 0; i < 100 && general(eventData, 64); i++) if (Marshal.ReadInt32(eventData) == 700) return true;
         return false;
     }
     // SteamVR counts from the bottom left.
     public static void Point(float x, float y) {
         if (width < 1 || height < 1) return;
+        IntPtr was = Aware();
         SetCursorPos(box.Left + (int)(x / width * (box.Right - box.Left)), box.Top + (int)((1 - y / height) * (box.Bottom - box.Top)));
+        Restore(was);
     }
 
     public static double Idle() {
@@ -4039,15 +4166,15 @@ function Close-VrSignal { if ($script:VrSignal) { $script:VrSignal.Dispose(); $s
 function Start-VrPanel {
     if ($script:VrOn) { return }
     if (-not (Test-SteamVr)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; Close-VrSignal; return }
-    Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing'
+    Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing', 'WindowsBase', 'PresentationCore'
     $problem = [RaceVr]::Open($VrDll, 1.1)
     if ($problem) { Write-Problem "Race Mode could not show inside VR: $problem."; Set-HomeView 'Log'; Close-VrSignal; return }
     $script:VrOn = $true
-    $script:VrBefore = [RaceVr]::GetForegroundWindow()
+    $script:VrSince = [Diagnostics.Stopwatch]::StartNew()
+    [RaceVr]::Watch((Get-WindowHandle))
     $script:Window.Topmost = $true
     [void]$script:Window.Activate()
-    $middle = $script:Window.PointToScreen((New-Object System.Windows.Point(($script:Window.ActualWidth / 2), ($script:Window.ActualHeight / 2))))
-    [void][RaceVr]::SetCursorPos([int]$middle.X, [int]$middle.Y)
+    [RaceVr]::Middle((Get-WindowHandle))
     $script:VrTimer = New-Object System.Windows.Threading.DispatcherTimer([System.Windows.Threading.DispatcherPriority]::Normal)
     $script:VrTimer.Interval = [TimeSpan]::FromMilliseconds(50)
     $script:VrTimer.Add_Tick({ try { Update-VrPanel } catch { Stop-VrPanel; Write-Log "The panel in VR closed: $($_.Exception.Message)" } })
@@ -4058,8 +4185,10 @@ function Start-VrPanel {
 function Update-VrPanel {
     if (-not $script:VrOn) { return }
     if ([RaceVr]::Listen()) { Stop-VrPanel; return }              # SteamVR is closing
-    $again = ($script:VrSignal -and $script:VrSignal.WaitOne(0))
-    if (-not $script:Busy -and ($again -or [RaceVr]::Idle() -gt $VrIdleMinutes * 60)) { $script:Window.Close(); return }
+    $again = ([RaceVr]::Again -or ($script:VrSignal -and $script:VrSignal.WaitOne(0)))
+    [RaceVr]::Again = $false
+    $idle = [math]::Min([RaceVr]::Idle(), $script:VrSince.Elapsed.TotalSeconds)
+    if (-not $script:Busy -and ($again -or $idle -gt $VrIdleMinutes * 60)) { $script:Window.Close(); return }
     if (-not $script:Window.Topmost) { $script:Window.Topmost = $true }
     if ([RaceVr]::Take((Get-WindowHandle), 1400)) {
         $problem = [RaceVr]::Send()
@@ -4766,7 +4895,7 @@ function Update-Status {
 
 function Invoke-AppButton([string]$AppKey, [string]$AppWhat) {
     $doing = @{ Start = 'Starting'; Restart = 'Restarting'; Close = 'Closing' }[$AppWhat]
-    if ('Steam', 'SteamVR' -contains $AppKey -and $AppWhat -ne 'Start') { Stop-VrPanel }
+    if ('Steam', 'SteamVR' -contains $AppKey -and $AppWhat -ne 'Start' -and -not (Get-RunningGame)) { Stop-VrPanel }
     Invoke-Locked { Invoke-SingleApp $AppKey $AppWhat } "$doing $($Apps[$AppKey].Label)..."
 }
 
@@ -5475,6 +5604,8 @@ function Save-QuietRows {
 }
 
 function Exit-QuietPage {
+    # Left without picking anything: a mode does not turn it on either.
+    if ($script:QuietFrom -eq 'SetupPage' -and -not $script:QuietChosen) { $script:Ui.QuietAuto.IsChecked = $false }
     if ($script:QuietFrom -eq 'SetupPage') { Show-SetupPart 'SetupPage' } else { Close-Setup }
 }
 
@@ -5803,6 +5934,7 @@ function Switch-Style([string]$Name) {
     if (-not $Name -or $Name -eq $StyleName -or $script:Busy) { return }
     Save-StyleChoice $Name
     $script:Relaunch = $true
+    $script:VrAgain = $script:VrOn       # it opens in VR again
     $script:Window.Close()
 }
 
@@ -5944,8 +6076,8 @@ $script:Ui.HomePage.Add_IsVisibleChanged({ try {
     $script:Ui.StylePick.Visibility = $show
 } catch { } })
 
-$script:Ui.TitleBar.Add_MouseLeftButtonDown({ try { $script:Window.DragMove() } catch { } })
-$script:Ui.MinButton.Add_Click({ $script:Window.WindowState = 'Minimized' })
+$script:Ui.TitleBar.Add_MouseLeftButtonDown({ try { if (-not $script:VrOn) { $script:Window.DragMove() } } catch { } })
+$script:Ui.MinButton.Add_Click({ if ($script:VrOn) { $script:Window.Close() } else { $script:Window.WindowState = 'Minimized' } })
 $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
 $script:Ui.NewCard.Add_Click({ Invoke-Safely { Open-Setup; if ($script:Configured) { Add-ModeDraft } } })
 $script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-VrJob { Invoke-Locked { Invoke-SwitchScreen } 'Putting your screen back...' } } else { Open-Setup } } })
@@ -6061,16 +6193,25 @@ $script:Window.Add_ContentRendered({
 # Windows asks for this once, the first time it starts after a race that did not end with Close All Apps.
 if ($Run -eq 'QuietEnd' -and -not $NoShow) {
     Initialize-SettingsFolder
+    Repair-Quiet 20          # so soon after signing in, Windows may need a moment
+    exit
+}
+# Asked by the uninstaller: nothing may stay closed or silent.
+if ($Run -eq 'QuietOff' -and -not $NoShow) {
+    Initialize-SettingsFolder
+    Import-QuietPicks
+    Stop-Quiet
     Repair-Quiet
     exit
 }
 
 if ($Run -eq 'InVR' -and -not $NoShow -and (Test-VrSecond)) { exit }
+if ($Run -eq 'InVR') { try { $script:VrBefore = [RaceWindows]::GetForegroundWindow() } catch { } }
 
 if (-not $NoShow) {
     [void]$script:Window.ShowDialog()
     if ($script:Relaunch) {
-        $start = Get-StartCommand '-Restyled'
+        $start = Get-StartCommand $(if ($script:VrAgain) { '-Run InVR -Restyled' } else { '-Restyled' })
         Start-Process -FilePath $start.File -ArgumentList $start.Arguments -WindowStyle $start.Window
     }
     Complete-MinimizeWatch

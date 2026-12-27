@@ -1645,7 +1645,7 @@ public static class RaceTestSize {
                 Assert-That ($script:stRan.Count -eq 1 -and $script:stLeft -eq 1) "Started: $($script:stRan -join ', '), left $($script:stLeft)"
                 $file, $told = $script:stRan[0].Split('|')
                 Assert-That ((Split-Path -Leaf $file) -eq 'RaceMode-Setup-9.0.exe' -and [System.IO.File]::ReadAllText($file) -eq 'pretend installer') "Installer: $file"
-                Assert-That ($told -like '*/VERYSILENT*/REOPEN=1*' -and $told -like "*/DIR=`"$(Split-Path -Parent $stApp)`"*") "Told: $told"
+                Assert-That ($told -like '*/SILENT*/REOPEN=1*' -and $told -like "*/DIR=`"$(Split-Path -Parent $stApp)`"*") "Told: $told"
                 Remove-OldUpdates
                 Assert-That (-not (Test-Path -LiteralPath $file)) 'The used installer was left behind'
                 # A download that went wrong: the browser instead, and the button works again.
@@ -1838,7 +1838,7 @@ public static class RaceTestSize {
             Assert-That ((Get-FileHash -LiteralPath $VrDll -Algorithm SHA256).Hash -eq '5D2AB20DB40A68D5042AE52B1CAAEABE55E9DF09FFE9445AE07E1A3969EF7135') 'openvr_api.dll is not the one from Valve'
             Start-VrPanel
             Assert-That (-not $script:VrOn -and $script:Ui.StatusText.Text -like 'SteamVR is not running*') "It says: $($script:Ui.StatusText.Text)"
-            Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing'
+            Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing', 'WindowsBase', 'PresentationCore'
             # Straight ahead, and turned a quarter to the left.
             $place = [RaceVr]::GetPlace([single[]](1, 0, 0, 0, 0, 1, 0, 1.2, 0, 0, 1, 0), $true, 1.2, 0.1)
             Assert-That ([math]::Abs($place[11] + 1.2) -lt 0.001 -and [math]::Abs($place[7] - 1.1) -lt 0.001 -and $place[0] -eq 1) "Ahead: $($place -join ' ')"
@@ -1882,6 +1882,13 @@ public static class RaceTestSize {
             $second = Test-VrSecond
             Assert-That (-not $first -and $second -and $signal.WaitOne(0)) "First: $first, second: $second"
             $signal.Dispose()
+            # The shortcut's keys: given back, and noticed when Windows only brings the window forward.
+            [RaceVr]::Watch((Get-WindowHandle))
+            Assert-That (-not [RaceVr]::Again) 'It was asked for before it was'
+            Add-Type -Namespace RaceTest -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr a, IntPtr b);'
+            [void][RaceTest.Keys]::SendMessage((Get-WindowHandle), 0x112, [IntPtr]0xF150, [IntPtr]::Zero)
+            Assert-That ([RaceVr]::Again) 'The keys were not noticed'
+            [RaceVr]::Again = $false
             # A job runs as usual when the panel is not there.
             $script:stRan = 0
             Invoke-VrJob { $script:stRan++ }
@@ -1938,6 +1945,45 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.DeleteModeButton
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That ((Get-Names) -eq 'Back to normal screen, Close All Apps, Monitor Gaming, My headset, Quiet PC, Race Mode, Race Mode in VR') "After deleting: $(Get-Names)"
+                # An icon of your own with the same name is never touched, nor deleted with the mode.
+                Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
+                $mine = $shell.CreateShortcut((Join-Path $desk 'Discord.lnk'))
+                $mine.TargetPath = Join-Path $env:SystemRoot 'notepad.exe'
+                $mine.Save()
+                $made = $shell.CreateShortcut((Join-Path $desk 'My own.lnk'))
+                $start = Get-StartCommand '-Run "Monitor Gaming"'
+                $made.TargetPath = $start.File
+                $made.Arguments = $start.Arguments
+                $made.Save()
+                Open-Setup
+                Add-ModeDraft
+                $one = $script:SetupMode
+                $script:Ui.ModeNameBox.Text = 'Discord'
+                Add-ModeDraft
+                $two = $script:SetupMode
+                $script:Ui.ModeNameBox.Text = 'Practice'
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Discord, Discord (2), My own, Practice') "Beside your own: $(Get-Names)"
+                Assert-That ($shell.CreateShortcut((Join-Path $desk 'Discord.lnk')).TargetPath -like '*notepad.exe') 'Your own icon was replaced'
+                # Two modes that swap names: each icon goes with its mode.
+                Open-Setup
+                Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $one })[0]
+                $script:Ui.ModeNameBox.Text = 'Practice'
+                Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $two })[0]
+                $script:Ui.ModeNameBox.Text = 'Oval'
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Discord, My own, Oval, Practice') "After new names: $(Get-Names)"
+                Assert-That ((Get-ShortcutRun $shell.CreateShortcut((Join-Path $desk 'Practice.lnk'))) -eq $one -and (Get-ShortcutRun $shell.CreateShortcut((Join-Path $desk 'Oval.lnk'))) -eq $two) 'The icons do not go with their modes'
+                Open-Setup
+                foreach ($gone in $one, $two) { Invoke-Click @($script:Ui.ModeTabs.Children | Where-Object { $_.Uid -eq $gone })[0]; Invoke-Click $script:Ui.DeleteModeButton }
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Discord, My own') "What is yours: $(Get-Names)"
+                # A name Windows has no file letters for still gets an icon.
+                Open-Setup
+                Add-ModeDraft
+                $script:Ui.ModeNameBox.Text = "$([char]0xD83C)$([char]0xDFC1) Spa $([char]0x4E2D)"
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-Names) -eq 'Discord, My own, Spa') "With an emoji: $(Get-Names)"
             } finally {
                 Get-ChildItem -LiteralPath $desk, $pins -File | Remove-Item -Force
                 Remove-Item -LiteralPath $SettingsFile, (Join-Path $SettingsDir 'shortcuts.txt') -Force -ErrorAction SilentlyContinue
@@ -2089,6 +2135,29 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.QuietCard
                 Assert-That ($script:stDnd -eq $QuietOn) 'Your own Do Not Disturb was turned off'
                 $script:stDnd = $QuietOff
+
+                # Windows does not turn Do Not Disturb off: that is written down, and done the next time Race Mode opens.
+                Invoke-Click $script:Ui.QuietCard
+                Assert-That ($script:stDnd -eq $QuietOn) 'Do Not Disturb did not come on'
+                & {
+                    function Set-DoNotDisturb([string]$Id) { return $false }
+                    Stop-Quiet
+                }
+                Assert-That (-not (Test-QuietOn) -and (Test-Path -LiteralPath (Get-QuietUndoFile)) -and (Get-ItemProperty -LiteralPath $QuietRunOnce).RaceModeQuiet) 'Nothing was written down for later'
+                Repair-Quiet
+                Assert-That ($script:stDnd -eq $QuietOff -and -not (Test-Path -LiteralPath (Get-QuietUndoFile)) -and -not (Get-ItemProperty -LiteralPath $QuietRunOnce -ErrorAction SilentlyContinue).RaceModeQuiet) 'It was not done later'
+                # A damaged note counts as on, and notifications come back.
+                $script:stDnd = $QuietOn
+                [System.IO.File]::WriteAllBytes((Get-QuietFile), (New-Object byte[] 200))
+                Assert-That ((Read-QuietState).On -and (Read-QuietState).Notify) 'A damaged note was not seen'
+                Stop-Quiet
+                Assert-That ($script:stDnd -eq $QuietOff -and -not (Test-QuietOn)) 'After a damaged note notifications stayed off'
+
+                # Nothing picked yet: a mode with the tick does not close anything.
+                $script:QuietChosen = $false
+                Start-ModeQuiet
+                Assert-That (-not (Test-QuietOn)) 'A mode closed programs you never saw'
+                $script:QuietChosen = $true
 
                 # Your racing apps are left alone, also when Quiet PC knows them.
                 Start-Both

@@ -198,10 +198,14 @@ Step 'A missing file is explained' {
     } finally { Move-Item -LiteralPath "$script.away" -Destination $script }
 }
 Step 'Uninstalling removes the app and keeps your settings' {
+    # With Quiet PC still on: it has to end first.
+    $quiet = Join-Path $home1 'Settings\quiet.json'
+    Set-Content -LiteralPath $quiet -Encoding UTF8 -Value ('{ "when": "' + [datetime]::UtcNow.Ticks + '", "notify": false, "apps": [] }')
     $code = Start-AndWait (Join-Path $home1 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $home1 'unins000.exe')); $i++)      # it removes itself last
         { Start-Sleep -Milliseconds 500 }
     Check ($code -eq 0) "Code $code"
+    Check (-not (Test-Path -LiteralPath $quiet)) 'Quiet PC was left on'
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
     Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.0*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }
