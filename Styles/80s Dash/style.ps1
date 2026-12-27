@@ -1,7 +1,7 @@
 # Race Mode style "80s Dash": an 80s digital instrument cluster. The lit bars follow each mode's refresh rate.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = '80s Dash 4.8.2'     # ends the names of this style's desktop icons
+$IconTag = '80s Dash 4.8.3'     # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Light'            # picture for the lit card in light mode
@@ -454,7 +454,8 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Overlay}"/>
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Fill}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -554,7 +555,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="52" Margin="0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="26" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="4.8.2" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.8.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">

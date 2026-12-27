@@ -1,7 +1,7 @@
 # Race Mode style "Carbon": cut corners, carbon weave and italic lettering (the 3.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Carbon 4.8.2'        # ends the names of this style's desktop icons
+$IconTag = 'Carbon 4.8.3'        # ends the names of this style's desktop icons
 $PinLogHeight = 0
 
 $ThemeXaml = @{
@@ -24,6 +24,7 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Knob" Color="#FF8C9884"/>
   <SolidColorBrush x:Key="OnKnob" Color="#FF0A0C0B"/>
   <SolidColorBrush x:Key="Thumb" Color="#FF46553E"/>
+  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
   <SolidColorBrush x:Key="LogText" Color="#FFCDE8AA"/>
   <SolidColorBrush x:Key="PlateFill" Color="#FF202918"/>
   <SolidColorBrush x:Key="Stripe" Color="#FF6F8260"/>
@@ -63,6 +64,7 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Knob" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="OnKnob" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="Thumb" Color="#FFAEB9A2"/>
+  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
   <SolidColorBrush x:Key="LogText" Color="#FF3D5400"/>
   <SolidColorBrush x:Key="PlateFill" Color="#FFE3E8DC"/>
   <SolidColorBrush x:Key="Stripe" Color="#FFA9B59C"/>
@@ -318,7 +320,8 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/>
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Pick}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -415,7 +418,7 @@ $MainXaml = @'
           <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
             <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <TextBlock Text="4.8.2" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
+          <TextBlock Text="4.8.3" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>

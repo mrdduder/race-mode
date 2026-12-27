@@ -1,7 +1,7 @@
 # Race Mode style "Timing Tower": television timing graphics, with a position tower beside three stacked cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Timing Tower 4.8.2' # ends the names of this style's desktop icons
+$IconTag = 'Timing Tower 4.8.3' # ends the names of this style's desktop icons
 $PinLogHeight = 0               # the log takes what the pin steps leave
 $LitWidth = 0                   # how much wider the last used card is; 0 = cards do not change width
 $LightLit = ' Lit'              # picture for the lit card in light mode
@@ -26,6 +26,7 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Knob" Color="#FF9AA08F"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
   <SolidColorBrush x:Key="Thumb" Color="#FF4A5238"/>
+  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
   <SolidColorBrush x:Key="LogText" Color="#FFF4F7EF"/>
   <SolidColorBrush x:Key="DetailText" Color="#FF9AA08F"/>
   <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
@@ -89,6 +90,7 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Knob" Color="#FF596048"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
   <SolidColorBrush x:Key="Thumb" Color="#FFAAB496"/>
+  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
   <SolidColorBrush x:Key="LogText" Color="#FF10130B"/>
   <SolidColorBrush x:Key="DetailText" Color="#FF596048"/>
   <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
@@ -406,7 +408,8 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Overlay}"/>
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Pick}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -508,7 +511,7 @@ $MainXaml = @'
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Border Background="{DynamicResource Fill}" Padding="11,3" Margin="6,0,18,0" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform><TextBlock Text="LIVE" FontSize="11" FontWeight="Black" Foreground="{DynamicResource Ink}"/></Border>
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold" FontStyle="Italic"/>
-          <TextBlock Text="4.8.2" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="4.8.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <Border Background="Transparent" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">

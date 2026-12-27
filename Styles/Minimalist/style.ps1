@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 4.8.2'        # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 4.8.3'        # ends the names of this style's desktop icons
 $PinLogHeight = 110
 
 $ThemeXaml = @{
@@ -289,7 +289,8 @@ $MainXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Overlay}"/>
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Fill}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -389,7 +390,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="4.8.2" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="4.8.3" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Margin="0,0,12,0" Visibility="Collapsed"/>
