@@ -1086,7 +1086,7 @@ function Initialize-StyleWindow {
             'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsDoneButton', 'QuietAddButton', 'QuietBackButton',
             'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
-    foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
+    foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'VrKeyButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
     foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
 }
 

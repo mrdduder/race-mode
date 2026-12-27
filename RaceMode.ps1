@@ -3714,10 +3714,14 @@ function Get-KeyText([string]$Keys) {
 # Deck can send them, so those also work alone.
 function Get-KeyChoice([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
     $name = $Key.ToUpper() -replace '^D(\d)$', '$1'
-    $with = @($(if ($Ctrl) { 'CTRL' }), $(if ($Alt) { 'ALT' }), $(if ($Shift) { 'SHIFT' }) | Where-Object { $_ })
-    if ($name -match '^F([1-9]|1\d|2[0-4])$') { if (-not $with.Count -and [int]$Matches[1] -lt 13) { return '' } }
-    elseif ($name -notmatch '^[A-Z0-9]$' -or $with.Count -lt 2) { return '' }
-    return (@($with) + $name) -join '+'
+    $with = ''
+    $count = 0
+    if ($Ctrl) { $with += 'CTRL+'; $count++ }
+    if ($Alt) { $with += 'ALT+'; $count++ }
+    if ($Shift) { $with += 'SHIFT+'; $count++ }
+    if ($name -match '^F([1-9]|1\d|2[0-4])$') { if (-not $count -and [int]$Matches[1] -lt 13) { return '' } }
+    elseif ($name -notmatch '^[A-Z0-9]$' -or $count -lt 2) { return '' }
+    return "$with$name"
 }
 
 function Test-Keys([string]$Keys) { return ($Keys -cmatch '^((CTRL|ALT|SHIFT)\+){0,3}([A-Z0-9]|F([1-9]|1\d|2[0-4]))$') }

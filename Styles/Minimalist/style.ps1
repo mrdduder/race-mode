@@ -788,7 +788,7 @@ $MainXaml = @'
             <TextBlock Text="Closed apps are force closed. Save your work first." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="0,9,0,16"/>
             <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
             <DockPanel Margin="0,6,0,14">
-              <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" DockPanel.Dock="Left" Width="190" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
+              <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" Background="{DynamicResource Field}" DockPanel.Dock="Left" Width="190" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
               <TextBlock x:Name="VrKeyNote" ToolTip="Your button box, wheel, dash or Stream Deck:&#x0a;1. Pick keys here. F13 to F24 are on no keyboard, so nothing else uses them.&#x0a;2. In its own software, or with SimHub's keyboard emulator, let a button send the same keys.&#x0a;3. On a Stream Deck you can also open the Race Mode in VR desktop icon instead.&#x0a;4. Press Done, then Save. SteamVR has to be running when you press the button." ToolTipService.ShowDuration="60000" Background="Transparent" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
             </DockPanel>
             <TextBlock Text="Updates" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
@@ -1049,10 +1049,10 @@ function Initialize-StyleWindow {
         }
     } catch { }
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'ReportButton', 'SaveButton', 'CancelButton', 'AddButton',
-            'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsButton', 'OptionsDoneButton', 'QuietButton',
-            'QuietAddButton', 'QuietBackButton', 'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton',
-            'UseNowButton', 'NumbersButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton',
-            'OtherButton', 'StylePick', 'StyleBackButton', 'UpdateButton', 'AppsTab', 'LogTab') { Enable-Round $script:Ui[$name] }
+            'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsButton', 'OptionsDoneButton', 'VrKeyButton',
+            'QuietButton', 'QuietAddButton', 'QuietBackButton', 'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton',
+            'MoveDownButton', 'UseNowButton', 'NumbersButton', 'AdminLeaveButton', 'AdminCloseButton', 'AdminFixButton', 'AdminShowButton',
+            'BackButton', 'OtherButton', 'StylePick', 'StyleBackButton', 'UpdateButton', 'AppsTab', 'LogTab') { Enable-Round $script:Ui[$name] }
 }
 
 # ---------------- modes on the main screen ----------------
