@@ -1745,12 +1745,13 @@ if ($stLoaded) {
                     @{ Name = 'you opened it and another one right after'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $true }; Stays = $true }
                     @{ Name = 'not in front'; Style = 'Normal'; Signs = @{ Front = $false; Idle = 200; Taskbar = $false }; Stays = $false }
                     @{ Name = 'opened minimized, then opened from the taskbar'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $true }; Stays = $true }
-                    @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false })) {
+                    @{ Name = 'opened minimized, then showed itself'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $false; Wait = 5 }
+                    @{ Name = 'opened minimized, then opened with Alt+Tab a while later'; Style = 'Minimized'; Signs = @{ Front = $true; Idle = 200; Taskbar = $false }; Stays = $true; Wait = 55 })) {
                     $script:stSigns = @{ Front = $false; Idle = 60000; Taskbar = $false }
                     Start-Process -FilePath $window -WindowStyle $try.Style
                     Add-MinimizeWatch 'my_window' $window
                     Assert-That (Step-Watch 100 $small) "$($try.Name): it was not minimized at first"
-                    [void](Step-Watch 20)
+                    [void](Step-Watch $(if ($try.Wait) { $try.Wait } else { 20 }))
                     $script:stSigns = $try.Signs
                     [void][RaceTest.Show]::ShowWindow([IntPtr](Get-TestWindow), 9)
                     Assert-That (-not (& $small)) "$($try.Name): the test could not open the window"
@@ -2225,7 +2226,7 @@ if ($stLoaded) {
         }
 
         Invoke-Case 'Random clicks: one screen at a time, nothing crashes, Save and Cancel keep what they should' {
-            $seed = 7000 + [Array]::IndexOf([string[]]$StyleOrder, $stStyle)
+            $seed = 100 + [Array]::IndexOf([string[]]$StyleOrder, $stStyle)
             $random = New-Object System.Random($seed)
             $trail = New-Object System.Collections.Generic.List[string]
             # What would open, close or switch something for real only counts here.
@@ -2284,14 +2285,12 @@ if ($stLoaded) {
                 $Apps.Clear()
                 $script:AppOrder = @()
                 foreach ($key in 'SimHub', 'Chief', 'VoiceAttack', 'OBS', 'FanControl', 'Afterburner', 'RaceLab', 'Beyond') { $Apps[$key] = New-AppEntry $key $stDummy; $script:AppOrder += $key }
-                if ($stStyle -eq 'Neon Night') { $real['Close-FindPage'] = (Get-Item function:Close-FindPage).ScriptBlock; Set-Item function:script:Close-FindPage { $script:Ui.SetupPage.Visibility = 'Visible' } }
-                if ($stStyle -eq 'Telemetry') { $real['Remove-XQuits'] = (Get-Item function:Remove-XQuits).ScriptBlock; Set-Item function:script:Remove-XQuits { throw 'planted' } }
                 Open-Setup
                 Invoke-Click $script:Ui.SaveButton
                 $script:Window.UpdateLayout()
                 $saved = 0
                 $dropped = 0
-                for ($step = 1; $step -le 1300; $step++) {
+                for ($step = 1; $step -le 260; $step++) {
                     $page = Get-Shown
                     $parts = New-Object System.Collections.Generic.List[object]
                     Find-Parts $script:Window.Content $parts

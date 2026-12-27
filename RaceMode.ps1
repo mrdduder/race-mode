@@ -2112,12 +2112,15 @@ function Test-YouOpened($Watch, [long]$Window) {
         if (-not $away -and -not $Watch.Seen.ContainsKey($Window)) { $away = $Watch.ClosedAt; $asked = $false }
     }
     if (-not $away) { return $false }
+    # An app that opened minimized without being asked may still show itself while it loads. After
+    # a few seconds that is over.
+    if (-not $Watch.ToTray -and (Get-Date) -ge $away.AddSeconds(5)) { $asked = $true }
     $signs = Get-OpenSigns $Window
     if ($signs.Idle -gt 3000) { return $false }
     # Back within a moment is the app itself, unless you clearly opened it from the taskbar.
     if ((Get-Date) -lt $away.AddMilliseconds(1500) -and -not ($signs.Front -and $signs.Taskbar)) { return $false }
-    # Any two of these will do: it was put away by Race Mode before, it is in front, you were at the
-    # taskbar. Of two windows you open one after the other, only the last one is still in front.
+    # Any two of these will do: it was put away before, it is in front, you were at the taskbar.
+    # Of two windows you open one after the other, only the last one is still in front.
     return (@($asked, $signs.Front, $signs.Taskbar | Where-Object { $_ }).Count -ge 2)
 }
 
