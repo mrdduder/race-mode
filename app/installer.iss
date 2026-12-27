@@ -54,6 +54,7 @@ Source: "{#Source}\RaceMode.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\Race Mode.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\VR\*"; DestDir: "{app}\VR"; Flags: ignoreversion
 Source: "{#Source}\Styles\*"; DestDir: "{app}\Styles"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

@@ -3469,7 +3469,7 @@ function Start-CloseAll {
     if ((Test-AwayFromNormal) -and (Test-NormalScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
     if (-not $choice) { return $false }
     $alsoScreen = ($choice -eq 'Switch')
-    [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...')
+    Invoke-VrJob { [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...') }
     return $true
 }
 
@@ -3564,13 +3564,14 @@ function Get-FileTitle([string]$Name, $Taken) {
 
 # The desktop shortcuts there can be: what each is called, what it runs and its picture.
 function Get-ShortcutSet {
-    $taken = @('Race Mode', 'Quiet PC', 'Back to normal screen', 'Close All Apps')
+    $taken = @('Race Mode', 'Race Mode in VR', 'Quiet PC', 'Back to normal screen', 'Close All Apps')
     @{ Name = 'Race Mode'; Run = ''; Picture = 'Race Mode' }
     foreach ($id in $ModeNames) {
         $name = Get-FileTitle $Screens[$id].Name $taken
         $taken += $name
         @{ Name = $name; Run = $id; Picture = "Mode $($Screens[$id].Icon)" }
     }
+    if (@($ModeNames | Where-Object { $Screens[$_].Headset }).Count) { @{ Name = 'Race Mode in VR'; Run = 'InVR'; Picture = 'Race Mode in VR'; Key = $VrKey } }
     @{ Name = 'Quiet PC'; Run = 'Quiet'; Picture = 'Quiet PC' }
     @{ Name = 'Back to normal screen'; Run = 'Screen'; Picture = 'Back to normal screen' }
     @{ Name = 'Close All Apps'; Run = 'Close'; Picture = 'Close All Apps' }
@@ -3643,6 +3644,8 @@ function Add-Shortcuts($Items) {
             if ($old.Count) { $link = $old[0].Link; $file = $old[0].File.FullName }
         }
         if (-not $link) { $link = $shell.CreateShortcut($file) }
+        # Its keys are given once. Keys you picked yourself stay.
+        if ($item.Key -and -not (Test-Path -LiteralPath $file)) { $link.Hotkey = $item.Key }
         [void](Set-Shortcut $link $item)
         $link.Save()
         [RaceShell]::Refresh($file)
@@ -3655,6 +3658,7 @@ function New-DesktopShortcut {
     $names = @(Add-Shortcuts @(Get-ShortcutSet))
     Save-ShortcutNote
     Write-Log "On your desktop: $($names -join ', ')."
+    if ($names -contains 'Race Mode in VR') { Write-Log 'Race Mode in VR also opens with Ctrl + Alt + V, while SteamVR runs.' }
     Write-Log 'Keep the Race Mode folder where it is.'
     if ($script:Ui) { Set-PinHelp $true }
 }
@@ -3717,6 +3721,369 @@ function Update-Shortcuts {
     }
     Save-ShortcutNote
     return $count
+}
+
+# ===================== RACE MODE INSIDE VR =====================
+
+# Shows this window on a panel in front of you in SteamVR, through Valve's own openvr_api.dll (in the VR
+# folder). It is there only while this window is open: it opens when you ask, and quits with it.
+$VrDll = Join-Path $PSScriptRoot 'VR\openvr_api.dll'
+$VrKey = 'CTRL+ALT+V'                # opens and closes it, through its desktop icon
+$VrIdleMinutes = 2                   # closes by itself when neither mouse, keyboard nor controller is used
+$VrSignalName = 'RaceModeInVR'
+$script:VrOn = $false
+$script:VrTimer = $null
+$script:VrSignal = $null
+$script:VrBefore = [IntPtr]::Zero    # the window you were in, usually the game
+
+$VrCode = @'
+using System;
+using System.Runtime.InteropServices;
+public static class RaceVr {
+    [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct Spot { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Pointer { public int Size, Flags; public IntPtr Handle; public Spot At; }
+    [StructLayout(LayoutKind.Sequential)] struct PointerInfo { public int IsIcon, HotX, HotY; public IntPtr Mask, Color; }
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+    [StructLayout(LayoutKind.Sequential)] struct BitmapHead { public int Size, Width, Height; public short Planes, Bits; public int Kind, Bytes, X, Y, Used, Important; }
+    [StructLayout(LayoutKind.Sequential)] struct TextureShape { public int Width, Height, Levels, Count, Format, Samples, Quality, Usage, Bind, Access, Misc; }
+    [StructLayout(LayoutKind.Sequential)] struct VrTexture { public IntPtr Handle; public int Kind, Color; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibrary(string file);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Box box);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref Pointer pointer);
+    [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon, out PointerInfo info);
+    [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int data, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput last);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BitmapHead head, int use, out IntPtr bits, IntPtr section, int offset);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int fw, int fh, int how);
+    [DllImport("gdi32.dll")] static extern bool GdiFlush();
+    [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid id, out IntPtr factory);
+    [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int driver, IntPtr software, int flags, IntPtr levels, int count, int sdk, out IntPtr device, out int level, out IntPtr context);
+
+    [DllImport("openvr_api", EntryPoint = "VR_InitInternal2", CallingConvention = CallingConvention.Cdecl)] static extern uint VrInit(ref int error, int kind, [MarshalAs(UnmanagedType.LPStr)] string info);
+    [DllImport("openvr_api", EntryPoint = "VR_ShutdownInternal", CallingConvention = CallingConvention.Cdecl)] static extern void VrShutdown();
+    [DllImport("openvr_api", EntryPoint = "VR_GetGenericInterface", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr VrInterface([MarshalAs(UnmanagedType.LPStr)] string name, ref int error);
+    [DllImport("openvr_api", EntryPoint = "VR_GetVRInitErrorAsEnglishDescription", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr VrErrorText(int error);
+
+    delegate int NameCall(IntPtr key, IntPtr name, ref ulong panel);
+    delegate int PanelCall(ulong panel);
+    delegate int FlagCall(ulong panel, int flag, [MarshalAs(UnmanagedType.I1)] bool on);
+    delegate int NumberCall(ulong panel, int value);
+    delegate int WideCall(ulong panel, float width);
+    delegate int PlaceCall(ulong panel, int origin, float[] place);
+    delegate int ScaleCall(ulong panel, float[] scale);
+    delegate int TextureCall(ulong panel, ref VrTexture texture);
+    delegate int RawCall(ulong panel, IntPtr bits, uint w, uint h, uint each);
+    [return: MarshalAs(UnmanagedType.I1)] delegate bool EventCall(ulong panel, IntPtr data, uint size);
+    delegate void PoseCall(int origin, float ahead, IntPtr poses, uint count);
+    delegate void AdapterCall(ref int index);
+
+    delegate int EnumAdapters(IntPtr self, int index, out IntPtr adapter);
+    delegate int MakeTexture(IntPtr self, ref TextureShape shape, IntPtr data, out IntPtr texture);
+    delegate void FillTexture(IntPtr self, IntPtr texture, int part, IntPtr box, IntPtr bits, int row, int depth);
+    delegate void FlushCall(IntPtr self);
+
+    static IntPtr overlay, system, eventData;
+    static ulong panel;
+    static bool open;
+    static IntPtr screen, dc, bitmap, before, bits, device, context, texture;
+    static int width, height;
+    static byte[] last, now;
+    static Box box;
+    public static string How = "";        // how the picture gets there, for the log
+    public static int Sent;               // pictures sent
+
+    static T Call<T>(IntPtr table, int index) where T : class {
+        return (T)(object)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, index * IntPtr.Size), typeof(T));
+    }
+    static T Method<T>(IntPtr thing, int index) where T : class { return Call<T>(Marshal.ReadIntPtr(thing), index); }
+
+    // '' when the panel is there, else what went wrong.
+    public static string Open(string dll, float wide) {
+        if (open) return "";
+        if (LoadLibrary(dll) == IntPtr.Zero) return "openvr_api.dll could not be loaded (" + Marshal.GetLastWin32Error() + ")";
+        int error = 0;
+        VrInit(ref error, 2, null);
+        if (error != 0) return Marshal.PtrToStringAnsi(VrErrorText(error));
+        overlay = VrInterface("FnTable:IVROverlay_029", ref error);
+        if (error == 0) system = VrInterface("FnTable:IVRSystem_026", ref error);
+        if (error != 0 || overlay == IntPtr.Zero || system == IntPtr.Zero) { VrShutdown(); return "SteamVR is too old for this. Let Steam update it"; }
+        IntPtr key = Marshal.StringToHGlobalAnsi("duderracing.racemode"), name = Marshal.StringToHGlobalAnsi("Race Mode");
+        int made = Call<NameCall>(overlay, 1)(key, name, ref panel);
+        Marshal.FreeHGlobal(key); Marshal.FreeHGlobal(name);
+        if (made != 0) { VrShutdown(); return "SteamVR gave no panel (" + made + ")"; }
+        open = true;
+        eventData = Marshal.AllocHGlobal(256);
+        Call<WideCall>(overlay, 22)(panel, wide);
+        Call<NumberCall>(overlay, 51)(panel, 1);                  // a controller works as a mouse
+        Call<FlagCall>(overlay, 11)(panel, 65536, true);          // also while a game shows
+        Call<FlagCall>(overlay, 11)(panel, 4194304, true);        // a solid picture
+        Call<NumberCall>(overlay, 20)(panel, 100);                // in front of other panels
+        Place();
+        return "";
+    }
+
+    // Upright, straight in front of where you look now, a little below your eyes.
+    static void Place() {
+        IntPtr pose = Marshal.AllocHGlobal(80);
+        for (int i = 0; i < 80; i += 4) Marshal.WriteInt32(pose, i, 0);
+        Call<PoseCall>(system, 12)(1, 0, pose, 1);
+        float[] head = new float[12];
+        Marshal.Copy(pose, head, 0, 12);
+        bool valid = Marshal.ReadByte(pose, 76) != 0;
+        Marshal.FreeHGlobal(pose);
+        Call<PlaceCall>(overlay, 33)(panel, 1, GetPlace(head, valid, 1.2f, 0.1f));
+    }
+
+    public static float[] GetPlace(float[] head, bool valid, float away, float below) {
+        double x = 0, y = 1.3, z = 0, fx = 0, fz = -1;
+        if (valid) {
+            x = head[3]; y = head[7]; z = head[11];
+            double long1 = Math.Sqrt(head[2] * head[2] + head[10] * head[10]);
+            if (long1 > 0.05) { fx = -head[2] / long1; fz = -head[10] / long1; }
+        }
+        return new float[] {
+            (float)-fz, 0, (float)-fx, (float)(x + fx * away),
+            0, 1, 0, (float)(y - below),
+            (float)fx, 0, (float)-fz, (float)(z + fz * away) };
+    }
+
+    static void MakePicture(int w, int h) {
+        FreePicture();
+        width = w; height = h;
+        screen = GetDC(IntPtr.Zero);
+        dc = CreateCompatibleDC(screen);
+        BitmapHead head = new BitmapHead();
+        head.Size = 40; head.Width = w; head.Height = -h; head.Planes = 1; head.Bits = 32;
+        bitmap = CreateDIBSection(dc, ref head, 0, out bits, IntPtr.Zero, 0);
+        if (bitmap == IntPtr.Zero) throw new Exception("No room for the picture");
+        before = SelectObject(dc, bitmap);
+        SetStretchBltMode(dc, 4);
+        last = null;
+        now = new byte[w * h * 4];
+    }
+
+    // The window as it is on the screen, with its lists, questions and the mouse pointer. False = as it was.
+    public static bool Take(IntPtr window, int most) {
+        if (!GetWindowRect(window, out box)) return false;
+        int w = box.Right - box.Left, h = box.Bottom - box.Top;
+        if (w < 1 || h < 1) return false;
+        double size = Math.Min(1.0, (double)most / Math.Max(w, h));
+        int tw = Math.Max(1, (int)(w * size)), th = Math.Max(1, (int)(h * size));
+        if (tw != width || th != height || dc == IntPtr.Zero) MakePicture(tw, th);
+        if (!StretchBlt(dc, 0, 0, tw, th, screen, box.Left, box.Top, w, h, 0x40CC0020)) return false;
+        Pointer pointer = new Pointer();
+        pointer.Size = Marshal.SizeOf(typeof(Pointer));
+        if (GetCursorInfo(ref pointer) && (pointer.Flags & 1) != 0) {
+            PointerInfo info;
+            if (GetIconInfo(pointer.Handle, out info)) {
+                DrawIconEx(dc, (int)((pointer.At.X - box.Left) * size) - info.HotX, (int)((pointer.At.Y - box.Top) * size) - info.HotY, pointer.Handle, 0, 0, 0, IntPtr.Zero, 3);
+                if (info.Mask != IntPtr.Zero) DeleteObject(info.Mask);
+                if (info.Color != IntPtr.Zero) DeleteObject(info.Color);
+            }
+        }
+        GdiFlush();
+        Marshal.Copy(bits, now, 0, now.Length);
+        if (last != null && Same(last, now)) return false;
+        byte[] swap = last; last = now; now = swap != null ? swap : new byte[last.Length];
+        return true;
+    }
+    [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] static extern int memcmp(byte[] a, byte[] b, IntPtr count);
+    static bool Same(byte[] a, byte[] b) { return a.Length == b.Length && memcmp(a, b, (IntPtr)a.Length) == 0; }
+
+    // On the graphics card the headset is on. False = not possible, the slower way is used.
+    public static bool MakeTextureNow(int adapterIndex, int driver) {
+        IntPtr factory, adapter = IntPtr.Zero;
+        int level;
+        if (device == IntPtr.Zero) {
+            if (driver == 0) {
+                Guid id = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+                if (CreateDXGIFactory1(ref id, out factory) < 0) return false;
+                int found = Method<EnumAdapters>(factory, 12)(factory, Math.Max(0, adapterIndex), out adapter);
+                Marshal.Release(factory);
+                if (found < 0) return false;
+            }
+            int made = D3D11CreateDevice(adapter, driver, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out level, out context);
+            if (adapter != IntPtr.Zero) Marshal.Release(adapter);
+            if (made < 0) { device = context = IntPtr.Zero; return false; }
+        }
+        if (texture != IntPtr.Zero) { Marshal.Release(texture); texture = IntPtr.Zero; }
+        TextureShape shape = new TextureShape();
+        shape.Width = width; shape.Height = height; shape.Levels = 1; shape.Count = 1; shape.Format = 87; shape.Samples = 1; shape.Bind = 8 | 32; shape.Misc = 2;
+        return Method<MakeTexture>(device, 5)(device, ref shape, IntPtr.Zero, out texture) >= 0;
+    }
+    public static void FillTextureNow() {
+        Method<FillTexture>(context, 48)(context, texture, 0, IntPtr.Zero, bits, width * 4, 0);
+        Method<FlushCall>(context, 111)(context);
+    }
+
+    static int sentWidth, sentHeight;
+    // Sends the picture that was taken last. '' when it went well.
+    public static string Send() {
+        if (!open) return "";
+        if (sentWidth != width || sentHeight != height) {
+            int adapter = 0;
+            Call<AdapterCall>(system, 8)(ref adapter);
+            bool good = false;
+            try { good = MakeTextureNow(adapter, 0); } catch (Exception) { }
+            if (!good) texture = IntPtr.Zero;
+            How = good ? "graphics card " + adapter : "plain picture";
+            Call<ScaleCall>(overlay, 53)(panel, new float[] { width, height });
+            sentWidth = width; sentHeight = height;
+        }
+        int error = 0;
+        if (texture != IntPtr.Zero) {
+            FillTextureNow();
+            VrTexture item = new VrTexture();
+            item.Handle = texture;
+            error = Call<TextureCall>(overlay, 61)(panel, ref item);
+        }
+        if (texture == IntPtr.Zero || error != 0) {
+            byte[] turned = new byte[last.Length];
+            for (int i = 0; i < turned.Length; i += 4) { turned[i] = last[i + 2]; turned[i + 1] = last[i + 1]; turned[i + 2] = last[i]; turned[i + 3] = 255; }
+            GCHandle hold = GCHandle.Alloc(turned, GCHandleType.Pinned);
+            try { error = Call<RawCall>(overlay, 63)(panel, hold.AddrOfPinnedObject(), (uint)width, (uint)height, 4); } finally { hold.Free(); }
+        }
+        if (error == 0) { Sent++; if (Sent == 1) Call<PanelCall>(overlay, 43)(panel); }
+        return error == 0 ? "" : "SteamVR did not take the picture (" + error + ")";
+    }
+
+    // What the controllers did. True = SteamVR is closing.
+    public static bool Listen() {
+        if (!open) return false;
+        EventCall next = Call<EventCall>(overlay, 49);
+        for (int i = 0; i < 100 && next(panel, eventData, 64); i++) {
+            int kind = Marshal.ReadInt32(eventData);
+            if (kind == 700) return true;
+            if (kind < 300 || kind > 302) continue;
+            float[] at = new float[2];
+            Marshal.Copy(new IntPtr(eventData.ToInt64() + 16), at, 0, 2);
+            Point(at[0], at[1]);
+            int button = Marshal.ReadInt32(eventData, 24);
+            if (kind == 301 && button == 1) mouse_event(2, 0, 0, 0, IntPtr.Zero);
+            if (kind == 302 && button == 1) mouse_event(4, 0, 0, 0, IntPtr.Zero);
+        }
+        return false;
+    }
+    // SteamVR counts from the bottom left.
+    public static void Point(float x, float y) {
+        if (width < 1 || height < 1) return;
+        SetCursorPos(box.Left + (int)(x / width * (box.Right - box.Left)), box.Top + (int)((1 - y / height) * (box.Bottom - box.Top)));
+    }
+
+    public static double Idle() {
+        LastInput input = new LastInput();
+        input.Size = 8;
+        if (!GetLastInputInfo(ref input)) return 0;
+        return unchecked((uint)Environment.TickCount - input.Time) / 1000.0;
+    }
+
+    public static void Save(string file) {
+        using (var picture = new System.Drawing.Bitmap(width, height, width * 4, System.Drawing.Imaging.PixelFormat.Format32bppRgb, bits)) picture.Save(file);
+    }
+
+    static void FreePicture() {
+        if (dc != IntPtr.Zero) { SelectObject(dc, before); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
+        dc = bitmap = screen = bits = IntPtr.Zero;
+        width = height = 0;
+    }
+    public static void Close() {
+        if (open) {
+            open = false;
+            Call<PanelCall>(overlay, 3)(panel);
+            VrShutdown();
+            Marshal.FreeHGlobal(eventData);
+        }
+        if (texture != IntPtr.Zero) Marshal.Release(texture);
+        if (context != IntPtr.Zero) Marshal.Release(context);
+        if (device != IntPtr.Zero) Marshal.Release(device);
+        texture = context = device = IntPtr.Zero;
+        sentWidth = sentHeight = Sent = 0;
+        FreePicture();
+    }
+}
+'@
+
+function Test-SteamVr { return @(Get-Process -Name 'vrserver' -ErrorAction SilentlyContinue).Count -gt 0 }
+
+# Asked for a second time while it is there: the first one closes, and this one does not open.
+function Test-VrSecond {
+    $made = $false
+    $script:VrSignal = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, $VrSignalName, [ref]$made)
+    if ($made) { return $false }
+    [void]$script:VrSignal.Set()
+    $script:VrSignal.Dispose()
+    $script:VrSignal = $null
+    return $true
+}
+
+function Start-VrPanel {
+    if ($script:VrOn) { return }
+    if (-not (Test-SteamVr)) { $script:Ui.StatusText.Text = 'SteamVR is not running. Shown on your monitor only'; return }
+    Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing'
+    $problem = [RaceVr]::Open($VrDll, 1.1)
+    if ($problem) { Write-Problem "Race Mode could not show inside VR: $problem."; Set-HomeView 'Log'; return }
+    $script:VrOn = $true
+    $script:VrBefore = [RaceVr]::GetForegroundWindow()
+    $script:Window.Topmost = $true
+    [void]$script:Window.Activate()
+    $middle = $script:Window.PointToScreen((New-Object System.Windows.Point(($script:Window.ActualWidth / 2), ($script:Window.ActualHeight / 2))))
+    [void][RaceVr]::SetCursorPos([int]$middle.X, [int]$middle.Y)
+    $script:VrTimer = New-Object System.Windows.Threading.DispatcherTimer([System.Windows.Threading.DispatcherPriority]::Normal)
+    $script:VrTimer.Interval = [TimeSpan]::FromMilliseconds(50)
+    $script:VrTimer.Add_Tick({ try { Update-VrPanel } catch { Stop-VrPanel; Write-Log "The panel in VR closed: $($_.Exception.Message)" } })
+    $script:VrTimer.Start()
+    Write-Log 'Race Mode shows inside VR. Press Esc to close it.'
+}
+
+function Update-VrPanel {
+    if (-not $script:VrOn) { return }
+    if ([RaceVr]::Listen()) { Stop-VrPanel; return }              # SteamVR is closing
+    $again = ($script:VrSignal -and $script:VrSignal.WaitOne(0))
+    if (-not $script:Busy -and ($again -or [RaceVr]::Idle() -gt $VrIdleMinutes * 60)) { $script:Window.Close(); return }
+    if (-not $script:Window.Topmost) { $script:Window.Topmost = $true }
+    if ([RaceVr]::Take((Get-WindowHandle), 1400)) {
+        $problem = [RaceVr]::Send()
+        if ($problem) { throw $problem }
+    }
+}
+
+# Also before a job that closes SteamVR, which would otherwise close Race Mode along with it.
+function Stop-VrPanel {
+    if (-not $script:VrOn) { return }
+    $script:VrOn = $false
+    if ($script:VrTimer) { $script:VrTimer.Stop() }
+    [RaceVr]::Close()
+    if (-not $script:Busy) { $script:Window.Topmost = $false }
+}
+
+# Your game gets the keyboard and mouse back.
+function Exit-Vr {
+    $was = $script:VrOn
+    Stop-VrPanel
+    if ($script:VrSignal) { $script:VrSignal.Dispose(); $script:VrSignal = $null }
+    if ($was -and [RaceVr]::IsWindow($script:VrBefore)) { [void][RaceVr]::SetForegroundWindow($script:VrBefore) }
+}
+
+# A job that may close SteamVR takes the panel away first, and closes the window when it is done.
+function Invoke-VrJob($Action) {
+    $leave = ($script:VrOn -and -not (Get-RunningGame))
+    if ($leave) { Stop-VrPanel }
+    & $Action
+    if ($leave -and -not $script:Problems) { Wait-Seconds 3; $script:Window.Close() }
 }
 
 # ===================== WINDOW =====================
@@ -4258,7 +4625,7 @@ function Build-ModeList {
 function Start-Mode([string]$Id) {
     if (-not $script:Configured) { Open-Setup; return }
     if ($ModeNames -notcontains $Id) { return }
-    Invoke-Locked { Invoke-RigMode $Id } "Switching to $(Get-ModeName $Id)..."
+    Invoke-VrJob { Invoke-Locked { Invoke-RigMode $Id } "Switching to $(Get-ModeName $Id)..." }
 }
 
 # What Quiet PC is doing now, in words, under your apps.
@@ -4392,6 +4759,7 @@ function Update-Status {
 
 function Invoke-AppButton([string]$AppKey, [string]$AppWhat) {
     $doing = @{ Start = 'Starting'; Restart = 'Restarting'; Close = 'Closing' }[$AppWhat]
+    if ($AppKey -eq 'SteamVR' -and $AppWhat -ne 'Start') { Stop-VrPanel }
     Invoke-Locked { Invoke-SingleApp $AppKey $AppWhat } "$doing $($Apps[$AppKey].Label)..."
 }
 
@@ -5560,6 +5928,7 @@ $script:Ui.StylePick.Add_Click({ Invoke-Safely { Open-StylePage } })
 $script:Ui.StyleBackButton.Add_Click({ Invoke-Safely { Close-StylePage } })
 $script:Window.Add_KeyDown({ param($source, $evt) try {
     if ($evt.Key -eq 'Escape' -and $script:Ui.StylePage.Visibility -eq 'Visible') { Close-StylePage }
+    elseif ($evt.Key -eq 'Escape' -and $script:VrOn -and -not $script:Busy -and $script:Ui.HomePage.Visibility -eq 'Visible') { $script:Window.Close() }
 } catch { } })
 # The Style button is only on the main screen.
 $script:Ui.HomePage.Add_IsVisibleChanged({ try {
@@ -5572,7 +5941,7 @@ $script:Ui.TitleBar.Add_MouseLeftButtonDown({ try { $script:Window.DragMove() } 
 $script:Ui.MinButton.Add_Click({ $script:Window.WindowState = 'Minimized' })
 $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
 $script:Ui.NewCard.Add_Click({ Invoke-Safely { Open-Setup; if ($script:Configured) { Add-ModeDraft } } })
-$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-Locked { Invoke-SwitchScreen } 'Putting your screen back...' } else { Open-Setup } } })
+$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-VrJob { Invoke-Locked { Invoke-SwitchScreen } 'Putting your screen back...' } } else { Open-Setup } } })
 $script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { [void](Start-CloseAll) } else { Open-Setup } } })
 $script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
 $script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
@@ -5624,6 +5993,7 @@ $script:Ui.LogTab.Add_Click({ Invoke-Safely { Set-HomeView 'Log' } })
 $script:Ui.UpdateButton.Add_Click({ Invoke-Safely { Start-Update } })
 
 # Ignore a close request while a mode is still being set up.
+$script:Window.Add_Closed({ try { Exit-Vr } catch { } })
 $script:Window.Add_Closing({ param($source, $evt) if ($script:Busy) { $evt.Cancel = $true } })
 
 Clear-Settings
@@ -5657,9 +6027,12 @@ $script:Window.Add_ContentRendered({
 
         Update-Cards
         if (-not $script:Configured) { Open-Setup; return }
-        $asked = $(if ('Screen', 'Close', 'Quiet' -contains $Run) { '' } else { Find-Mode $Run })
+        $asked = $(if ('Screen', 'Close', 'Quiet', 'InVR' -contains $Run) { '' } else { Find-Mode $Run })
         if ($asked) {
             Invoke-Locked { Invoke-RigMode $asked } "Switching to $(Get-ModeName $asked)..."
+        } elseif ($Run -eq 'InVR') {
+            Start-VrPanel
+            return
         } elseif ($Run -eq 'Quiet') {
             # The first time you see what it would close before anything is.
             if (-not $script:QuietChosen -and -not (Test-QuietOn)) { Open-QuietPage; return }
@@ -5684,6 +6057,8 @@ if ($Run -eq 'QuietEnd' -and -not $NoShow) {
     Repair-Quiet
     exit
 }
+
+if ($Run -eq 'InVR' -and -not $NoShow -and (Test-VrSecond)) { exit }
 
 if (-not $NoShow) {
     [void]$script:Window.ShowDialog()

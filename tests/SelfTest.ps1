@@ -1832,6 +1832,60 @@ public static class RaceTestSize {
             Update-Cards
         }
 
+        Invoke-Case 'Race Mode inside VR: the picture, the mouse, and leaving no trace without SteamVR' {
+            Assert-That ((Get-FileHash -LiteralPath $VrDll -Algorithm SHA256).Hash -eq '5D2AB20DB40A68D5042AE52B1CAAEABE55E9DF09FFE9445AE07E1A3969EF7135') 'openvr_api.dll is not the one from Valve'
+            Start-VrPanel
+            Assert-That (-not $script:VrOn -and $script:Ui.StatusText.Text -like 'SteamVR is not running*') "It says: $($script:Ui.StatusText.Text)"
+            Add-Type -TypeDefinition $VrCode -ReferencedAssemblies 'System.Drawing'
+            # Straight ahead, and turned a quarter to the left.
+            $place = [RaceVr]::GetPlace([single[]](1, 0, 0, 0, 0, 1, 0, 1.2, 0, 0, 1, 0), $true, 1.2, 0.1)
+            Assert-That ([math]::Abs($place[11] + 1.2) -lt 0.001 -and [math]::Abs($place[7] - 1.1) -lt 0.001 -and $place[0] -eq 1) "Ahead: $($place -join ' ')"
+            $place = [RaceVr]::GetPlace([single[]](0, 0, 1, 0.5, 0, 1, 0, 1.2, -1, 0, 0, 0.3), $true, 1.2, 0.1)
+            Assert-That ([math]::Abs($place[3] + 0.7) -lt 0.001 -and $place[2] -eq 1) "Left: $($place -join ' ')"
+            $script:Window.Topmost = $true
+            $script:Ui.StatusText.Text = 'Pick a mode'
+            Update-Ui
+            Wait-Seconds 1
+            try {
+                $size = [RaceVr]::Take((Get-WindowHandle), 1400)
+                Assert-That $size 'No picture was taken'
+                $file = Join-Path $stResults 'in-vr.png'
+                [RaceVr]::Save($file)
+                $picture = [System.Drawing.Bitmap]::FromFile($file)
+                try {
+                    $seen = @{}
+                    for ($x = 20; $x -lt $picture.Width; $x += 23) { for ($y = 20; $y -lt $picture.Height; $y += 19) { $seen[$picture.GetPixel($x, $y).ToArgb()] = $true } }
+                    Assert-That ($picture.Width -ge 500 -and $seen.Count -ge 5) "The picture is empty: $($picture.Width) x $($picture.Height), $($seen.Count) colors"
+                    # The mouse goes where a controller points: the middle of the panel is the middle of the window.
+                    [RaceVr]::Point($picture.Width / 2, $picture.Height / 2)
+                    $mouse = [System.Windows.Forms.Cursor]::Position
+                    $middle = $script:Window.PointToScreen((New-Object System.Windows.Point(($script:Window.ActualWidth / 2), ($script:Window.ActualHeight / 2))))
+                    Assert-That ([math]::Abs($mouse.X - $middle.X) -le 3 -and [math]::Abs($mouse.Y - $middle.Y) -le 3) "Mouse: $mouse, middle: $middle"
+                } finally { $picture.Dispose() }
+                Assert-That ([RaceVr]::Take((Get-WindowHandle), 1400)) 'The mouse pointer is not in the picture'
+                # Through the graphics card. The test PC has none, so Windows stands in for it.
+                Assert-That ([RaceVr]::MakeTextureNow(0, 5)) 'No picture on the graphics card'
+                foreach ($i in 1..50) { [void][RaceVr]::Take((Get-WindowHandle), 1400); [RaceVr]::FillTextureNow() }
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                foreach ($i in 1..20) { [void][RaceVr]::Take((Get-WindowHandle), 1400) }
+                Write-Report "      One picture takes $([math]::Round($clock.Elapsed.TotalMilliseconds / 20, 1)) ms" 'DarkGray'
+            } finally { [RaceVr]::Close(); $script:Window.Topmost = $false }
+            $problem = [RaceVr]::Open($VrDll, 1.1)
+            Assert-That $problem 'A panel without SteamVR?'
+            Write-Report "      Without SteamVR it says: $problem" 'DarkGray'
+            # Asked for twice: the second one closes the first and does not open.
+            $VrSignalName = 'RaceModeInVR-test'
+            $first = Test-VrSecond
+            $signal = $script:VrSignal
+            $second = Test-VrSecond
+            Assert-That (-not $first -and $second -and $signal.WaitOne(0)) "First: $first, second: $second"
+            $signal.Dispose()
+            # A job runs as usual when the panel is not there.
+            $script:stRan = 0
+            Invoke-VrJob { $script:stRan++ }
+            Assert-That ($script:stRan -eq 1 -and $script:Window.IsVisible) 'A job did not run once'
+        }
+
         Invoke-Case 'A mode you make gets a desktop icon, which follows its name and goes with it' {
             $shell = New-Object -ComObject WScript.Shell
             $desk, $pins = @(Get-ShortcutPlaces)
