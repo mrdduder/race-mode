@@ -3155,7 +3155,7 @@ function Start-ResizeDrag([string]$Direction) {
 function New-DragState([string]$Direction, [double]$Width, [double]$Height) {
     $most = [math]::Min((Get-MaxScale $Width $Height), $Height * $ScreenShare / ($DesignHeight + $script:Extra))
     return @{
-        Direction = $Direction; Scale = $script:Scale; Extra = $script:Extra
+        Direction = $Direction; Scale = $script:Scale; Extra = $script:Extra; Moved = $false
         Left = $script:Window.Left; Top = $script:Window.Top; Width = $script:Window.Width; Height = $script:Window.Height
         Most = $most; Least = [math]::Min($MinScale, $most); MostExtra = $Height * $ScreenShare / $script:Scale - $DesignHeight
     }
@@ -3171,6 +3171,9 @@ function Update-ResizeDrag {
 # The size for the mouse having moved this far since the drag began.
 function Set-DragSize([double]$MoveX, [double]$MoveY) {
     $drag = $script:Drag
+    # A click on an edge, or a hand that is not quite still, is not a drag.
+    if (-not $drag.Moved -and [math]::Abs($MoveX) -lt 3 -and [math]::Abs($MoveY) -lt 3) { return }
+    $drag.Moved = $true
     $scale = $drag.Scale
     $extra = $drag.Extra
     if ($drag.Direction -eq 'T' -or $drag.Direction -eq 'B') {
@@ -3195,7 +3198,9 @@ function Set-DragSize([double]$MoveX, [double]$MoveY) {
 
 function Stop-ResizeDrag {
     if (-not $script:Drag) { return }
+    $moved = $script:Drag.Moved
     $script:Drag = $null
+    if (-not $moved) { return }
     Save-WindowScale $script:UserScale
     Save-WindowHeights
 }

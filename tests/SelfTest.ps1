@@ -2061,6 +2061,10 @@ if ($stLoaded) {
                 # The bottom edge: taller, but not wider or drawn larger.
                 $was = @{ Width = $script:Window.Width; Height = $script:Window.Height; Scale = $script:Scale }
                 $script:Drag = New-DragState 'B' 1920 1032
+                Set-DragSize 1 2
+                Stop-ResizeDrag
+                Assert-That ($null -eq $script:UserExtra.Setup -and -not (Test-Path -LiteralPath $heights)) 'A click on the edge was taken for a drag'
+                $script:Drag = New-DragState 'B' 1920 1032
                 Set-DragSize 40 60
                 Assert-That ($script:Window.Width -eq $was.Width -and $script:Scale -eq $was.Scale) 'The bottom edge changed more than the height'
                 Assert-That ([math]::Abs($script:Window.Height - $was.Height - 60) -le 1) "Dragged 60 down, the height changed by $($script:Window.Height - $was.Height)"

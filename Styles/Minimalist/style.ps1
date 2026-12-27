@@ -484,9 +484,9 @@ $MainXaml = @'
             <ProgressBar x:Name="Progress" DockPanel.Dock="Top" Height="3" Margin="10,0,10,6" IsIndeterminate="True" Visibility="Hidden"
                          Background="{DynamicResource Track}" Foreground="{DynamicResource Lime}" BorderThickness="0"/>
             <Grid>
-              <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto" Margin="-1,-1,-1,0">
                 <StackPanel>
-                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top" Margin="0,0,-8,0"/>
+                  <UniformGrid x:Name="StatusList" Columns="3" VerticalAlignment="Top" Margin="1,1,-7,0"/>
                   <TextBlock x:Name="StatusEmpty" Text="Your apps show here once they are added in Setup." Foreground="{DynamicResource Soft}" Margin="10,4,0,0"/>
                 </StackPanel>
               </ScrollViewer>
