@@ -2381,6 +2381,16 @@ public static class RaceTestSize {
                 Assert-That ((Get-Line 'windowedXPos') -eq '0' -and (Get-Line 'windowedWidth') -eq '7768' -and (Get-Line 'MonitorWidth') -eq '605' -and (Get-Line 'ScreenWidth') -eq '605') "With Surround: $(Get-Mon)"
                 Switch-Triples 'Monitor'
                 Assert-That ((Get-Mon) -ceq $stIrMonitor) 'One screen did not come back after Surround'
+                # What iRacing's window writes as it closes is yours too, also on a wide screen.
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
+                Set-Both (Edit-Line (Edit-Line $stIrMonitor 'windowedWidth' '7768') 'fullScreen' '0')
+                $closing = [pscustomobject]@{ Path = 'C:\x\iRacingUI.exe'; MainWindowHandle = [IntPtr]::Zero }
+                $closing | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:stIrWindow = @(); Set-Both (Edit-Line (Get-Mon) 'ViewingDist' '888') (Get-App) }
+                $script:stIrWindow = @($closing)
+                Switch-Triples 'm1'
+                $script:stIrWindow = @()
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Line 'ViewingDist') -eq '888' -and (Get-Line 'windowedWidth') -eq '7768') "What iRacing wrote as it closed was lost: $(Get-Mon)"
                 # Your own triples view from before Race Mode counts as tuning there. Without Surround after that, one screen is one screen.
                 Switch-Triples 'm1'
                 $wide = Get-Mon

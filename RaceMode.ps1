@@ -5052,7 +5052,7 @@ function Enter-IrTriples {
             if ($window) {
                 # It may have written the files while it closed.
                 $now = Read-IrFiles $file
-                if (-not $was -and -not (Test-IrWide $now.Values)) { $store.Single = $now.Values }
+                if (-not $was -and ($view.Surround -or -not (Test-IrWide $now.Values))) { $store.Single = $now.Values }
                 $next = Get-IrNext $now $want
             }
             $before = Read-IrStore
