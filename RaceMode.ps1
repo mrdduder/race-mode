@@ -1,4 +1,4 @@
-# Race Mode 5.0 - one click switches between VR and monitor sim racing.
+# Race Mode 5.1 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.0'
+$AppVersion = '5.1'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -781,7 +781,7 @@ $GenericNames = '^(client|launcher|app|main|start|run|java|javaw|python|pythonw|
 
 # Race Mode does nothing while one of these games is running.
 $GameProcesses = @('iRacingSim64DX11','Le Mans Ultimate','acs','acs_x86','AC2-Win64-Shipping','AssettoCorsaEVO','acr','rFactor2','AMS2','AMS2AVX','RRRE','RRRE64',
-    'AMS','rFactor','pCARS2','pCARS2AVX','dirtrally2','RichardBurnsRally_SSE','F1_23','F1_24','F1_25','BeamNG.drive.x64')
+    'AMS','rFactor','pCARS2','pCARS2AVX','dirtrally2','RichardBurnsRally_SSE','F1_23','F1_24','F1_25','BeamNG.drive.x64','ProjectMotorRacing')
 
 # Never added to the list: closing these could upset Windows or Race Mode itself.
 $BlockedNames = @('RaceMode','explorer','cmd','powershell','powershell_ise','pwsh','conhost','svchost','wscript','cscript','rundll32','msiexec','taskmgr','dwm','csrss','winlogon','lsass','services')
@@ -880,7 +880,7 @@ $OtherSettingsDirs = @(
 )
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
-    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt')
+    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json')
 $LmuBackups = 'LMU backups'
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
@@ -1318,7 +1318,7 @@ function Get-PickProblem([string]$Path) {
     $name = Get-ExeName $Path
     if ($name -match '^(unins\d*|uninst.*)$') { return 'That removes the app. Pick the app''s own .exe instead.' }
     if ($name -eq 'Update') { return 'That is an updater, not the app. Pick the app''s own .exe, often inside a folder whose name starts with "app-".' }
-    if ($GameProcesses -contains $name) { return 'Race Mode does not open or close games.' }
+    if ($GameProcesses -contains $name) { return 'That is the sim itself. Pick it under Sim, and tick "Start the sim too".' }
     if ($BlockedNames -contains $name -or $Path.StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase)) {
         return 'That is part of Windows, so Race Mode will not close it. Pick a different app.'
     }
@@ -1397,7 +1397,7 @@ $ModeIcons = @($ModePictures.Keys)
 
 function New-Mode([string]$Name, [string]$Icon = 'wheel') {
     if ($ModeIcons -notcontains $Icon) { $Icon = 'wheel' }
-    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false }
+    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false; SoundOut = $null; SoundIn = $null; SimStart = $false }
 }
 
 # A new ID, never one that means something else on the command line.
@@ -1473,6 +1473,7 @@ function Import-Settings {
             $script:CloseAi = ($saved.closeAi -ne $false)
             $script:CloseVr = ($saved.closeVr -ne $false)
             $script:LmuSwap = ($saved.lmuSwap -eq $true)
+            Read-SimGfxChoice $saved
             if ($null -ne $saved.vrKey -and (-not "$($saved.vrKey)" -or (Test-Keys "$($saved.vrKey)"))) { $script:VrKey = "$($saved.vrKey)" }
             $script:ScreenControl = [bool]$saved.screenControl
             $script:ScreenOrder = @($saved.screenOrder | Where-Object { $_ } | ForEach-Object { "$_" })
@@ -1504,6 +1505,9 @@ function Import-Settings {
                 }
                 $mode.Off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
                 $mode.Quiet = ($from.quiet -eq $true)      # turn on Quiet PC with this mode
+                $mode.SimStart = Read-SimStart $from.simStart      # start the sim as well
+                $mode.SoundOut = ConvertTo-SoundChoice $from.soundOut
+                $mode.SoundIn = ConvertTo-SoundChoice $from.soundIn
                 $Screens[$id] = $mode
             }
             $script:NormalMode = "$($saved.normalMode)"
@@ -1588,8 +1592,10 @@ function Initialize-SettingsFolder {
     foreach ($old in @($places | Select-Object -Skip ($use + 1))) {
         try {
             if (-not (Test-Path -LiteralPath $old)) { continue }
-            $names = @($SavedFiles) + @(Get-ChildItem -LiteralPath (Join-Path $old $LmuBackups) -File -ErrorAction SilentlyContinue |
-                ForEach-Object { Join-Path $LmuBackups $_.Name })
+            $folders = $LmuBackups, $SimGfxBackups, $BackupKept
+            $names = @($SavedFiles) + @($SimGfxFiles) + @(foreach ($folder in $folders) {
+                Get-ChildItem -LiteralPath (Join-Path $old $folder) -File -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $folder $_.Name }
+            })
             foreach ($name in $names) {
                 $from = Join-Path $old $name
                 if (-not (Test-Path -LiteralPath $from)) { continue }
@@ -1602,7 +1608,7 @@ function Initialize-SettingsFolder {
                     Move-Item -LiteralPath $from -Destination $to -Force
                 }
             }
-            foreach ($folder in (Join-Path $old $LmuBackups), $old) {
+            foreach ($folder in @($folders | ForEach-Object { Join-Path $old $_ }) + $old) {
                 if ((Test-Path -LiteralPath $folder) -and -not @(Get-ChildItem -LiteralPath $folder -Force).Count) { Remove-Item -LiteralPath $folder -Force }
             }
         } catch { Write-Log "Could not move your earlier settings: $($_.Exception.Message)" }
@@ -2243,6 +2249,576 @@ function Find-QuietApps($Items) {
         foreach ($pattern in $item.Look) { if (@($names -like $pattern).Count) { $found[$item.Key] = 'Installed'; break } }
     }
     return $found
+}
+
+# ===================== SPEAKERS AND MICROPHONE =====================
+
+# Each mode can have its own speakers and microphone. Every mode starts on "Windows default" (empty): then
+# Race Mode does not touch the sound, and the mode uses whatever is the default device in Windows. For a mode
+# with a choice, that default is written down before the first change. It comes back with Close All Apps,
+# "Back to normal screen", a mode on "Windows default", and when Race Mode is uninstalled. If you picked
+# another default in Windows meanwhile, yours counts.
+#
+# In $Screens a mode has SoundOut and SoundIn: $null, or @{ Id; Name }. Both are kept, because Windows gives
+# a device a new Id when it moves to another USB port. In the settings file: soundOut and soundIn, each
+# "" or { "id": "...", "name": "..." }.
+$SoundFlow = @{ Out = 0; In = 1 }                             # Windows' numbers for playing and recording
+$SoundWord = @{ Out = 'sound'; In = 'microphone' }
+$SoundRoles = 0, 1, 2                                         # ordinary sound, music and games, calls
+$SoundWaitSeconds = 75            # a headset often gets its sound only once SteamVR is up
+$SoundBackSeconds = 20            # speakers in a monitor come back a moment after the monitor does
+$script:SoundWait = $null         # what is still being waited for
+$script:SoundBroken = ''          # why this Windows cannot do it
+$script:SoundTimer = $null        # calls Update-ModeSound while the window is open
+
+# Compiled the first time it is needed, so that opening Race Mode does not wait for it.
+# Windows has no documented call to pick the default device. IPolicyConfig is what its own Sound settings use.
+# Only the order of the methods counts. The first ten are not used here and only hold their place.
+$SoundCode = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class RaceSound
+{
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int flow, int states, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate();                       // not used
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount();                       // not used
+        [PreserveSig] int GetAt();                          // not used
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+    }
+
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat();
+        [PreserveSig] int GetDeviceFormat();
+        [PreserveSig] int ResetDeviceFormat();
+        [PreserveSig] int SetDeviceFormat();
+        [PreserveSig] int GetProcessingPeriod();
+        [PreserveSig] int SetProcessingPeriod();
+        [PreserveSig] int GetShareMode();
+        [PreserveSig] int SetShareMode();
+        [PreserveSig] int GetPropertyValue();
+        [PreserveSig] int SetPropertyValue();
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropertyKey { public Guid Format; public int Id; }
+
+    // 24 bytes in a 64-bit program and 16 in a 32-bit one, the same as in Windows.
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropVariant { public ushort Type; public ushort A, B, C; public IntPtr Value; public IntPtr More; }
+
+    [DllImport("ole32.dll")]
+    static extern int PropVariantClear(ref PropVariant value);
+
+    static object Create(string id) { return Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(id))); }
+    static IMMDeviceEnumerator Open() { return (IMMDeviceEnumerator)Create("BCDE0395-E52F-467C-8E3D-C4579291692E"); }
+    static void Free(object item) { if (item != null) Marshal.ReleaseComObject(item); }
+
+    static string NameOf(IMMDevice device)
+    {
+        IPropertyStore store = null;
+        try
+        {
+            if (device.OpenPropertyStore(0, out store) != 0 || store == null) return "";
+            PropertyKey key = new PropertyKey();            // PKEY_Device_FriendlyName
+            key.Format = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0");
+            key.Id = 14;
+            PropVariant value;
+            if (store.GetValue(ref key, out value) != 0) return "";
+            try { return value.Type == 31 ? Marshal.PtrToStringUni(value.Value) ?? "" : ""; }
+            finally { PropVariantClear(ref value); }
+        }
+        finally { Free(store); }
+    }
+
+    // The devices that are connected and switched on, as "id<tab>name".
+    public static string[] List(int flow)
+    {
+        List<string> found = new List<string>();
+        IMMDeviceEnumerator all = null;
+        IMMDeviceCollection devices = null;
+        try
+        {
+            all = Open();
+            int result = all.EnumAudioEndpoints(flow, 1, out devices);
+            if (result != 0) Marshal.ThrowExceptionForHR(result);
+            uint count;
+            devices.GetCount(out count);
+            for (uint i = 0; i < count; i++)
+            {
+                IMMDevice device = null;
+                try
+                {
+                    string id;
+                    // One can be unplugged just now.
+                    if (devices.Item(i, out device) != 0 || device == null || device.GetId(out id) != 0 || id == null) continue;
+                    found.Add(id + "\t" + NameOf(device));
+                }
+                finally { Free(device); }
+            }
+        }
+        finally { Free(devices); Free(all); }
+        return found.ToArray();
+    }
+
+    // "" when there is none.
+    public static string Default(int flow, int role)
+    {
+        IMMDeviceEnumerator all = null;
+        IMMDevice device = null;
+        try
+        {
+            all = Open();
+            string id;
+            if (all.GetDefaultAudioEndpoint(flow, role, out device) != 0 || device == null) return "";
+            return device.GetId(out id) == 0 && id != null ? id : "";
+        }
+        finally { Free(device); Free(all); }
+    }
+
+    public static bool Set(string id, int role)
+    {
+        object policy = null;
+        try
+        {
+            policy = Create("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
+            return ((IPolicyConfig)policy).SetDefaultEndpoint(id, role) == 0;
+        }
+        finally { Free(policy); }
+    }
+}
+'@
+
+function Initialize-Sound {
+    if ('RaceSound' -as [type]) { return }
+    if ($script:SoundBroken) { throw $script:SoundBroken }        # not over and over: it takes a moment
+    try { Add-Type -TypeDefinition $SoundCode } catch { $script:SoundBroken = "$($_.Exception.Message)"; throw }
+}
+
+# Separate, so that the self-test can stand in for Windows.
+function Read-SoundDevices([string]$Part) { Initialize-Sound; return [RaceSound]::List($SoundFlow[$Part]) }
+function Read-SoundRole([string]$Part, [int]$Role) { Initialize-Sound; return [RaceSound]::Default($SoundFlow[$Part], $Role) }
+function Write-SoundRole([string]$Id, [int]$Role) { Initialize-Sound; return [RaceSound]::Set($Id, $Role) }
+
+# ---- what Windows has and uses ----
+
+# The connected devices for 'Out' (playing), 'In' (recording) or both, each with Part, Id and Name.
+function Get-ActiveSound($Parts = @('Out', 'In')) {
+    foreach ($part in @($Parts)) {
+        foreach ($line in @(Read-SoundDevices $part)) {
+            if (-not $line) { continue }
+            $id, $name = "$line" -split "`t", 2
+            @{ Part = $part; Id = $id; Name = "$name".Trim() }
+        }
+    }
+}
+
+# The same for Setup, where not knowing is no reason to stop.
+function Get-SoundList($Parts = @('Out', 'In')) {
+    try { return @(Get-ActiveSound $Parts) }
+    catch { Write-Log "Windows did not say which speakers and microphones there are: $($_.Exception.Message)"; return @() }
+}
+
+# The Id of the device in use, '' when there is none. Role: 0 = ordinary sound, 1 = music and games, 2 = calls.
+function Get-SoundDefault([string]$Part = 'Out', [int]$Role = 1) {
+    try { return "$(Read-SoundRole $Part $Role)" } catch { return '' }
+}
+
+# $true when Windows really uses it afterwards, for all of these roles.
+function Set-SoundDefault([string]$Id, [string]$Part = '', $Roles = $SoundRoles) {
+    if (-not $Id) { return $false }
+    if (-not $Part) { $Part = $(if ($Id -like '{0.0.1.*') { 'In' } else { 'Out' }) }
+    $left = @($Roles)
+    for ($try = 0; $try -lt 3 -and $left.Count; $try++) {
+        if ($try) { Start-Sleep -Milliseconds 60 }
+        foreach ($role in $left) { try { [void](Write-SoundRole $Id $role) } catch { } }
+        $left = @($left | Where-Object { (Get-SoundDefault $Part $_) -ne $Id })
+    }
+    return ($left.Count -eq 0)
+}
+
+# ---- the choice in a mode ----
+
+# Reads a choice, also from a settings file that was damaged or changed by hand: @{ Id; Name }, or $null for "Windows default".
+function ConvertTo-SoundChoice($Value) {
+    if ($null -eq $Value -or $Value -is [string] -or $Value -is [array] -or $Value -is [ValueType]) { return $null }
+    $text = @{}
+    foreach ($part in 'id', 'name') {
+        $text[$part] = ''
+        try { $one = $Value.$part } catch { $one = '' }
+        if ($one -is [string]) { $one = ($one -replace '[\x00-\x1f]', '').Trim(); if ($one.Length -le 300) { $text[$part] = $one } }
+    }
+    if (-not $text.id -and -not $text.name) { return $null }
+    return @{ Id = $text.id; Name = $text.name }
+}
+
+# How a choice is written in the settings file.
+function Format-SoundChoice($Choice) {
+    $Choice = ConvertTo-SoundChoice $Choice
+    if (-not $Choice) { return '' }
+    return [ordered]@{ id = $Choice.Id; name = $Choice.Name }
+}
+
+function Get-SoundName($Choice) { if ($Choice.Name) { return $Choice.Name } else { return 'The device you picked' } }
+
+# The connected device a choice means: by its Id, or else the only one with exactly that name.
+function Find-SoundDevice($List, [string]$Part, $Choice) {
+    if (-not $Choice) { return $null }
+    $mine = @($List | Where-Object { $_ -and $_.Part -eq $Part })
+    if ($Choice.Id) { foreach ($one in $mine) { if ($one.Id -eq $Choice.Id) { return $one } } }
+    if (-not $Choice.Name) { return $null }
+    $same = @($mine | Where-Object { $_.Name -ceq $Choice.Name })
+    if ($same.Count -eq 1) { return $same[0] }
+    return $null
+}
+
+# For the lists in Setup: what Set-Choices needs. $List comes from Get-SoundList.
+function Get-SoundChoices([string]$Part, $Choice, $List) {
+    $Choice = ConvertTo-SoundChoice $Choice
+    $set = @{ Labels = @('Windows default'); Values = @(''); Selected = ''; Unknown = 'Windows default' }
+    foreach ($one in @($List | Where-Object { $_ -and $_.Part -eq $Part })) {
+        $name = $(if ($one.Name) { $one.Name } else { 'Device without a name' })
+        $label = $name
+        for ($i = 2; $set.Labels -contains $label; $i++) { $label = "$name ($i)" }      # two of the same monitor
+        $set.Labels += $label
+        $set.Values += $one.Id
+    }
+    if ($Choice) {
+        $found = Find-SoundDevice $List $Part $Choice
+        $set.Selected = $(if ($found) { $found.Id } elseif ($Choice.Id) { $Choice.Id } else { "name:$($Choice.Name)" })
+        $set.Unknown = "$(Get-SoundName $Choice) (not connected)"
+    }
+    return $set
+}
+
+# The choice behind the value picked in such a list. $Choice is what the mode had: a headset that is off
+# now is not in the list, and stays chosen.
+function Get-SoundPick([string]$Part, [string]$Value, $Choice, $List) {
+    if (-not $Value) { return $null }
+    foreach ($one in @($List | Where-Object { $_ -and $_.Part -eq $Part })) { if ($one.Id -eq $Value) { return @{ Id = $one.Id; Name = $one.Name } } }
+    return (ConvertTo-SoundChoice $Choice)
+}
+
+# ---- the Windows default, so that it can be put back ----
+
+# One line per part and role that a mode changed, or would have if the device had been connected:
+# Id, Name = the Windows default from before. Set = every device Race Mode put there since. Want = the device it is
+# still waiting for. Owed = since when it has to be put back, '' while a mode uses it.
+function Get-SoundFile { return [System.IO.Path]::Combine($SettingsDir, 'sound-undo.json') }
+
+function Read-SoundNote {
+    $note = @{ Stamp = ''; Slots = @(); Saved = ''; Say = @() }
+    if (-not (Test-Path -LiteralPath (Get-SoundFile))) { return $note }
+    # In use by a virus scanner for a moment, for example. That is not the same as damaged.
+    for ($try = 1; ; $try++) {
+        try { $text = Get-Content -LiteralPath (Get-SoundFile) -Raw -Encoding UTF8 -ErrorAction Stop; break }
+        catch { if ($try -ge 3) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+    try {
+        $data = $text | ConvertFrom-Json
+        if (-not $data.slots) { throw 'Nothing in it.' }
+        $note.Stamp = "$($data.stamp)"
+        foreach ($row in @($data.slots | Where-Object { $_ })) {
+            $part = "$($row.part)"
+            $role = "$($row.role)"
+            if (-not $SoundFlow.ContainsKey($part) -or $role -notmatch '^[012]$' -or (Find-SoundSlot $note $part ([int]$role))) { continue }
+            $note.Slots += @{ Part = $part; Role = [int]$role; Id = "$($row.id)"; Name = "$($row.name)"; Want = (ConvertTo-SoundChoice $row.want)
+                Set = @($row.set | Where-Object { $_ -is [string] -and $_ }); Owed = "$($row.owed)" }
+        }
+        $note.Saved = Format-SoundSlots $note
+    } catch { $note.Say += 'The note about your normal sound was damaged, so the device in use now counts as the Windows default.' }
+    return $note
+}
+
+function Find-SoundSlot($Note, [string]$Part, [int]$Role) {
+    foreach ($slot in $Note.Slots) { if ($slot.Part -eq $Part -and $slot.Role -eq $Role) { return $slot } }
+}
+
+function Remove-SoundSlot($Note, $Slot) { $Note.Slots = @($Note.Slots | Where-Object { $_.Part -ne $Slot.Part -or $_.Role -ne $Slot.Role }) }
+
+function Format-SoundSlots($Note) {
+    $rows = @($Note.Slots | ForEach-Object { [ordered]@{ part = $_.Part; role = $_.Role; id = $_.Id; name = $_.Name; set = @($_.Set); want = (Format-SoundChoice $_.Want); owed = $_.Owed } })
+    return (ConvertTo-Json -InputObject $rows -Depth 4)
+}
+
+# Written only when something in it is new. With -Take always, which tells another Race Mode that is still
+# waiting for a device to stop.
+function Save-SoundNote($Note, [switch]$Take) {
+    if (-not $Note.Slots.Count) {
+        Remove-Item -LiteralPath (Get-SoundFile) -Force -ErrorAction SilentlyContinue
+        $Note.Stamp = ''
+        $Note.Saved = ''
+        return
+    }
+    $slots = Format-SoundSlots $Note
+    if (-not $Take -and $slots -ceq $Note.Saved) { return }
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $stamp = [guid]::NewGuid().ToString('N')
+    # Written next to it first, so that there is always a whole one.
+    $new = "$(Get-SoundFile).new"
+    Set-Content -LiteralPath $new -Value "{ `"stamp`": `"$stamp`", `"slots`": $slots }" -Encoding UTF8 -ErrorAction Stop
+    Move-Item -LiteralPath $new -Destination (Get-SoundFile) -Force -ErrorAction Stop
+    $Note.Stamp = $stamp
+    $Note.Saved = $slots
+}
+
+# $false when somebody picked another device in Windows since. That choice is left alone.
+function Test-SoundOurs($Slot, [string]$Now, $List) {
+    if (-not $Slot.Id -or $Now -eq $Slot.Id -or $Slot.Set -contains $Now) { return $true }
+    # Windows, or SteamVR, can already have gone to the headset by itself once it was on.
+    $want = Find-SoundDevice $List $Slot.Part $Slot.Want
+    if (($want -and $want.Id -eq $Now) -or ($Slot.Want -and $Slot.Want.Id -eq $Now)) { $Slot.Set += $Now; return $true }
+    $normal = Find-SoundDevice $List $Slot.Part $Slot
+    if ($normal) { return ($normal.Id -eq $Now) }
+    # Both what a mode picked and what is normal are gone, so Windows took what was left.
+    $there = @($List | Where-Object { $_.Part -eq $Slot.Part -and $Slot.Set -contains $_.Id })
+    return ($Slot.Set.Count -and -not $there.Count)
+}
+
+# ---- changing and putting back ----
+
+# These two change nothing on the screen: what there is to say goes in the note's Say, for afterwards.
+
+# One part of a mode's choice. What was normal is saved before anything changes. Returns 'Done', 'Missing' or
+# 'Failed'. With -Again it is the second try or later: a role where you picked something yourself since is skipped.
+function Set-ModePart($Note, [string]$Part, $Choice, $List, [switch]$Again) {
+    $target = Find-SoundDevice $List $Part $Choice
+    $change = @()
+    $silent = $false
+    foreach ($role in $SoundRoles) {
+        $now = Get-SoundDefault $Part $role
+        $slot = Find-SoundSlot $Note $Part $role
+        if ($Again -and -not $slot) { continue }
+        if ($slot -and $now -and -not (Test-SoundOurs $slot $now $List)) {
+            Remove-SoundSlot $Note $slot
+            $slot = $null
+            if ($Again) { continue }
+        }
+        if ($target -and $now -eq $target.Id) {
+            if ($slot -and -not $slot.Set.Count) { Remove-SoundSlot $Note $slot }       # it is the Windows default
+            elseif ($slot) { $slot.Want = $null; $slot.Owed = '' }
+            continue
+        }
+        if (-not $slot) {
+            $slot = @{ Part = $Part; Role = $role; Id = ''; Name = ''; Set = @(); Want = $null; Owed = '' }
+            $Note.Slots += $slot
+        }
+        if (-not $slot.Id) { $slot.Id = $now }
+        if ($slot.Id -and -not $slot.Name) { foreach ($one in $List) { if ($one.Id -eq $slot.Id) { $slot.Name = $one.Name } } }
+        $slot.Want = $Choice
+        $slot.Owed = ''
+        if (-not $target) { continue }
+        if (-not $now) { $silent = $true; continue }          # not without knowing what to put back
+        if ($slot.Set -notcontains $target.Id) { $slot.Set += $target.Id }
+        $change += $role
+    }
+    if (-not $target) { return 'Missing' }
+    if ($change.Count) {
+        Save-SoundNote $Note
+        if (-not (Set-SoundDefault $target.Id $Part $change)) { return 'Failed' }
+        foreach ($role in $change) { (Find-SoundSlot $Note $Part $role).Want = $null }
+        $Note.Say += "$($SoundWord[$Part].Substring(0, 1).ToUpper())$($SoundWord[$Part].Substring(1)): $(Get-SoundName $target)"
+    }
+    if ($silent) { return 'Failed' }
+    return 'Done'
+}
+
+# The Windows default again for one part. Returns 'Done', 'Missing' or 'Failed', and then it stays in the note.
+function Reset-ModePart($Note, [string]$Part, $List) {
+    $result = 'Done'
+    $back = ''
+    $yours = $false
+    foreach ($slot in @($Note.Slots | Where-Object { $_.Part -eq $Part })) {
+        $now = Get-SoundDefault $Part $slot.Role
+        if ($now -and -not (Test-SoundOurs $slot $now $List)) {
+            if ($slot.Set.Count) { $yours = $true }
+            Remove-SoundSlot $Note $slot
+            continue
+        }
+        # Nothing was changed, or there was nothing before.
+        if (-not $slot.Id -or -not $slot.Set.Count) { Remove-SoundSlot $Note $slot; continue }
+        $normal = Find-SoundDevice $List $Part $slot
+        # Also when Windows went back to it by itself, because the headset was switched off. Otherwise Windows
+        # would go to the headset again the next time that is on.
+        if ($normal -and $now -and (Set-SoundDefault $normal.Id $Part @($slot.Role))) {
+            $back = Get-SoundName $normal
+            Remove-SoundSlot $Note $slot
+            continue
+        }
+        if (-not $slot.Owed) { $slot.Owed = "$([datetime]::UtcNow.Ticks)" }
+        $slot.Want = $null
+        $result = $(if ($normal) { 'Failed' } else { 'Missing' })
+    }
+    if ($back) { $Note.Say += "Windows default $($SoundWord[$Part]) is back: $back" }
+    if ($yours) { $Note.Say += "You picked another Windows default for the $($SoundWord[$Part]) yourself, so that stays." }
+    return $result
+}
+
+function Stop-SoundWait {
+    $script:SoundWait = $null
+    if ($script:SoundTimer) { $script:SoundTimer.Stop() }
+}
+
+# Why it did not work, once Race Mode stops trying.
+function Get-SoundExcuse([string]$Result, [string]$Part, $Choice, $Note) {
+    $device = $Choice
+    if (-not $device) { $device = @($Note.Slots | Where-Object { $_.Part -eq $Part -and $_.Owed })[0] }
+    $end = $(if ($Choice) { '' } else { ' Race Mode tries again the next time it opens.' })
+    if ($Result -eq 'Missing') { return "$(Get-SoundName $device) isn't connected, so the $($SoundWord[$Part]) was left as it is.$end" }
+    return "Windows did not change the $($SoundWord[$Part]) to $(Get-SoundName $device), so it was left as it is.$end"
+}
+
+# Both parts of a mode's sound. A part on "Windows default" gets that back if a mode had changed it. Never stops a mode from starting.
+function Set-ModeSound($Want, [switch]$NoWait) {
+    Stop-SoundWait
+    $note = Read-SoundNote
+    $wait = @{}
+    $list = $null
+    try { $list = @(Get-ActiveSound) } catch { $note.Say += "Windows did not say which speakers and microphones there are: $($_.Exception.Message)" }
+    foreach ($part in 'Out', 'In') {
+        $choice = $Want[$part]
+        try {
+            $result = 'Failed'
+            if ($choice) {
+                # Not knowing what there is: what is normal is written down, and the rest comes at the next try.
+                $result = Set-ModePart $note $part $choice @($list | Where-Object { $_ })
+                if ($null -eq $list) { $result = 'Failed' }
+            }
+            elseif (-not @($note.Slots | Where-Object { $_.Part -eq $part }).Count) { continue }
+            elseif ($null -ne $list) { $result = Reset-ModePart $note $part $list }
+            else { foreach ($slot in $note.Slots) { if ($slot.Part -eq $part -and -not $slot.Owed) { $slot.Owed = "$([datetime]::UtcNow.Ticks)" } } }
+            if ($result -eq 'Done') { continue }
+            if ($NoWait) { $note.Say += Get-SoundExcuse $result $part $choice $note; continue }
+            $seconds = $(if ($choice) { $SoundWaitSeconds } else { $SoundBackSeconds })
+            $wait[$part] = @{ Choice = $choice; Until = (Get-Date).AddSeconds($seconds); Result = $result }
+            if ($result -eq 'Missing') {
+                $device = $(if ($choice) { $choice } else { @($note.Slots | Where-Object { $_.Part -eq $part -and $_.Owed })[0] })
+                $note.Say += "$(Get-SoundName $device) isn't connected yet. Race Mode keeps looking for a moment."
+            }
+        } catch { $note.Say += "The $($SoundWord[$part]) was left as it is: $($_.Exception.Message)" }
+    }
+    try { Save-SoundNote $note -Take }
+    catch { $wait = @{}; if ("$($note.Say)" -notlike "*$($_.Exception.Message)*") { $note.Say += "Could not write down the Windows default sound: $($_.Exception.Message)" } }
+    if ($wait.Count) {
+        $script:SoundWait = @{ Stamp = $note.Stamp; Parts = $wait; Next = (Get-Date).AddSeconds(2) }
+        if ($script:SoundTimer) { $script:SoundTimer.Start() }
+    }
+    # Last: the window can react to a click while something is written to the log.
+    foreach ($line in $note.Say) { Write-Log $line }
+}
+
+# The speakers and microphone of a mode.
+function Switch-ModeSound([string]$Id) {
+    try {
+        $want = @{ Out = (ConvertTo-SoundChoice $Screens[$Id].SoundOut); In = (ConvertTo-SoundChoice $Screens[$Id].SoundIn) }
+        if (-not $want.Out -and -not $want.In -and -not (Test-Path -LiteralPath (Get-SoundFile))) { Stop-SoundWait; return }
+        Set-ModeSound $want
+    } catch { Write-Log "The sound was left as it is: $($_.Exception.Message)" }
+}
+
+# The Windows default speakers and microphone again. Does nothing when no mode changed them.
+# -NoWait: only now, for the uninstaller.
+function Restore-ModeSound([switch]$NoWait) {
+    try {
+        if (-not (Test-Path -LiteralPath (Get-SoundFile))) { Stop-SoundWait; return }
+        Set-ModeSound @{} -NoWait:$NoWait
+    } catch { Write-Log "The sound was left as it is: $($_.Exception.Message)" }
+}
+
+# Looks again for a device that was not there. Quick, and does nothing when there is nothing to wait for, so it
+# can be called often. -Last: this is the last time.
+function Update-ModeSound([switch]$Last) {
+    $wait = $script:SoundWait
+    if (-not $wait -or (-not $Last -and (Get-Date) -lt $wait.Next)) { return }
+    $wait.Next = (Get-Date).AddSeconds(2)
+    $say = @()
+    $lock = New-Object System.Threading.Mutex($false, 'RaceModeBusy')
+    $owned = $false
+    try {
+        try { $owned = $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        # Another Race Mode is busy: its mode counts, not this one.
+        if (-not $owned) { if ($Last) { Stop-SoundWait }; return }
+        $note = Read-SoundNote
+        if (-not $note.Stamp -or $note.Stamp -ne $wait.Stamp) { Stop-SoundWait; return }
+        $list = $null
+        try { $list = @(Get-ActiveSound) } catch { }
+        foreach ($part in @($wait.Parts.Keys)) {
+            $one = $wait.Parts[$part]
+            try {
+                if ($null -eq $list) { $one.Result = 'Failed' }
+                elseif ($one.Choice) { $one.Result = Set-ModePart $note $part $one.Choice $list -Again }
+                else { $one.Result = Reset-ModePart $note $part $list }
+            } catch { $one.Result = 'Failed' }
+            if ($one.Result -eq 'Done') { $wait.Parts.Remove($part) }
+            elseif ($Last -or (Get-Date) -ge $one.Until) { $note.Say += Get-SoundExcuse $one.Result $part $one.Choice $note; $wait.Parts.Remove($part) }
+        }
+        try { Save-SoundNote $note } catch { $wait.Parts.Clear() }
+        $wait.Stamp = $note.Stamp
+        if (-not $wait.Parts.Count) { Stop-SoundWait }
+        $say = $note.Say
+    } catch { Stop-SoundWait; $say = @("The sound was left as it is: $($_.Exception.Message)") }
+    finally {
+        if ($owned) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+    foreach ($line in $say) { Write-Log $line }
+}
+
+# Run after the window has closed: waits for a headset that is still starting, out of sight, then Race Mode exits.
+function Complete-ModeSound {
+    $end = (Get-Date).AddSeconds($SoundWaitSeconds)
+    while ($script:SoundWait -and (Get-Date) -lt $end) {
+        Update-ModeSound
+        if ($script:SoundWait) { Start-Sleep -Milliseconds 500 }
+    }
+    Update-ModeSound -Last
+}
+
+# When Race Mode opens: the Windows default speakers were not connected when they had to come back. After a week it
+# is not tried any more.
+function Repair-ModeSound {
+    try {
+        if (-not (Test-Path -LiteralPath (Get-SoundFile))) { return }
+        $note = Read-SoundNote
+        $owed = @($note.Slots | Where-Object { $_.Owed })
+        if (-not $owed.Count -and $note.Slots.Count) { return }        # a mode uses it
+        $old = [datetime]::UtcNow.AddDays(-7).Ticks
+        foreach ($slot in $owed) { if ($slot.Owed -notmatch '^\d{1,18}$' -or [long]$slot.Owed -lt $old) { Remove-SoundSlot $note $slot } }
+        $parts = @($note.Slots | Where-Object { $_.Owed } | ForEach-Object { $_.Part } | Select-Object -Unique)
+        if ($parts.Count) {
+            $list = @(Get-ActiveSound $parts)
+            foreach ($part in $parts) { [void](Reset-ModePart $note $part $list) }
+        }
+        Save-SoundNote $note
+        foreach ($line in $note.Say) { Write-Log $line }
+    } catch { }
 }
 
 # ===================== VR HEADSET APPS =====================
@@ -3313,6 +3889,1460 @@ function Reset-LmuInPlace {
     } catch { Write-Log "Could not update the saved LMU graphics: $($_.Exception.Message)" }
 }
 
+# ===================== GRAPHICS OF THE OTHER SIMS =====================
+
+# Assetto Corsa, Assetto Corsa Competizione and RaceRoom also keep one set of graphics settings for
+# both VR and the monitor. With a sim's box in Setup ticked, Race Mode keeps a set for each and puts
+# the right one in when you switch. A set is the whole file, because these files hold nothing else.
+# For Competizione it is only the "graphicOptions" part, so the rest of its menu settings are left alone.
+$SimGfx = [ordered]@{
+    AC  = @{ Name = 'Assetto Corsa'; Setting = 'gfxAc'; Path = @('Assetto Corsa', 'cfg', 'video.ini')
+             Exe = @('acs', 'acs_x86', 'AssettoCorsa') }
+    ACC = @{ Name = 'Assetto Corsa Competizione'; Setting = 'gfxAcc'; Path = @('Assetto Corsa Competizione', 'Config', 'menuSettings.json')
+             Exe = @('AC2', 'AC2-Win64-Shipping') }
+    R3E = @{ Name = 'RaceRoom'; Setting = 'gfxR3e'; Path = @('My Games', 'SimBin', 'RaceRoom Racing Experience', 'UserData', 'graphics_options.xml')
+             Exe = @('RRRE', 'RRRE64') }
+}
+$script:SimGfxOn = @{ AC = $false; ACC = $false; R3E = $false }
+# What is saved is kept twice, so that one damaged file never costs you a set.
+$SimGfxFiles = @('graphics-AC.json', 'graphics-AC-copy.json', 'graphics-ACC.json', 'graphics-ACC-copy.json', 'graphics-R3E.json', 'graphics-R3E-copy.json')
+$SimGfxBackups = 'Sim graphics backups'
+
+# ---- Finding the files ----
+
+# Where Windows says Documents is, so a Documents folder kept in OneDrive is found too.
+function Get-SimGfxDocuments { return $DocumentsDir }
+
+function Get-SimGfxPath([string]$Sim) {
+    return [System.IO.Path]::Combine([string[]](@(Get-SimGfxDocuments) + $SimGfx[$Sim].Path))
+}
+
+# The sim's settings file, or $null when it is not on this PC (or was never started).
+function Find-SimGraphics([string]$Sim) {
+    $file = Get-SimGfxPath $Sim
+    if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    return $null
+}
+function Find-AcGraphics { return (Find-SimGraphics 'AC') }
+function Find-AccGraphics { return (Find-SimGraphics 'ACC') }
+function Find-R3eGraphics { return (Find-SimGraphics 'R3E') }
+
+# Assetto Corsa's own launcher saves these settings too, so it counts. Content Manager can take that
+# launcher's name, but it reads the file again when it changes, so it does not.
+function Test-SimGfxRunning([string]$Sim) {
+    return [bool]@(Get-Process -Name $SimGfx[$Sim].Exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessName -ne 'AssettoCorsa' -or "$($_.Product)" -ne 'Content Manager' }).Count
+}
+
+# Which boxes are ticked, from the settings file. $null turns them all off.
+function Read-SimGfxChoice($Saved) {
+    foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = ($null -ne $Saved -and $Saved.($SimGfx[$sim].Setting) -eq $true) }
+}
+
+# ---- Reading and joining a set ----
+
+function Get-SimGfxSum([byte[]]$Bytes) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+# One byte per character, or two for a file written that way. Both are written back exactly.
+function Get-SimGfxEncoding([byte[]]$Bytes) {
+    if ($Bytes.Length -ge 2) {
+        if ($Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF) { return [System.Text.Encoding]::BigEndianUnicode }
+        if (($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) -or ($Bytes[0] -ne 0 -and $Bytes[1] -eq 0)) { return [System.Text.Encoding]::Unicode }
+    }
+    return [System.Text.Encoding]::GetEncoding(28591)
+}
+
+# Where the "graphicOptions" part of Competizione's file starts and ends, or $null. It has to be
+# there once, directly in the file, and the file has to be complete.
+function Get-AccBlock([string]$Text) {
+    $depth = 0
+    $start = -1
+    $block = $null
+    $last = $null
+    foreach ($match in [regex]::Matches($Text, '"(?:[^"\\]|\\.)*"|[{}\[\]]')) {
+        if ($last) { return $null }          # something after the end
+        $sign = $match.Value
+        if ($sign -eq '{' -or $sign -eq '[') { $depth++ }
+        elseif ($sign -eq '}' -or $sign -eq ']') {
+            $depth--
+            if ($depth -lt 0) { return $null }
+            if ($depth -eq 1 -and $start -ge 0) { $block = @{ Start = $start; Length = $match.Index + 1 - $start }; $start = -1 }
+            if ($depth -eq 0) { $last = $match }
+        }
+        elseif ($depth -eq 1 -and $sign -ceq '"graphicOptions"') {
+            $after = [regex]::Match($Text.Substring($match.Index + $match.Length), '^\s*:\s*\{')
+            if (-not $after.Success) { continue }
+            if ($block) { return $null }
+            $start = $match.Index + $match.Length + $after.Length - 1
+        }
+    }
+    if (-not $last -or -not $block -or $Text.Substring($last.Index + 1).Trim([char[]](0, 9, 10, 13, 32))) { return $null }
+    if ($Text.Substring($block.Start, $block.Length) -notmatch '"[^"]+"\s*:') { return $null }
+    return $block
+}
+
+# The graphics set in a file's bytes, as text that can be saved. '' if the file is damaged, not
+# complete, or looks different from what Race Mode knows (after a game update, for example).
+function Get-SimGfxSet([string]$Sim, [byte[]]$Bytes) {
+    if (-not $Bytes -or $Bytes.Length -gt 4MB) { return '' }
+    $encoding = Get-SimGfxEncoding $Bytes
+    $text = $encoding.GetString($Bytes)
+    if ((Get-SimGfxSum $encoding.GetBytes($text)) -cne (Get-SimGfxSum $Bytes)) { return '' }
+    if ($Sim -eq 'ACC') {
+        $at = Get-AccBlock $text
+        if (-not $at) { return '' }
+        return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($text.Substring($at.Start, $at.Length)))
+    }
+    if ($text.IndexOf([char]0) -ge 0) { return '' }
+    if ($Sim -eq 'AC') {
+        foreach ($part in '\[VIDEO\]', 'WIDTH\s*=\s*\d', 'HEIGHT\s*=\s*\d', '\[CAMERA\]', 'MODE\s*=\s*\w') {
+            if ($text -notmatch "(?m)^(?:\xEF\xBB\xBF|\uFEFF)?\s*$part") { return '' }
+        }
+    }
+    elseif ([regex]::Matches($text, '<game__GraphicsOptions\b').Count -ne 1 -or $text -notmatch '</game__GraphicsOptions>\s*$') { return '' }
+    return [Convert]::ToBase64String($Bytes)
+}
+
+# 'VR' or 'Monitor' when the set itself says so, otherwise ''. Only Assetto Corsa's does.
+function Get-SimGfxKind([string]$Sim, [string]$Set) {
+    if ($Sim -ne 'AC' -or -not $Set) { return '' }
+    $bytes = [Convert]::FromBase64String($Set)
+    $mode = [regex]::Match((Get-SimGfxEncoding $bytes).GetString($bytes), '(?ms)^(?:\xEF\xBB\xBF|\uFEFF)?\s*\[CAMERA\][^\[]*?^\s*MODE\s*=\s*(\w+)').Groups[1].Value
+    if ($mode -match 'OCULUS|VR|XR') { return 'VR' }
+    if ($mode -match '^(DEFAULT|TRIPLE)$') { return 'Monitor' }
+    return ''
+}
+
+function Test-SimGfxJson([string]$Text) {
+    try { [void]($Text.Trim([char[]](0, 32, 0xFEFF, 0xEF, 0xBB, 0xBF)) | ConvertFrom-Json); return $true } catch { return $false }
+}
+
+# The bytes the file gets with a saved set put in. Stops when the result is not exactly right.
+function Join-SimGfxSet([string]$Sim, [byte[]]$Live, [string]$Set) {
+    $next = [Convert]::FromBase64String($Set)
+    if ($Sim -eq 'ACC') {
+        $encoding = Get-SimGfxEncoding $Live
+        $text = $encoding.GetString($Live)
+        $at = Get-AccBlock $text
+        $joined = $text.Substring(0, $at.Start) + [System.Text.Encoding]::UTF8.GetString($next) + $text.Substring($at.Start + $at.Length)
+        if ((Test-SimGfxJson $text) -and -not (Test-SimGfxJson $joined)) { throw 'The change would have damaged the file.' }
+        $next = $encoding.GetBytes($joined)
+    }
+    if ((Get-SimGfxSet $Sim $next) -cne $Set) { throw 'The saved graphics are damaged.' }
+    return , $next
+}
+
+# ---- Writing safely ----
+
+# Written next to the file, onto the disk itself, and read back before it is used.
+function Write-SimGfxTemp([string]$Temp, [byte[]]$Bytes) {
+    if (-not $Bytes) { throw 'There was nothing to write.' }
+    $stream = New-Object System.IO.FileStream $Temp, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write)
+    try { $stream.Write($Bytes, 0, $Bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+    if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($Temp))) -cne (Get-SimGfxSum $Bytes)) { throw 'The file could not be written correctly.' }
+}
+
+# Takes the old file's place in one step, so there is never half a file or none.
+function Move-SimGfxTemp([string]$Temp, [string]$File) {
+    for ($try = 1; ; $try++) {
+        try {
+            if ([System.IO.File]::Exists($File)) { [System.IO.File]::Replace($Temp, $File, [System.Management.Automation.Language.NullString]::Value, $true) }
+            else { [System.IO.File]::Move($Temp, $File) }
+            return
+        } catch {
+            if ($try -ge 3) { throw }
+            Start-Sleep -Milliseconds 150      # OneDrive or a virus scanner may just have it open
+        }
+    }
+}
+
+# The ten newest different copies per sim are kept. A copy that is already there only becomes the newest.
+function Backup-SimGfxFile([string]$Sim, [byte[]]$Bytes) {
+    $folder = [System.IO.Path]::Combine($SettingsDir, $SimGfxBackups)
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $kept = @(Get-ChildItem -LiteralPath $folder -Filter "$Sim-*" -File | Sort-Object Name -Descending)
+    $sum = Get-SimGfxSum $Bytes
+    $same = $kept | Where-Object { $_.Length -eq $Bytes.Length -and (Get-SimGfxSum ([System.IO.File]::ReadAllBytes($_.FullName))) -ceq $sum } | Select-Object -First 1
+    if ($same -and $same.Name -eq $kept[0].Name) { return }
+    do {
+        $to = [System.IO.Path]::Combine($folder, "$Sim-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')$([System.IO.Path]::GetExtension($SimGfx[$Sim].Path[-1]))")
+        if (Test-Path -LiteralPath $to) { Start-Sleep -Milliseconds 2 }
+    } while (Test-Path -LiteralPath $to)
+    if ($same) { [System.IO.File]::Move($same.FullName, $to) }
+    else {
+        Write-SimGfxTemp "$folder-new" $Bytes
+        [System.IO.File]::Move("$folder-new", $to)
+    }
+    Get-ChildItem -LiteralPath $folder -Filter "$Sim-*" -File | Sort-Object Name -Descending | Select-Object -Skip 10 |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
+# ---- What Race Mode remembers per sim ----
+
+# InPlace = whose set is in the file ('' = not known). Pending = a set that was being put in.
+# Doubt = the file as it was when a set could not be put in. If it is different later, it is not
+# known in which kind of mode that was changed.
+function Get-SimGfxStoreFiles([string]$Sim) {
+    foreach ($name in "graphics-$Sim.json", "graphics-$Sim-copy.json") { [System.IO.Path]::Combine($SettingsDir, $name) }
+}
+
+function Get-SimGfxStoreSum($Store) {
+    return (Get-SimGfxSum ([System.Text.Encoding]::UTF8.GetBytes(($Store.Turn, $Store.InPlace, $Store.Pending, $Store.Doubt, $Store.VR, $Store.Monitor -join '|'))))
+}
+
+function New-SimGfxStore { return @{ Turn = 0; Whole = $true; InPlace = ''; Pending = ''; Doubt = ''; VR = ''; Monitor = '' } }
+
+function Read-SimGfxStore([string]$Sim) {
+    $best = $null
+    $good = @()
+    $files = @(Get-SimGfxStoreFiles $Sim | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    foreach ($file in $files) {
+        $bytes = [System.IO.File]::ReadAllBytes($file)       # a file that is only locked is not a damaged one
+        try {
+            $saved = [System.Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+            $store = New-SimGfxStore
+            $store.Turn = [long]$saved.turn
+            foreach ($name in 'InPlace', 'Pending', 'Doubt', 'VR', 'Monitor') { $store[$name] = "$($saved.$name)" }
+            if ("$($saved.sum)" -cne (Get-SimGfxStoreSum $store)) { continue }
+            $good += $store.Turn
+            if (-not $best -or $store.Turn -gt $best.Turn) { $best = $store }
+        } catch { }
+    }
+    if ($best) {
+        $best.Whole = ($good.Count -eq 2 -and $good[0] -eq $good[1])
+        return $best
+    }
+    if ($files.Count) {
+        # Both are damaged. They, and a set that was just being put in, are kept with the backups.
+        $temp = "$(Get-SimGfxPath $Sim).racemode"
+        if (Test-Path -LiteralPath $temp) {
+            $bytes = [System.IO.File]::ReadAllBytes($temp)
+            if (Get-SimGfxSet $Sim $bytes) { Backup-SimGfxFile $Sim $bytes }
+        }
+        $folder = [System.IO.Path]::Combine($SettingsDir, $SimGfxBackups)
+        [void][System.IO.Directory]::CreateDirectory($folder)
+        foreach ($file in $files) { Move-Item -LiteralPath $file -Destination ([System.IO.Path]::Combine($folder, "damaged-$([System.IO.Path]::GetFileName($file))")) -Force }
+        Write-Log "$($SimGfx[$Sim].Name) graphics: what was saved for each mode is damaged, so saving starts again. Copies of the sim's file are in Settings, $SimGfxBackups."
+    }
+    return (New-SimGfxStore)
+}
+
+function Save-SimGfxStore([string]$Sim, $Store) {
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $Store.Turn++
+    $Store.Whole = $true
+    $data = [ordered]@{ turn = $Store.Turn; inPlace = $Store.InPlace; pending = $Store.Pending; doubt = $Store.Doubt
+        VR = $Store.VR; Monitor = $Store.Monitor; sum = (Get-SimGfxStoreSum $Store) }
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $data))
+    foreach ($file in Get-SimGfxStoreFiles $Sim) {
+        Write-SimGfxTemp "$file.tmp" $bytes
+        Move-SimGfxTemp "$file.tmp" $file
+    }
+}
+
+# Puts right what a crash or a power cut in the middle of a switch left behind. The new file waits
+# next to the old one until it takes its place, so whether it is still there says how far it came.
+function Repair-SimGfxSwitch([string]$Sim, $Store) {
+    $temp = "$(Get-SimGfxPath $Sim).racemode"
+    $waiting = Test-Path -LiteralPath $temp
+    if ($Store.Pending) {
+        if (-not $waiting) { $Store.InPlace = $Store.Pending; $Store.Doubt = '' }
+        $Store.Pending = ''
+        Save-SimGfxStore $Sim $Store
+    }
+    elseif (-not $Store.Whole) { Save-SimGfxStore $Sim $Store }      # one of the two copies was damaged or behind
+    if ($waiting) { Remove-Item -LiteralPath $temp -Force }
+}
+
+# Saves what is in the file now to the set it belongs to. Returns that set's name, '' if not known.
+function Add-SimGfxLive([string]$Sim, $Store, [string]$Live, [string]$Sum, [string]$Kind) {
+    $name = $SimGfx[$Sim].Name
+    $other = $(if ($Kind -eq 'VR') { 'Monitor' } else { 'VR' })
+    $own = $Store.InPlace
+    if ($Store.Doubt -and $Store.Doubt -cne $Sum) { $own = '' }
+    $says = Get-SimGfxKind $Sim $Live
+    if ($own) {
+        if ($says -and $says -ne $own -and (Get-SimGfxKind $Sim $Store[$own]) -eq $own) {
+            # Switched to the other kind outside Race Mode. That must not end up in this one's set.
+            if (-not $Store[$says]) { $Store[$says] = $Live }
+            elseif ($Store[$says] -cne $Live) { Write-Log "$name graphics: it was set up for $says while the $own graphics were in, so nothing was saved from it. A copy is in Settings, $SimGfxBackups." }
+        } else { $Store[$own] = $Live }
+        return $own
+    }
+    if ($Live -ceq $Store[$Kind] -or $Live -ceq $Store[$other]) { return '' }
+    if ($says) {
+        if ($Store[$says]) { Backup-SimGfxFile $Sim ([Convert]::FromBase64String($Store[$says])) }
+        $Store[$says] = $Live
+    }
+    elseif (-not $Store[$Kind]) { $Store[$Kind] = $Live }
+    elseif (-not $Store[$other]) { $Store[$other] = $Live }
+    else { Write-Log "$name graphics: they were changed while Race Mode was not looking, so they were not saved for a mode. A copy is in Settings, $SimGfxBackups." }
+    return ''
+}
+
+# ---- Switching ----
+
+function Switch-OneSimGraphics([string]$Sim, [string]$Kind) {
+    $name = $SimGfx[$Sim].Name
+    $file = Get-SimGfxPath $Sim
+    $store = Read-SimGfxStore $Sim
+    Repair-SimGfxSwitch $Sim $store
+    $bytes = $null
+    if (Test-Path -LiteralPath $file -PathType Leaf) { $bytes = [System.IO.File]::ReadAllBytes($file) }
+    # An empty file, or one with only zeros (after a power cut), is the same as none.
+    if ($bytes -and -not ($bytes | Where-Object { $_ } | Select-Object -First 1)) { $bytes = $null }
+
+    if ($bytes) {
+        $live = Get-SimGfxSet $Sim $bytes
+        if (-not $live) {
+            if ($store.InPlace -and $store.InPlace -ne $Kind) { $store.Doubt = '?'; Save-SimGfxStore $Sim $store }
+            Write-Problem "$name graphics: its settings file looks different from what Race Mode knows, so nothing was changed."
+            return
+        }
+        $sum = Get-SimGfxSum ([Convert]::FromBase64String($live))
+        $before = Get-SimGfxStoreSum $store
+        $first = -not $store.VR -and -not $store.Monitor
+        Backup-SimGfxFile $Sim $bytes
+        $own = Add-SimGfxLive $Sim $store $live $sum $Kind
+    } else {
+        if (-not $store.VR -and -not $store.Monitor) { Write-Problem "$name graphics: its settings file was not found. Start $name once, then try again."; return }
+        if ($store.InPlace -eq $Kind -and -not $store.Doubt) { Write-Log "$name graphics: its settings file is not there. $name makes a new one when it starts."; return }
+        if (-not $store[$Kind] -or $Sim -eq 'ACC' -or -not (Test-Path -LiteralPath (Split-Path -Parent $file))) {
+            $store.Doubt = $(if ($store[$Kind]) { '?' } else { '' })
+            if (-not $store.Doubt) { $store.InPlace = $Kind }
+            Save-SimGfxStore $Sim $store
+            Write-Problem "$name graphics: its settings file is not there. Start $name once, close it, then press the mode again."
+            return
+        }
+        $live = ''
+        $sum = '?'
+        $own = $store.InPlace
+    }
+
+    $set = $store[$Kind]
+    if (-not $set -or $set -ceq $live) {
+        # Nothing to put in.
+        $was = $store.InPlace
+        $store.InPlace = $Kind
+        $store.Doubt = ''
+        if ((Get-SimGfxStoreSum $store) -cne $before) { Save-SimGfxStore $Sim $store }
+        if ($first -and $set) { Write-Log "$name graphics: saved what you have now for $Kind. It stays in for the other kind of mode too, until you change it there." }
+        elseif (-not $set) { Write-Log "$name graphics: nothing is saved for $Kind yet, so they stay as they are. Set them up in the sim once and each kind of mode keeps its own." }
+        elseif ($was -ne $Kind) { Write-Log "$name graphics: $Kind settings are in." }
+        return
+    }
+
+    # Until the new file is in, the old set counts as the one in place.
+    $store.InPlace = $own
+    $store.Doubt = $(if ($own) { $sum } else { '' })
+    $why = ''
+    if (Test-SimGfxRunning $Sim) { $why = "$name is open, so nothing was changed. Close it and press the mode again." }
+    elseif ($bytes -and (Get-Item -LiteralPath $file -Force).IsReadOnly) { $why = 'its settings file is set to read-only, so nothing was changed.' }
+    if ($why) { Save-SimGfxStore $Sim $store; Write-Problem "$name graphics: $why"; return }
+
+    $temp = "$file.racemode"
+    try {
+        $next = Join-SimGfxSet $Sim $bytes $set
+        Write-SimGfxTemp $temp $next
+        $store.Pending = $Kind
+        Save-SimGfxStore $Sim $store
+        # One last look, right before it happens.
+        if (Test-SimGfxRunning $Sim) { throw "$name was just started." }
+        if ($bytes -and (Get-SimGfxSum ([System.IO.File]::ReadAllBytes($file))) -cne (Get-SimGfxSum $bytes)) { throw 'The file was just changed by something else.' }
+        Move-SimGfxTemp $temp $file
+    } catch {
+        # Only once it is written down that the old set is still in may the waiting file go.
+        $store.Pending = ''
+        Save-SimGfxStore $Sim $store
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+        throw
+    }
+    $store.InPlace = $Kind
+    $store.Pending = ''
+    $store.Doubt = ''
+    Save-SimGfxStore $Sim $store
+    Write-Log "$name graphics: $Kind settings are in."
+}
+
+# Puts this mode's graphics in for every sim ticked in Setup. What you changed in a sim is saved to
+# the set it belongs to first. A problem with one sim never stops the others, or the mode.
+function Switch-SimGraphics([string]$Id) {
+    foreach ($sim in @($SimGfx.Keys)) {
+        if (-not $script:SimGfxOn[$sim]) { continue }
+        try { Switch-OneSimGraphics $sim $(if ($Screens[$Id].Headset) { 'VR' } else { 'Monitor' }) }
+        catch { Write-Problem "$($SimGfx[$sim].Name) graphics were not changed: $($_.Exception.Message)" }
+    }
+}
+
+# Switched off in Setup: what you changed is still saved, but from now on it is not known which set
+# is in. Both saved sets are kept.
+function Reset-SimGraphics([string]$Sim) {
+    try {
+        if (-not @(Get-SimGfxStoreFiles $Sim | Where-Object { Test-Path -LiteralPath $_ }).Count) { return }
+        $store = Read-SimGfxStore $Sim
+        Repair-SimGfxSwitch $Sim $store
+        if (-not $store.InPlace) { return }
+        $file = Find-SimGraphics $Sim
+        if ($file) {
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            $live = Get-SimGfxSet $Sim $bytes
+            if ($live) {
+                Backup-SimGfxFile $Sim $bytes
+                [void](Add-SimGfxLive $Sim $store $live (Get-SimGfxSum ([Convert]::FromBase64String($live))) $store.InPlace)
+            }
+        }
+        $store.InPlace = ''
+        $store.Doubt = ''
+        Save-SimGfxStore $Sim $store
+    } catch { Write-Log "Could not update the saved $($SimGfx[$Sim].Name) graphics: $($_.Exception.Message)" }
+}
+
+# For Check setup.
+function Write-SimGraphicsCheck {
+    foreach ($sim in @($SimGfx.Keys)) {
+        if (-not $script:SimGfxOn[$sim]) { continue }
+        $name = $SimGfx[$sim].Name
+        if (-not (Find-SimGraphics $sim)) { Write-Log "$name graphics: its settings file was NOT FOUND. Start $name once."; continue }
+        $in = ''
+        try { $in = (Read-SimGfxStore $sim).InPlace } catch { }
+        if ($in) { Write-Log "$name graphics: found. The $in settings are in." } else { Write-Log "$name graphics: found. They are saved on your next mode switch." }
+    }
+}
+
+# ===================== START THE SIM TOO =====================
+
+# How each sim is started, for "Start the sim too" in Setup. Everything here was checked online in
+# Dec 2026: the numbers with Steam's own store, the VR choices with what Steam lists for each sim.
+# Steam   = the sim's number in the Steam store.
+# Choice  = $true if Steam itself offers this sim with and without VR. Then Steam's own question is
+#           used: Steam asks, or does what you told it to remember. Race Mode never picks for you.
+# Running = programs that mean the sim, or the launcher it starts with, is open already.
+# Tip     = what happens, for Setup, where it is not simply "through Steam".
+# No      = why Race Mode cannot start it.
+$SimStarts = @{
+    iRacing  = @{ Steam = 266410;  Running = @('iRacingUI', 'iRacingSim64DX11'); Tip = 'iRacing opens its own window; pick your session there' }
+    LMU      = @{ Steam = 2399420; Running = @('Le Mans Ultimate'); Choice = $true }
+    AC       = @{ Steam = 244210;  Running = @('AssettoCorsa', 'acs', 'acs_x86', 'Content Manager'); Tip = 'Opens its launcher through Steam; pick VR or screen there' }
+    ACC      = @{ Steam = 805550;  Running = @('acc', 'AC2-Win64-Shipping'); Choice = $true }
+    ACEVO    = @{ Steam = 3058630; Running = @('AssettoCorsaEVO'); Choice = $true }
+    ACRally  = @{ Steam = 3917090; Running = @('acr') }
+    AMS2     = @{ Steam = 1066890; Running = @('AMS2', 'AMS2AVX'); Choice = $true }
+    RF2      = @{ Steam = 365960;  Running = @('Launch rFactor', 'rFactor2'); Choice = $true }
+    RaceRoom = @{ Steam = 211500;  Running = @('RRRE', 'RRRE64'); Choice = $true }
+    PMR      = @{ Steam = 299970;  Running = @('ProjectMotorRacing') }
+    F125     = @{ Steam = 3059520; Running = @('F1_25'); Choice = $true }
+    F124     = @{ Steam = 2488620; Running = @('F1_24'); Choice = $true }
+    F123     = @{ Steam = 2108330; Running = @('F1_23'); Choice = $true }
+    DR2      = @{ Steam = 690790;  Running = @('dirtrally2'); Choice = $true }
+    RBR      = @{ Running = @('RichardBurnsRally_SSE'); No = 'It is not on Steam, so start it yourself' }
+    BeamNG   = @{ Steam = 284160;  Running = @('BeamNG.drive', 'BeamNG.drive.x64') }
+    PCARS2   = @{ Steam = 378860;  Running = @('pCARS2', 'pCARS2AVX'); Choice = $true }
+    AMS1     = @{ Steam = 431600;  Running = @('AMS') }
+    RF1      = @{ Steam = 339790;  Running = @('rFactor') }
+}
+$script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }      # the sim started last, which can take a while to show
+
+# Only a real yes counts. Anything else in the settings file, damaged or missing, means off.
+function Read-SimStart($Value) { return ($Value -is [bool] -and $Value) }
+
+# The folders Steam keeps games in, on every drive. Empty if Steam is not on this PC.
+function Get-SimLibraries {
+    $roots = @()
+    try { $roots += "$((Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath)" } catch { }
+    try { $roots += "$((Get-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction Stop).InstallPath)" } catch { }
+    if ($Apps['Steam'] -and $Apps['Steam'].Path -like '*.exe') { $roots += [System.IO.Path]::GetDirectoryName($Apps['Steam'].Path) }
+    $libraries = @()
+    foreach ($root in @($roots | Where-Object { $_ })) {
+        $root = $root.Replace('/', '\').TrimEnd('\')
+        # What an uninstalled Steam leaves in Windows' registry does not count.
+        try { if (-not (Test-Path -LiteralPath ([System.IO.Path]::Combine($root, 'steam.exe')))) { continue } } catch { continue }
+        $libraries += $root
+        try {
+            $text = Get-Content -LiteralPath ([System.IO.Path]::Combine($root, 'steamapps', 'libraryfolders.vdf')) -Raw -Encoding UTF8 -ErrorAction Stop
+            foreach ($match in [regex]::Matches("$text", '"path"\s+"([^"]+)"')) { $libraries += $match.Groups[1].Value.Replace('\\', '\').TrimEnd('\') }
+        } catch { }
+    }
+    return @($libraries | Select-Object -Unique)
+}
+
+# The library a game is in, or ''. Steam keeps a small file there for each game it has installed.
+function Find-SimLibrary([int]$Number, $Libraries) {
+    foreach ($library in @($Libraries)) {
+        try { if (Test-Path -LiteralPath ([System.IO.Path]::Combine($library, 'steamapps', "appmanifest_$Number.acf"))) { return $library } } catch { }
+    }
+    return ''
+}
+
+# iRacing's own window, also in a copy from Steam: Steam's link only opens iRacing's website.
+function Find-IRacingUi($Libraries) {
+    try {
+        if ($Apps['iRacingUI']) {
+            $file = Find-AppTarget $Apps['iRacingUI']
+            if ($file -like '*.exe') { return $file }
+        }
+        $file = Find-InRoots 'iRacingUI'
+        if ($file) { return $file }
+        foreach ($library in @($Libraries)) {
+            $file = [System.IO.Path]::Combine($library, 'steamapps', 'common', 'iRacing', 'ui', 'iRacingUI.exe')
+            if (Test-Path -LiteralPath $file) { return $file }
+        }
+        return "$(Find-Registered 'iRacingUI')"
+    } catch { return '' }
+}
+
+# How a sim would be started. Target = the link or program ('' = it cannot be), Why = the reason it cannot.
+function Get-SimStart([string]$SimId) {
+    $how = @{ Id = $SimId; Name = ''; Target = ''; Running = @(); Choice = $false; Steam = $false; Why = '' }
+    if (-not $SimId) { $how.Why = 'Pick a sim first'; return $how }
+    if (-not $Sims.Contains($SimId) -or -not $SimStarts.ContainsKey($SimId)) { $how.Why = 'Race Mode does not know how to start this sim'; return $how }
+    $known = $SimStarts[$SimId]
+    $how.Name = $Sims[$SimId].Name
+    $how.Running = @($known.Running)
+    if ($known.No) { $how.Why = $known.No; return $how }
+    $libraries = @(Get-SimLibraries)
+    if ($SimId -eq 'iRacing') {
+        $how.Target = "$(Find-IRacingUi $libraries)"
+        if (-not $how.Target) { $how.Why = 'iRacing was not found on this PC' }
+        return $how
+    }
+    if (-not $libraries.Count) { $how.Why = 'Steam was not found on this PC'; return $how }
+    # Without this check Steam would offer to install or buy it.
+    if (-not (Find-SimLibrary $known.Steam $libraries)) { $how.Why = 'Steam does not have it installed on this PC'; return $how }
+    $how.Steam = $true
+    $how.Choice = [bool]$known.Choice
+    $how.Target = $(if ($how.Choice) { "steam://launch/$($known.Steam)/dialog" } else { "steam://rungameid/$($known.Steam)" })
+    return $how
+}
+
+function Test-SimCanStart([string]$SimId) { return [bool](Get-SimStart $SimId).Target }
+
+# One line for Setup: what the tick will do for this sim.
+function Get-SimStartTip([string]$SimId, [bool]$Headset) {
+    try { $how = Get-SimStart $SimId } catch { return 'Starts after your apps are open' }
+    if (-not $how.Target) { return $how.Why }
+    if ($SimStarts[$SimId].Tip) { return $SimStarts[$SimId].Tip }
+    if (-not $how.Choice) { return 'Opens through Steam' }
+    if ($Headset) { return 'Opens through Steam; if Steam asks, pick VR' }
+    return 'Opens through Steam; if Steam asks, pick the one without VR'
+}
+
+# The only place where a sim is really started.
+function Open-SimTarget([string]$Target) {
+    if ($Target -like 'steam://*') { Start-Process -FilePath $Target; return }
+    Start-Process -FilePath $Target -WorkingDirectory ([System.IO.Path]::GetDirectoryName($Target))
+}
+
+# The sim comes last, so that no app opens on top of it. Waits until this mode's apps are running and
+# have been put away. An app that does not come up holds it for 20 seconds at most, SteamVR for 45.
+function Wait-SimApps([string]$Id) {
+    $keys = @($script:AppOrder | Where-Object { $Apps[$_].On[$Id] })
+    $targets = @{}
+    foreach ($key in $keys) { $targets[$key] = Find-AppTarget $Apps[$key] }
+    for ($i = 0; $i -lt 45; $i++) {
+        $missing = @($keys | Where-Object { $targets[$_] -and -not (Test-AppRunning $Apps[$_] $targets[$_]) })
+        if ($i -ge 20) { $missing = @($missing | Where-Object { $_ -eq 'SteamVR' }) }
+        $busy = @($script:MinWatch.Values | Where-Object { $i -lt 10 -and -not $_.Handled })
+        if (-not $missing.Count -and -not $busy.Count) { return }
+        Wait-Seconds 1
+    }
+}
+
+# A Steam that was only just opened gets a moment first. One that is closed is opened by the link itself.
+function Wait-SimSteam {
+    $steam = @(Get-Process -Name 'steam' -ErrorAction SilentlyContinue)
+    if (-not $steam.Count) { return }
+    $new = $false
+    try { $new = ($steam[0].StartTime -gt (Get-Date).AddSeconds(-30)) } catch { }
+    if ($new -or -not (Get-Process -Name 'steamwebhelper' -ErrorAction SilentlyContinue)) { Wait-Steam }
+}
+
+# Starts this mode's sim, if you ticked that. Nothing in here ever stops the mode itself.
+function Start-ModeSim([string]$Id) {
+    if (-not $Screens.ContainsKey($Id) -or -not (Read-SimStart $Screens[$Id].SimStart)) { return }
+    $name = 'The sim'
+    try {
+        $mode = $Screens[$Id]
+        if (-not $mode.Sim) { Write-Log 'No sim was started: pick one for this mode in Setup.'; return }
+        $how = Get-SimStart $mode.Sim
+        if ($how.Name) { $name = $how.Name }
+        if ($how.Running.Count) {
+            $open = @(Get-Process -Name $how.Running -ErrorAction SilentlyContinue)
+            if ($open.Count) { Write-SimOpen $name $open[0].ProcessName; return }
+        }
+        if ($SimStarts.ContainsKey($mode.Sim) -and $SimStarts[$mode.Sim].No) { Write-Log "${name}: $($how.Why)."; return }
+        if (-not $how.Target) { Write-Problem "${name} was not started. $($how.Why)."; return }
+        if ($script:SimAsked.Id -eq $mode.Sim -and (Get-Date) -lt $script:SimAsked.At.AddSeconds(60)) { Write-Log "${name}: is still starting."; return }
+        Wait-SimApps $Id
+        if ($how.Steam) { Wait-SimSteam }
+        # You may have started it, or another game, while the apps were opening.
+        $open = @(Get-Process -Name $how.Running -ErrorAction SilentlyContinue)
+        if ($open.Count) { Write-SimOpen $name $open[0].ProcessName; return }
+        $game = Get-RunningGame
+        if ($game) { Write-Log "${name} was not started, because a game is running ($($game.ProcessName))."; return }
+        Open-SimTarget $how.Target
+        $script:SimAsked = @{ Id = $mode.Sim; At = (Get-Date) }
+        if ($how.Choice) { Write-Log "Starting $name. If Steam asks, pick the one $(if ($mode.Headset) { 'for VR' } else { 'without VR' })." }
+        else { Write-Log "Starting $name." }
+    } catch { Write-Problem "${name} could not be started, so start it yourself. $($_.Exception.Message)" }
+}
+
+function Write-SimOpen([string]$Name, [string]$Program) {
+    if ($Program -eq 'Content Manager') { Write-Log "${Name}: Content Manager is open, so start your race there." }
+    else { Write-Log "${Name}: already open." }
+}
+
+# ===================== BACKUP AND SHARE =====================
+
+# Two kinds of file, both ending in .racemode with JSON inside:
+#   backup = everything you set up, for yourself. Loading it replaces what is there.
+#   mode   = one mode for a friend. It names apps, never where they are, and has nothing about you or your PC.
+# Loading a mode adds it in Setup, where you look it over and press Save. What a shared file says is only
+# ever used to pick from what this PC already has. No path, link or command is taken from it.
+
+# Raise this when an older Race Mode could not read the file any more.
+$ShareFormat = 1
+$ShareLimits = @{
+    backup = @{ Size = 4194304; Depth = 14; Values = 60000 }
+    mode   = @{ Size = 65536; Depth = 6; Values = 1000 }
+}
+$ShareMaxApps = 60
+$ShareNoFile = 'That is not a Race Mode file.'
+$ShareDamaged = 'That file is damaged, so nothing was changed.'
+$ShareTooBig = 'That file is too big to be a Race Mode file.'
+$ShareNewer = 'This file was made by a newer Race Mode. Update first.'
+
+# What a backup holds, and what checks each part when it is loaded. Left out on purpose: logs, what has to
+# be put back later (quiet.json, sound-undo.json, screenonly.txt), the mode in use, the size of the window,
+# shortcuts and the copies of the sims' own files.
+$BackupParts = [ordered]@{
+    'settings.json'     = 'ConvertTo-CleanSettings'
+    'quiet-apps.json'   = 'ConvertTo-CleanPicks'
+    'lmu-graphics.json' = 'ConvertTo-CleanLmu'
+    'graphics-AC.json'  = 'ConvertTo-CleanGfx'
+    'graphics-AC-copy.json'  = 'ConvertTo-CleanGfx'
+    'graphics-ACC.json' = 'ConvertTo-CleanGfx'
+    'graphics-ACC-copy.json' = 'ConvertTo-CleanGfx'
+    'graphics-R3E.json' = 'ConvertTo-CleanGfx'
+    'graphics-R3E-copy.json' = 'ConvertTo-CleanGfx'
+    'style.txt'         = 'ConvertTo-CleanStyle'
+    'x-quits.txt'       = 'ConvertTo-CleanKeys'
+}
+$BackupKept = 'Before loading'      # the folder with what was there before a backup was loaded
+
+# ---------------- text and values ----------------
+
+function Test-JsonObject($Value) { return ($Value -is [System.Management.Automation.PSCustomObject]) }
+
+# The reason inside an error, without PowerShell's words around it.
+function Get-PlainReason($Problem) {
+    $inner = $Problem.Exception
+    while ($inner.InnerException) { $inner = $inner.InnerException }
+    return "$($inner.Message)"
+}
+
+# Writes JSON the same way on every version of PowerShell. ConvertTo-Json differs between them.
+function Format-ShareJson($Value, [string]$Pad = '') {
+    if ($null -eq $Value) { return 'null' }
+    if ($Value -is [string] -or $Value -is [char]) {
+        $text = "$Value".Replace('\', '\\').Replace('"', '\"')
+        if ($text -match '[\x00-\x1F\x7F\u2028\u2029]') {
+            $text = -join @($text.ToCharArray() | ForEach-Object { if ("$_" -match '[\x00-\x1F\x7F\u2028\u2029]') { '\u{0:x4}' -f [int]$_ } else { $_ } })
+        }
+        return "`"$text`""
+    }
+    if ($Value -is [bool]) { return $(if ($Value) { 'true' } else { 'false' }) }
+    if ($Value -is [ValueType] -and $Value -isnot [datetime]) { return [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0}', $Value) }
+    $more = "$Pad  "
+    $list = @()
+    if ($Value -is [System.Collections.IDictionary]) {
+        foreach ($name in @($Value.Keys)) { $list += "$more$(Format-ShareJson "$name"): $(Format-ShareJson $Value[$name] $more)" }
+        if (-not $list.Count) { return '{}' }
+        return "{`n$($list -join ",`n")`n$Pad}"
+    }
+    if (Test-JsonObject $Value) {
+        foreach ($part in $Value.PSObject.Properties) { $list += "$more$(Format-ShareJson $part.Name): $(Format-ShareJson $part.Value $more)" }
+        if (-not $list.Count) { return '{}' }
+        return "{`n$($list -join ",`n")`n$Pad}"
+    }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        foreach ($item in $Value) { $list += "$more$(Format-ShareJson $item $more)" }
+        if (-not $list.Count) { return '[]' }
+        return "[`n$($list -join ",`n")`n$Pad]"
+    }
+    return (Format-ShareJson "$Value")
+}
+
+# A name to show, cut to size. What could be part of a path, a link or a command is taken out, and so are
+# marks you cannot see, such as those that turn the direction of the text.
+function Format-ShareName($Value, [int]$Max) {
+    if ($Value -isnot [string]) { return '' }
+    $text = $Value
+    if ($text.Length -gt 400) { $text = $text.Substring(0, 400) }
+    $text = $text -replace '[\\/:*?"<>|`$%{}\[\];=~^@]', ' '
+    $text = $text -replace '[\p{C}-[\p{Cs}]]', ' '
+    $text = $text -replace '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]', ' '
+    $text = ($text -replace '\s+', ' ').Trim()
+    if ($text.Length -gt $Max) { $text = ($text.Substring(0, $Max) -replace '[\uD800-\uDBFF]$', '').Trim() }
+    return $text
+}
+
+# Text from a backup: yours, so only cut to size and without line breaks and the like.
+function Format-BackupText($Value, [int]$Max) {
+    if ($Value -isnot [string]) { return '' }
+    $text = $Value -replace '[\x00-\x1F\x7F]', ' '
+    if ($text.Length -gt $Max) { $text = $text.Substring(0, $Max) }
+    return $text
+}
+
+# Your Windows user name, the name of your folder and your PC's name.
+function Get-OwnNames {
+    $list = @($env:USERNAME, $env:COMPUTERNAME)
+    if ($env:USERPROFILE) { $list += $env:USERPROFILE.TrimEnd('\').Split('\')[-1] }
+    if ($env:USERNAME) { $list += @($env:USERNAME -split '[ ._-]+' | Where-Object { $_.Length -ge 3 }) }
+    return @($list | Where-Object { $_ -and $_.Length -ge 2 } | Select-Object -Unique | Sort-Object -Property Length -Descending)
+}
+
+# Takes those out of a name. Short ones only where they stand on their own, so "Ian" leaves "Meridian" alone.
+function Hide-OwnNames([string]$Text) {
+    foreach ($name in @(Get-OwnNames)) {
+        $safe = [regex]::Escape($name)
+        if ($name.Length -ge 5) { $Text = $Text -ireplace $safe, ' ' }
+        else { $Text = $Text -creplace "(?<![A-Za-z])(?i:$safe)(?![a-z])", ' ' }
+    }
+    return $Text
+}
+
+# The file name of a program and nothing more, or ''. Only ever used to look for it on this PC.
+function Format-ShareExe($Value) {
+    if ($Value -isnot [string] -or $Value.Length -gt 80) { return '' }
+    if ($Value -notmatch '^[\p{L}\p{N}][\p{L}\p{N} ._()+&''!,#-]*\.exe\z' -or $Value.Contains('..')) { return '' }
+    if ($Value -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)\s*\.' -or $Value -match $HelperNames -or $Value -match $GenericNames) { return '' }
+    $name = $Value.Substring(0, $Value.Length - 4)
+    if ($BlockedNames -contains $name -or $GameProcesses -contains $name) { return '' }
+    return $Value
+}
+
+# "3840,2160,120" if it can be a real screen, else ''.
+function Format-ShareScreen($Value) {
+    if ($Value -isnot [string] -or $Value -notmatch '^([0-9]{3,5}),([0-9]{3,5}),([0-9]{2,3})\z') { return '' }
+    $w, $h, $hz = $Value.Split(',') | ForEach-Object { [int]$_ }
+    if ($w -lt 480 -or $w -gt 16384 -or $h -lt 480 -or $h -gt 16384 -or $hz -lt 20) { return '' }
+    return "$w,$h,$hz"
+}
+
+function Format-ShareScale($Value) {
+    if ("$Value" -notmatch '^[0-9]{3}\z') { return '' }
+    $number = [int]"$Value"
+    if ($number -lt 100 -or $number -gt 500 -or $number % 25) { return '' }
+    return "$number"
+}
+
+# The same word as this Race Mode writes it, or '' if it does not know it.
+function Select-Known($Value, $List) {
+    if ($Value -isnot [string]) { return '' }
+    foreach ($one in $List) { if ($one -eq $Value) { return "$one" } }
+    return ''
+}
+
+# "A, B and 3 more", so that a message always fits on the screen.
+function Join-ShareNames($Names, [int]$Most = 10) {
+    $all = @($Names | Where-Object { $_ })
+    if ($all.Count -le $Most) { return ($all -join ', ') }
+    return "$(@($all | Select-Object -First $Most) -join ', ') and $($all.Count - $Most) more"
+}
+
+# ---------------- making a file ----------------
+
+# Everything saved in the settings folder, as the text of a backup.
+function New-BackupText {
+    if (-not (Test-Path -LiteralPath $SettingsFile)) { throw 'There is nothing to back up yet. Press Save in Setup first.' }
+    $files = [ordered]@{}
+    foreach ($name in $BackupParts.Keys) {
+        $from = [System.IO.Path]::Combine($SettingsDir, $name)
+        if (-not (Test-Path -LiteralPath $from)) { $files[$name] = $null; continue }
+        try {
+            $text = [System.IO.File]::ReadAllText($from)
+            if ($name -like '*.json') {
+                $data = ConvertFrom-Json -InputObject $text
+                if (-not (Test-JsonObject $data)) { throw 'It is empty.' }
+                $files[$name] = $data
+            } else { $files[$name] = [string[]]@($text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+        } catch {
+            if ($name -eq 'settings.json') { throw "Your saved settings cannot be read. $(Get-PlainReason $_)" }
+            Write-Log "Left out of the backup, because it is damaged: $name"
+        }
+    }
+    $made = (Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    return (Format-ShareJson ([ordered]@{ raceMode = 'backup'; format = $ShareFormat; version = $AppVersion; made = $made; files = $files }))
+}
+
+# One mode as text for a friend. $Items = the apps that open in it: Key, Label, Path, Custom and Min.
+# Left out: your screens and sound devices, names of profiles, where apps are, and apps this mode does not open.
+function New-ShareText($Mode, $Items) {
+    $list = @()
+    foreach ($item in @($Items | Where-Object { $_ } | Select-Object -First $ShareMaxApps)) {
+        $min = Select-Known "$($item.Min)" @('taskbar', 'tray')
+        if (-not $item.Custom -and $Catalog.Contains("$($item.Key)")) { $list += [ordered]@{ app = (Select-Known "$($item.Key)" $Catalog.Keys); minimized = $min }; continue }
+        $file = "$($item.Path)".Split('\')[-1]
+        # With your name in it, the name of the file stays here too.
+        if ((Hide-OwnNames $file) -cne $file) { $file = '' }
+        $label = Format-ShareName (Hide-OwnNames "$($item.Label)") 40
+        $exe = Format-ShareExe $file
+        if (-not $label -and $exe) { $label = Format-ShareName $exe.Substring(0, $exe.Length - 4) 40 }
+        if ($label) { $list += [ordered]@{ name = $label; exe = $exe; minimized = $min } }
+    }
+    $name = Format-ShareName (Hide-OwnNames "$($Mode.Name)") $MaxModeName
+    if (-not $name) { $name = 'Shared mode' }
+    $sim = Select-Known "$($Mode.Sim)" $Sims.Keys
+    $text = Format-ShareJson ([ordered]@{
+        raceMode = 'mode'; format = $ShareFormat; version = $AppVersion
+        mode = [ordered]@{
+            name = $name; icon = (Select-Known "$($Mode.Icon)" $ModeIcons); headset = [bool]$Mode.Headset
+            screen = (Format-ShareScreen "$($Mode.Screen)"); scale = (Format-ShareScale "$($Mode.Scale)")
+            sim = $sim; simStart = [bool]($sim -and $Mode.SimStart); quiet = [bool]$Mode.Quiet
+            apps = $list
+        }
+    })
+    # Everything above is cleaned, so this can only be a mistake in Race Mode itself.
+    if ($text.Contains('\')) { throw 'Race Mode could not leave out everything personal, so no file was made.' }
+    return $text
+}
+
+# Written next to it first, so a full disk never leaves half a file or spoils the one that was there.
+function Write-ShareFile([string]$Path, [string]$Text) {
+    $temp = "$Path.part"
+    try {
+        [System.IO.File]::WriteAllText($temp, $Text, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $temp -Destination $Path -Force -ErrorAction Stop
+    } catch {
+        $why = Get-PlainReason $_
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+        throw "Windows did not let Race Mode save the file there. Pick another folder. ($why)"
+    }
+}
+
+function Get-ShareFileName([string]$Name) { return "$(Get-FileTitle (Hide-OwnNames $Name) @()).racemode" }
+function Get-BackupFileName { return "Race Mode backup $((Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)).racemode" }
+
+# ---------------- reading a file ----------------
+
+function Read-ShareFile([string]$Path) {
+    $stream = $null
+    try {
+        $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $size = $stream.Length
+        if ($size -le $ShareLimits.backup.Size) {
+            $bytes = New-Object byte[] ([int]$size)
+            $have = 0
+            while ($have -lt $size) {
+                $got = $stream.Read($bytes, $have, [int]$size - $have)
+                if ($got -le 0) { break }
+                $have += $got
+            }
+        }
+    } catch { throw "Race Mode could not open that file. $(Get-PlainReason $_)" }
+    finally { if ($stream) { $stream.Dispose() } }
+    if ($size -gt $ShareLimits.backup.Size) { throw $ShareTooBig }
+    return [System.Text.Encoding]::UTF8.GetString($bytes, 0, $have).TrimStart([char]0xFEFF)
+}
+
+# Looks at the outline of the text only, before anything reads it: how deep it goes and how much is in it.
+function Test-ShareShape([string]$Text, $Limit) {
+    if ($Text.Length -gt $Limit.Size) { return $false }
+    $marks = [regex]::Replace($Text, '"(?>[^"\\]*(?:\\.[^"\\]*)*)(?:"|\\?\z)', '', [System.Text.RegularExpressions.RegexOptions]::Singleline) -replace '[^\[\]{},]', ''
+    if ($marks.Length -gt 3 * $Limit.Values) { return $false }
+    $depth = 0
+    $values = 0
+    foreach ($mark in $marks.ToCharArray()) {
+        if ($mark -eq ',') { $values++ }
+        elseif ($mark -eq '{' -or $mark -eq '[') { $depth++; $values++; if ($depth -gt $Limit.Depth) { return $false } }
+        else { $depth-- }
+    }
+    return ($values -le $Limit.Values)
+}
+
+# What a file holds: Kind 'mode' with Mode, or Kind 'backup' with Files (the checked text of each part,
+# $null for one that was not there). Stops with a plain message if it cannot be used. Changes nothing.
+function Read-ShareText([string]$Text) {
+    if (-not "$Text".Trim()) { throw $ShareNoFile }
+    if ($Text.Length -gt $ShareLimits.backup.Size) { throw $ShareTooBig }
+    if ($Text.TrimStart()[0] -ne '{') { throw $ShareNoFile }
+    if (-not (Test-ShareShape $Text $ShareLimits.backup)) { throw $ShareDamaged }
+    try { $data = ConvertFrom-Json -InputObject $Text } catch { throw $ShareDamaged }
+    if (-not (Test-JsonObject $data)) { throw $ShareNoFile }
+    $kind = Select-Known $data.raceMode @('backup', 'mode')
+    if (-not $kind) { throw $ShareNoFile }
+    if ($data.format -isnot [int] -and $data.format -isnot [long]) { throw $ShareDamaged }
+    if ($data.format -gt $ShareFormat) { throw $ShareNewer }
+    if ($data.format -lt 1) { throw $ShareDamaged }
+    if ($kind -eq 'mode') {
+        if (-not (Test-ShareShape $Text $ShareLimits.mode)) { throw $ShareTooBig }
+        return @{ Kind = 'mode'; Mode = (Read-SharedMode $data.mode) }
+    }
+    if (-not (Test-JsonObject $data.files)) { throw $ShareDamaged }
+    $files = [ordered]@{}
+    # Only the names in this list are ever written, whatever the file says.
+    foreach ($name in $BackupParts.Keys) {
+        $part = $data.files.PSObject.Properties[$name]
+        if (-not $part) { continue }                                    # made before Race Mode had it: what you have stays
+        if ($null -eq $part.Value) { $files[$name] = $null; continue }
+        $clean = ''
+        try { $clean = & $BackupParts[$name] $part.Value $name } catch { if ($name -eq 'settings.json') { throw } }
+        if ($clean) { $files[$name] = "$clean" }
+    }
+    # The graphics of a sim are kept twice. An old one left next to a loaded one could win.
+    foreach ($sim in @($SimGfx.Keys)) {
+        $both = "graphics-$sim.json", "graphics-$sim-copy.json"
+        $good = @($both | Where-Object { $files[$_] })
+        if ($good.Count -eq 1) { foreach ($name in $both) { $files[$name] = $files[$good[0]] } }
+        elseif (-not $good.Count -and ($files.Contains($both[0]) -ne $files.Contains($both[1]))) { foreach ($name in $both) { $files.Remove($name) } }
+    }
+    if (-not $files['settings.json']) { throw 'That backup has no settings in it, so nothing was changed.' }
+    $settings = ConvertFrom-Json -InputObject $files['settings.json']
+    return @{
+        Kind = 'backup'; Files = $files; Made = "$(@($data.made | Where-Object { $_ -is [string] -and $_ -match '^\d{4}-\d\d-\d\d\z' }) -join '')"
+        Modes = @($settings.modes.PSObject.Properties).Count; Apps = @($settings.apps | Where-Object { $_ }).Count
+    }
+}
+
+# The mode in a shared file, with only what Race Mode knows. All the rest is dropped here.
+function Read-SharedMode($Data) {
+    if (-not (Test-JsonObject $Data)) { throw $ShareDamaged }
+    $mode = @{ Name = (Format-ShareName $Data.name $MaxModeName); Icon = (Select-Known $Data.icon $ModeIcons); Headset = ($Data.headset -is [bool] -and $Data.headset)
+        Screen = (Format-ShareScreen $Data.screen); Scale = (Format-ShareScale $Data.scale); Sim = (Select-Known $Data.sim $Sims.Keys)
+        SimStart = ($Data.simStart -is [bool] -and $Data.simStart); Quiet = ($Data.quiet -is [bool] -and $Data.quiet); Known = @(); Own = @(); Strange = @() }
+    if (-not $mode.Name) { $mode.Name = 'Shared mode' }
+    if (-not $mode.Icon) { $mode.Icon = 'wheel' }
+    if ($null -ne $Data.apps -and $Data.apps -isnot [array]) { throw $ShareDamaged }
+    $seen = @{}
+    foreach ($item in @($Data.apps | Where-Object { Test-JsonObject $_ } | Select-Object -First $ShareMaxApps)) {
+        $min = Select-Known $item.minimized @('taskbar', 'tray')
+        if ($item.app -is [string]) {
+            $key = Select-Known $item.app $Catalog.Keys
+            if (-not $key) { $mode.Strange += Format-ShareName $item.app 40; continue }     # a newer Race Mode knows more apps
+            if ($seen[$key]) { continue }
+            $seen[$key] = $true
+            $mode.Known += @{ Key = $key; Min = $min }
+            continue
+        }
+        $exe = Format-ShareExe $item.exe
+        $label = Format-ShareName $item.name 40
+        if (-not $label -and $exe) { $label = Format-ShareName $exe.Substring(0, $exe.Length - 4) 40 }
+        if (-not $label -or $seen["$label|$exe"]) { continue }
+        $seen["$label|$exe"] = $true
+        $mode.Own += @{ Label = $label; Exe = $exe; Min = $min }
+    }
+    return $mode
+}
+
+# ---------------- checking a backup ----------------
+
+# Your own file, but it can be damaged or somebody else's. Each of these gives the text to save, or ''
+# to leave what you have alone. What is right is kept exactly as it was.
+
+function Set-JsonPart($Object, [string]$Name, $Value) {
+    $part = $Object.PSObject.Properties[$Name]
+    if ($part) { $part.Value = $Value }
+}
+
+# Where a program is: an .exe with its whole path, or the Start menu's ID of a Store app. Else ''.
+function Format-BackupPath($Value) {
+    if ($Value -isnot [string] -or $Value.Length -gt 1000) { return '' }
+    if ($Value -match '^shell:AppsFolder\\[\w.-]+![\w.-]+\z') { return $Value }
+    if ($Value -notmatch '^([A-Za-z]:\\|\\\\[^\\/])[^"<>|*?/\x00-\x1F]*\.exe\z' -or (Get-PickProblem $Value)) { return '' }
+    return $Value
+}
+
+function ConvertTo-CleanSettings($Data) {
+    if (-not (Test-JsonObject $Data) -or -not (Test-JsonObject $Data.modes)) { throw 'The settings in that backup are damaged, so nothing was changed.' }
+    $names = @()
+    $usable = 0
+    foreach ($part in @($Data.modes.PSObject.Properties)) {
+        $mode = $part.Value
+        if (-not (Test-JsonObject $mode)) { $Data.modes.PSObject.Properties.Remove($part.Name); continue }
+        if ($part.Name -match '^\w{2,12}\z') { $usable++ }
+        $name = Format-BackupText $mode.name 200
+        if ($name.Trim()) { $name = Get-FreeName $name $names; $names += $name }
+        Set-JsonPart $mode 'name' $name
+        if ("$($mode.screen)" -notmatch '^[0-9]{1,5},[0-9]{1,5},[0-9]{1,4}\z') { Set-JsonPart $mode 'screen' '' }
+        if (-not (Format-ShareScale $mode.scale)) { Set-JsonPart $mode 'scale' '' }
+        Set-JsonPart $mode 'sim' (Select-Known $mode.sim $Sims.Keys)
+        if (-not (Test-JsonObject $mode.profiles)) { Set-JsonPart $mode 'profiles' ([ordered]@{}) }
+        else { foreach ($one in @($mode.profiles.PSObject.Properties)) { $one.Value = Format-BackupText "$($one.Value)" 200 } }
+        foreach ($device in 'soundOut', 'soundIn') {
+            $value = $mode.$device
+            if (-not $value) { continue }
+            if (-not (Test-JsonObject $value) -or @($value.Id, $value.Name | Where-Object { $null -ne $_ -and ($_ -isnot [string] -or $_.Length -gt 300) }).Count) { Set-JsonPart $mode $device $null }
+        }
+    }
+    if (-not $usable) { throw 'That backup has no modes in it, so nothing was changed.' }
+    $rows = @()
+    $seen = @{}
+    foreach ($row in @($Data.apps | Where-Object { Test-JsonObject $_ } | Select-Object -First 500)) {
+        $key = "$($row.key)"
+        if ($key -notmatch '^\w{1,40}\z' -or $seen[$key]) { continue }
+        $seen[$key] = $true
+        Set-JsonPart $row 'path' (Format-BackupPath $row.path)          # a known app without one is looked for again
+        Set-JsonPart $row 'label' (Format-BackupText $row.label 200)
+        Set-JsonPart $row 'opensOn' (Format-BackupText $row.opensOn 1000)
+        $rows += $row
+    }
+    Set-JsonPart $Data 'apps' ([object[]]$rows)
+    return (Format-ShareJson $Data)
+}
+
+function ConvertTo-CleanPicks($Data) {
+    if (-not (Test-JsonObject $Data)) { return '' }
+    $picks = [ordered]@{}
+    if (Test-JsonObject $Data.picks) { foreach ($one in $Data.picks.PSObject.Properties) { if ($one.Name -match '^\w{1,40}\z') { $picks[$one.Name] = ($one.Value -eq $true) } } }
+    $own = @(foreach ($one in @($Data.own | Where-Object { Test-JsonObject $_ } | Select-Object -First 200)) {
+        $path = Format-BackupPath $one.path
+        if ("$($one.key)" -match '^\w{1,40}\z' -and $path -like '*.exe') { [ordered]@{ key = "$($one.key)"; label = (Format-BackupText $one.label 200); path = $path } }
+    })
+    return (Format-ShareJson ([ordered]@{ notify = ($Data.notify -ne $false); picks = $picks; own = $own }))
+}
+
+# Both sets of graphics. Which one is in the game now is not known on this PC, and starting from now keeps
+# what LMU did before from being saved over them.
+function ConvertTo-CleanLmu($Data) {
+    if (-not (Test-JsonObject $Data)) { return '' }
+    $new = [ordered]@{ inPlace = ''; switched = "$([datetime]::UtcNow.Ticks)"; VR = $null; Monitor = $null }
+    foreach ($name in 'VR', 'Monitor') {
+        if (-not (Test-JsonObject $Data.$name)) { continue }
+        $values = [ordered]@{}
+        foreach ($one in $Data.$name.PSObject.Properties) { if ($LmuKeys -contains $one.Name -and "$($one.Value)" -cmatch "^($LmuValue)\z") { $values[$one.Name] = "$($one.Value)" } }
+        if ($values.Count) { $new[$name] = $values }
+    }
+    return (Format-ShareJson $new)
+}
+
+# The same for the other sims. A set is only taken if it is a whole one of that sim's graphics.
+function ConvertTo-CleanGfx($Data, [string]$Name) {
+    $sim = $Name.Split([char[]]'-.')[1]
+    if (-not (Test-JsonObject $Data) -or -not $SimGfx.Contains($sim)) { return '' }
+    $store = New-SimGfxStore
+    if ("$($Data.turn)" -match '^[0-9]{1,9}\z') { $store.Turn = [long]"$($Data.turn)" }
+    foreach ($kind in 'VR', 'Monitor') {
+        $set = $Data.$kind
+        if ($set -isnot [string] -or -not $set) { continue }
+        try {
+            $bytes = [Convert]::FromBase64String($set)
+            if ($sim -eq 'ACC') { $bytes = [System.Text.Encoding]::Unicode.GetBytes("{`"graphicOptions`": $([System.Text.Encoding]::UTF8.GetString($bytes))}") }
+            if ((Get-SimGfxSet $sim $bytes) -ceq $set) { $store[$kind] = $set }
+        } catch { }
+    }
+    if (-not $store.VR -and -not $store.Monitor) { return '' }
+    $store.Doubt = 'loaded'         # tells that what is in the game now was not saved for a mode yet
+    return (Format-ShareJson ([ordered]@{ turn = $store.Turn; inPlace = ''; pending = ''; doubt = $store.Doubt; VR = $store.VR; Monitor = $store.Monitor; sum = (Get-SimGfxStoreSum $store) }))
+}
+
+function ConvertTo-CleanStyle($Data) { return (Select-Known "$(@($Data)[0])" @(Get-StyleNames)) }
+
+function ConvertTo-CleanKeys($Data) { return (@(@($Data) | Where-Object { $_ -is [string] -and $_ -match '^\w{1,40}\z' } | Select-Object -First 500) -join "`r`n") }
+
+# ---------------- loading a backup ----------------
+
+# Keeps what you have now, as a backup you can load again. Returns where it is, or '' if there is nothing yet.
+function Save-KeptCopy {
+    if (-not (Test-Path -LiteralPath $SettingsFile)) { return '' }
+    $folder = [System.IO.Path]::Combine($SettingsDir, $BackupKept)
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $title = "Before $((Get-Date).ToString('yyyy-MM-dd HH-mm-ss-fff', [System.Globalization.CultureInfo]::InvariantCulture))"
+    $file = [System.IO.Path]::Combine($folder, "$title.racemode")
+    try {
+        $text = New-BackupText
+        [void](Read-ShareText $text)
+        Write-ShareFile $file $text
+    } catch {
+        # Settings that cannot be read are kept as the files they are.
+        $file = [System.IO.Path]::Combine($folder, $title)
+        [void][System.IO.Directory]::CreateDirectory($file)
+        foreach ($name in $BackupParts.Keys) {
+            $from = [System.IO.Path]::Combine($SettingsDir, $name)
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination ([System.IO.Path]::Combine($file, $name)) -ErrorAction Stop }
+        }
+    }
+    # The ten newest are kept.
+    try {
+        Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -like 'Before 2*' } | Sort-Object Name -Descending | Select-Object -Skip 10 |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    } catch { }
+    return $file
+}
+
+# Puts the parts of a backup in place, all of them or none. Returns where your earlier settings are kept.
+function Restore-Backup($Files) {
+    try { $kept = Save-KeptCopy } catch { throw "Your settings as they are now could not be kept first, so nothing was changed. $(Get-PlainReason $_)" }
+    $before = @{}
+    $moved = @()
+    try {
+        foreach ($name in @($Files.Keys)) {
+            $file = [System.IO.Path]::Combine($SettingsDir, $name)
+            $before[$name] = $(if (Test-Path -LiteralPath $file) { , [System.IO.File]::ReadAllBytes($file) } else { $null })
+        }
+        [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+        # All of it is written before anything is replaced.
+        foreach ($name in @($Files.Keys)) {
+            if ($null -ne $Files[$name]) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($SettingsDir, "$name.new"), $Files[$name], (New-Object System.Text.UTF8Encoding($false))) }
+        }
+        foreach ($name in @($Files.Keys)) {
+            $file = [System.IO.Path]::Combine($SettingsDir, $name)
+            $moved += $name
+            if ($null -ne $Files[$name]) { Move-Item -LiteralPath "$file.new" -Destination $file -Force -ErrorAction Stop }
+            elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
+        }
+        Import-Settings
+        if (-not $script:Configured) { throw 'Race Mode could not read the settings in it.' }
+        Import-QuietPicks
+    } catch {
+        $why = Get-PlainReason $_
+        $stuck = @()
+        foreach ($name in $moved) {
+            $file = [System.IO.Path]::Combine($SettingsDir, $name)
+            try {
+                if ($null -ne $before[$name]) { [System.IO.File]::WriteAllBytes($file, $before[$name]) }
+                elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
+            } catch { $stuck += $name }
+        }
+        if ($moved.Count) { try { Import-Settings; Import-QuietPicks } catch { } }
+        if ($stuck.Count) { throw "The backup could not be loaded, and not everything could be put back. Your earlier settings are in $kept ($why)" }
+        throw "The backup could not be loaded, so everything was left as it was. $why"
+    } finally {
+        foreach ($name in @($Files.Keys)) { Remove-Item -LiteralPath ([System.IO.Path]::Combine($SettingsDir, "$name.new")) -Force -ErrorAction SilentlyContinue }
+    }
+    return $kept
+}
+
+# ---------------- adding a shared mode ----------------
+
+# Looks on this PC for a program somebody added, by its file name. Only among installed programs and
+# shortcuts, never in loose downloads.
+function Find-SharedExe([string]$Exe) {
+    if (-not $Exe) { return $null }
+    $paths = @(Get-ShortcutList | ForEach-Object { "$($_.Target)" })
+    foreach ($record in @(Get-InstallRecords)) {
+        $paths += "$($record.Icon)"
+        if ("$($record.Folder)".TrimEnd('\').Length -gt 3) { $paths += "$($record.Folder)".TrimEnd('\') + "\$Exe" }
+    }
+    foreach ($path in $paths) {
+        try {
+            if ($path.Split('\')[-1] -ne $Exe -or $path -notmatch '^[A-Za-z]:\\' -or $path -like '*\Downloads\*' -or (Get-PickProblem $path)) { continue }
+            if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
+        } catch { }
+    }
+    return $null
+}
+
+# What the program calls itself, not what the file from somebody else calls it.
+function Get-ProgramLabel([string]$Path) {
+    try {
+        $about = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileDescription
+        if ($about -and $about.Trim()) { return $about.Trim() }
+    } catch { }
+    return (Get-ExeName $Path)
+}
+
+# Works out what a shared mode becomes on this PC. Changes nothing.
+#   $Order = the IDs of the modes there are, $Names = what they are called, $Listed = the apps in the list
+#   (Key, Label, Path, Url, Names), $Screen = what the main screen can do ("w,h,hz"), empty if unknown.
+# Known apps found here are ticked. Programs somebody added are listed at most, and wait for your tick.
+function Merge-SharedMode($Shared, $Order, $Names, $Listed, $Screen) {
+    if (@($Order).Count -ge $MaxModes) { throw "You already have $MaxModes modes, and that is the most there can be. Delete one first." }
+    do { $id = New-ModeId } while (@($Order) -contains $id)
+    $mode = New-Mode (Get-FreeName $Shared.Name @($Names)) $Shared.Icon
+    $mode.Headset = [bool]$Shared.Headset
+    $mode.Scale = $Shared.Scale
+    $mode.Sim = $Shared.Sim
+    $plan = @{ Id = $id; Mode = $mode; On = @{}; Min = @{}; New = @(); Missing = @($Shared.Strange); Waiting = @(); Notes = @() }
+    if ($Shared.Screen) {
+        if (-not @($Screen).Count -or @($Screen) -contains $Shared.Screen) { $mode.Screen = $Shared.Screen }
+        else {
+            $mode.Scale = ''
+            $plan.Notes += "Your screen cannot do $((Format-Screen $Shared.Screen) -replace '  ', ' '), so this mode leaves the screen as it is."
+        }
+    }
+    # Both do something on their own, so they wait for you.
+    if ($Shared.SimStart -and $mode.Sim) { $plan.Notes += 'It also started the sim. Tick that in Setup if you want it.' }
+    if ($Shared.Quiet) {
+        if ($script:QuietChosen) { $mode.Quiet = $true } else { $plan.Notes += 'It also turned on Quiet PC. Tick that in Setup to see what it would close.' }
+    }
+    $none = @{}
+    foreach ($one in @($Order)) { $none[$one] = $false }
+    foreach ($app in @($Shared.Known)) {
+        $key = $app.Key
+        $have = @($Listed | Where-Object { $_.Key -eq $key })
+        if ($have.Count) {
+            if (-not $have[0].Url -and -not (Resolve-AppPath $have[0].Path)) { $plan.Missing += $Catalog[$key].Label; continue }
+            $plan.On[$key] = $true
+            $plan.Min[$key] = $app.Min
+            continue
+        }
+        $entry = $null
+        try { $entry = Find-KnownApp $key } catch { Write-Log "Could not look for $($Catalog[$key].Label): $($_.Exception.Message)" }
+        Update-Ui
+        if (-not $entry) { $plan.Missing += $Catalog[$key].Label; continue }
+        # New to your list, so none of your own modes starts opening it.
+        $entry.On = $none.Clone()
+        $entry.On[$id] = $true
+        $entry.Min = @{ $id = $app.Min }
+        $plan.New += @{ Key = $key; Entry = $entry }
+    }
+    foreach ($app in @($Shared.Own)) {
+        if (-not $app.Exe) { $plan.Missing += $app.Label; continue }
+        $name = $app.Exe.Substring(0, $app.Exe.Length - 4)
+        $have = @(@($Listed) + @($plan.New | ForEach-Object { @{ Key = $_.Key; Label = $_.Entry.Label; Names = $_.Entry.Processes } }) | Where-Object { $_ -and (Test-NameMatch $name $_.Names) })
+        if ($have.Count) {
+            $key = $have[0].Key
+            if (-not $plan.On[$key] -and -not @($plan.New | Where-Object { $_.Key -eq $key }).Count) { $plan.Min[$key] = $app.Min; $plan.Waiting += $have[0].Label }
+            continue
+        }
+        $path = Find-SharedExe $app.Exe
+        Update-Ui
+        if (-not $path) { $plan.Missing += $app.Label; continue }
+        $entry = New-CustomEntry (Get-ProgramLabel $path) $path
+        $entry.On = $none.Clone()
+        $entry.On[$id] = $false
+        $entry.Min = @{ $id = $app.Min }
+        $plan.New += @{ Key = 'my_' + [guid]::NewGuid().ToString('N').Substring(0, 8); Entry = $entry }
+        $plan.Waiting += $entry.Label
+    }
+    $plan.Missing = @($plan.Missing | Where-Object { $_ } | Select-Object -Unique)
+    $plan.Waiting = @($plan.Waiting | Where-Object { $_ } | Select-Object -Unique)
+    return $plan
+}
+
+# What to tell you about it.
+function Get-SharedNote($Plan) {
+    $lines = @("$($Plan.Mode.Name) is added. Look it over, then press Save.")
+    if ($Plan.Missing.Count) { $lines += "Not found on this PC, so left out: $(Join-ShareNames $Plan.Missing)." }
+    if ($Plan.Waiting.Count) { $lines += "Not one of the apps Race Mode knows, so not ticked: $(Join-ShareNames $Plan.Waiting). Tick it in the list only if you know it." }
+    return ((@($lines) + @($Plan.Notes)) -join "`n`n")
+}
+
+# Puts it in Setup next to your own modes. Save keeps it, Cancel drops it.
+function Add-SharedMode($Shared) {
+    Save-ModeDraft
+    $order = @($script:DraftOrder)
+    $was = $script:SetupMode
+    $rows = @($script:Ui.AppList.Children)
+    $names = @($order | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
+    $listed = @($rows | ForEach-Object { @{ Key = $_.Tag.Key; Label = $_.FindName('AppName').Text; Path = $_.Tag.Path; Url = $_.Tag.Url; Names = $_.Tag.Names } })
+    $can = @()
+    try { $can = @([RaceDisplay]::Modes()) } catch { }
+    $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
+    $script:Ui.OptionsPage.IsEnabled = $false      # no clicks while searching
+    $id = ''
+    try {
+        Reset-Search
+        $plan = Merge-SharedMode $Shared $order $names $listed $can
+        $id = $plan.Id
+        Set-DraftScreens $plan.Mode
+        $script:Drafts[$id] = $plan.Mode
+        $script:DraftOrder = @($order + $id)
+        foreach ($row in $rows) {
+            $key = $row.Tag.Key
+            $min = $(if ($plan.Min.ContainsKey($key)) { $plan.Min[$key] } else { "$($row.Tag.Min[$order[0]])" })
+            if ($min -eq 'tray' -and (-not (Test-CanTray $key $row.Tag) -or (Test-XQuits $key))) { $min = 'taskbar' }
+            $row.Tag.On[$id] = [bool]$plan.On[$key]
+            $row.Tag.Min[$id] = "$min"
+        }
+        $script:SetupMode = $id
+        foreach ($new in $plan.New) { Add-AppRow $new.Key $new.Entry }
+        Build-ModeTabs
+        Close-OptionsPage
+        Show-ModeDraft $id
+    } catch {
+        $why = Get-PlainReason $_
+        # Setup goes back to how it was.
+        if ($id) {
+            $script:DraftOrder = $order
+            $script:SetupMode = $was
+            $script:Drafts.Remove($id)
+            foreach ($row in @($script:Ui.AppList.Children)) {
+                if ($rows -notcontains $row) { $script:Ui.AppList.Children.Remove($row); continue }
+                $row.Tag.On.Remove($id)
+                $row.Tag.Min.Remove($id)
+            }
+            try { Build-ModeTabs; Show-ModeDraft $was } catch { }
+        }
+        Show-Note "The mode was not added. $why"
+        return
+    } finally {
+        $script:Ui.OptionsPage.IsEnabled = $true
+        $script:Window.Cursor = $null
+    }
+    Show-Note (Get-SharedNote $plan)
+}
+
+# ---------------- the three buttons ----------------
+
+$ShareFilter = 'Race Mode files|*.racemode'
+
+# Where to save a file, or '' if it was cancelled.
+function Read-SavePlace([string]$Title, [string]$Name) {
+    $pick = New-Object Microsoft.Win32.SaveFileDialog
+    $pick.Title = $Title
+    $pick.Filter = $ShareFilter
+    $pick.DefaultExt = '.racemode'
+    $pick.InitialDirectory = $DocumentsDir
+    $pick.FileName = $Name
+    if ($pick.ShowDialog($script:Window) -ne $true) { return '' }
+    return $pick.FileName
+}
+
+function Read-OpenPlace {
+    $pick = New-Object Microsoft.Win32.OpenFileDialog
+    $pick.Title = 'Pick a backup or a shared mode'
+    $pick.Filter = $ShareFilter
+    $pick.InitialDirectory = $DocumentsDir
+    if ($pick.ShowDialog($script:Window) -ne $true) { return '' }
+    return $pick.FileName
+}
+
+function Read-YesNo([string]$Text) {
+    $answer = [System.Windows.MessageBox]::Show($script:Window, $Text, 'Race Mode', [System.Windows.MessageBoxButton]::YesNo,
+        [System.Windows.MessageBoxImage]::Question, [System.Windows.MessageBoxResult]::No)
+    return ($answer -eq [System.Windows.MessageBoxResult]::Yes)
+}
+
+# Drawn with the current style's own colors and buttons.
+$ShareChoiceXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Share a mode" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
+    <StackPanel Width="380">
+      <TextBlock Text="Share a mode" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+      <TextBlock Text="Which one? The file leaves out your name and folders." FontSize="14" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource Text}"/>
+      <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="Choices"/>
+      </ScrollViewer>
+      <Button x:Name="NoButton" Style="{DynamicResource Pill}" Height="36" Margin="0,14,0,0" Content="Cancel" IsCancel="True"/>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+# The box with a button for each mode, not yet shown, and where the answer lands: its ID, or ''.
+function New-ShareBox {
+    $box = [System.Windows.Markup.XamlReader]::Parse($ShareChoiceXaml)
+    $box.Resources.MergedDictionaries.Add($script:Window.Resources)
+    $box.FontFamily = $script:Window.FontFamily
+    $pick = @{ Value = '' }
+    $buttons = @()
+    foreach ($id in $script:DraftOrder) {
+        $button = New-Object System.Windows.Controls.Button
+        $button.Uid = $id
+        $button.Height = 42
+        $button.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+        # In a TextBlock of its own, because a button takes _ for the mark of a shortcut key.
+        $label = New-Object System.Windows.Controls.TextBlock
+        $label.Text = Get-TabText $script:Drafts[$id].Name
+        $button.Content = $label
+        $button.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, 'Pill')
+        $button.Add_Click({ $pick.Value = $this.Uid; $box.Close() }.GetNewClosure())
+        [void]$box.FindName('Choices').Children.Add($button)
+        $buttons += $button
+    }
+    $box.FindName('NoButton').Add_Click({ $box.Close() }.GetNewClosure())
+    Initialize-Dialog @($buttons + $box.FindName('NoButton'))
+    return @{ Window = $box; Pick = $pick }
+}
+
+function Read-ShareChoice {
+    if (@($script:DraftOrder).Count -eq 1) { return $script:DraftOrder[0] }
+    $ask = New-ShareBox
+    $ask.Window.Owner = $script:Window
+    [void]$ask.Window.ShowDialog()
+    return $ask.Pick.Value
+}
+
+# "Save a backup".
+function Save-Backup {
+    try {
+        $text = New-BackupText
+        [void](Read-ShareText $text)            # a backup that cannot be loaded is no backup
+    } catch { Show-Note "No backup was made. $(Get-PlainReason $_)"; return }
+    $file = Read-SavePlace 'Save a backup of Race Mode' (Get-BackupFileName)
+    if (-not $file) { return }
+    try { Write-ShareFile $file $text } catch { Show-Note (Get-PlainReason $_); return }
+    Write-Log "Backup saved: $($file.Split('\')[-1])"
+    Show-Note "Backup saved in $file`n`nIt has all your modes, apps and options as you last saved them. Keep it for yourself, because it shows where your programs are. For a friend, use Share a mode."
+}
+
+# "Share a mode": as it is in Setup now, saved or not.
+function Save-SharedMode {
+    Save-ModeDraft
+    $id = Read-ShareChoice
+    if (-not $id) { return }
+    $draft = $script:Drafts[$id]
+    $items = @(foreach ($row in $script:Ui.AppList.Children) {
+        if ($row.Tag.On[$id]) { @{ Key = $row.Tag.Key; Label = $row.FindName('AppName').Text; Path = $row.Tag.Path; Custom = $row.Tag.Custom; Min = $row.Tag.Min[$id] } }
+    })
+    try {
+        $text = New-ShareText $draft $items
+        $shared = (Read-ShareText $text).Mode
+    } catch { Show-Note "No file was made. $(Get-PlainReason $_)"; return }
+    $file = Read-SavePlace 'Share a mode' (Get-ShareFileName $draft.Name)
+    if (-not $file) { return }
+    try { Write-ShareFile $file $text } catch { Show-Note (Get-PlainReason $_); return }
+    Write-Log "Mode shared: $($file.Split('\')[-1])"
+    $apps = Join-ShareNames (@($shared.Known | ForEach-Object { $Catalog[$_.Key].Label }) + @($shared.Own | ForEach-Object { $_.Label }))
+    if (-not $apps) { $apps = 'none' }
+    Show-Note "Saved in $file`n`nSend that file to a friend. They press Load a file in Options.`n`nIn it: the mode `"$($shared.Name)`", its screen and sim, and the names of its apps ($apps). Not in it: folders, sound devices, app profiles, your user name and your PC's name."
+}
+
+# "Load a file": a backup or a shared mode, whichever it is.
+function Open-ShareFile {
+    if ($script:Busy) { return }
+    $file = Read-OpenPlace
+    if (-not $file) { return }
+    try { $got = Read-ShareText (Read-ShareFile $file) } catch { Show-Note (Get-PlainReason $_); return }
+    if ($got.Kind -eq 'mode') { Add-SharedMode $got.Mode; return }
+    Open-Backup $got
+}
+
+function Open-Backup($Got) {
+    $what = "$($Got.Modes) $(if ($Got.Modes -eq 1) { 'mode' } else { 'modes' }) and $($Got.Apps) $(if ($Got.Apps -eq 1) { 'app' } else { 'apps' })"
+    if ($Got.Made) { $what += ", saved on $($Got.Made)" }
+    $text = "Load this backup? It has $what.`n`nIt replaces all your modes, apps and options. What you have now is kept first, in`n$([System.IO.Path]::Combine($SettingsDir, $BackupKept))`n`nA backup decides which programs Race Mode starts, so only load one you made yourself."
+    if (-not (Read-YesNo $text)) { return }
+    $keys = $script:VrKey
+    $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
+    $script:Ui.OptionsPage.IsEnabled = $false
+    try { $kept = Restore-Backup $Got.Files }
+    catch { Show-Note (Get-PlainReason $_); return }
+    finally {
+        $script:Ui.OptionsPage.IsEnabled = $true
+        $script:Window.Cursor = $null
+    }
+    # From here on it is loaded. The same as after Save in Setup, plus the style.
+    Clear-LeftAdmin
+    Set-LastMode ''
+    Close-Setup
+    $script:Ui.StatusText.Text = 'Backup loaded. Pick a mode'
+    Write-Log 'Backup loaded.'
+    Update-ModeShortcuts @()
+    if ($keys -cne $script:VrKey) { Update-VrKeys }
+    if (-not $script:CheckUpdates) {
+        $script:Update = $null
+        $script:UpdateDownload = $null
+        $script:Ui.UpdateButton.Visibility = 'Collapsed'
+    } elseif (-not $NoShow) { Start-UpdateCheck }
+    $note = 'Backup loaded.'
+    if ($kept) { $note += "`n`nWhat you had before is kept in`n$kept`nLoad that file to go back." }
+    $lost = @($script:AppOrder | Where-Object { -not (Find-AppTarget $Apps[$_]) } | ForEach-Object { $Apps[$_].Label })
+    if ($lost.Count) { $note += "`n`nNot found on this PC: $(Join-ShareNames $lost). Remove them in Setup, or add them again." }
+    Show-Note $note
+    $style = Read-StyleChoice
+    if (-not $style) { $style = $DefaultStyle }
+    if (@(Get-StyleNames) -contains $style) { Switch-Style $style }       # closes the window and opens it in that style
+}
+
 # ===================== PROBLEM REPORT =====================
 
 # Takes your Windows user name and PC name out of text that will be shared.
@@ -3392,6 +5422,8 @@ function Invoke-RigMode([string]$ModeName) {
     # Back from "Back to normal screen": the apps are still this mode's. Set the screen, close nothing.
     if ((Test-ScreenOnly) -and (Get-LastMode) -eq $ModeName) {
         Switch-LmuGraphics $ModeName
+        Switch-SimGraphics $ModeName
+        Switch-ModeSound $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
         if ($want.Quiet) { Start-ModeQuiet }
@@ -3400,17 +5432,25 @@ function Invoke-RigMode([string]$ModeName) {
             Write-Log 'Opening only what is not running:'
             Open-RigApps $missing $targets $ModeName
         }
+        Start-ModeSim $ModeName
         return
     }
 
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
+        Switch-SimGraphics $ModeName
+        Switch-ModeSound $ModeName
         if ($want.Quiet) { Start-ModeQuiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
-        if ($missing.Count -eq 0) { Write-Log "Already in $($want.Name). Nothing to do."; return }
+        if ($missing.Count -eq 0) {
+            Write-Log "Already in $($want.Name). All its apps are open."
+            Start-ModeSim $ModeName
+            return
+        }
         Write-Log "Already in $($want.Name). Opening only what is not running:"
         Open-RigApps $missing $targets $ModeName
+        Start-ModeSim $ModeName
         return
     }
     # Right after the PC has started, whatever is open (SimHub starting with Windows, for example)
@@ -3426,6 +5466,8 @@ function Invoke-RigMode([string]$ModeName) {
     # Headset software has no use on the monitor. Apps that Monitor mode opens are left alone.
     if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     Switch-LmuGraphics $ModeName
+    Switch-SimGraphics $ModeName
+    Switch-ModeSound $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
@@ -3435,6 +5477,7 @@ function Invoke-RigMode([string]$ModeName) {
     if ($screenOk) { Set-LastMode $ModeName }
     # Last, so that it never holds up your apps. Between two modes that want it, it stays on.
     if ($want.Quiet) { Start-ModeQuiet } else { Stop-Quiet }
+    Start-ModeSim $ModeName
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
     else { Write-Log 'READY TO RACE.' }
@@ -3453,6 +5496,8 @@ function Invoke-SwitchScreen {
     $want = $Screens[$id]
     Set-ScreenOnly
     Switch-LmuGraphics $id
+    Switch-SimGraphics $id
+    Restore-ModeSound
     $sidesOk = Set-RigScreens $id
     if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. Your racing apps were left alone." }
     Stop-Quiet
@@ -3468,6 +5513,7 @@ function Invoke-CloseAll {
     Stop-Apps 'CloseAll'
     Stop-VrApps 'CloseAll'
     Stop-AiApps
+    Restore-ModeSound
     Stop-Quiet
 }
 
@@ -5159,7 +7205,7 @@ $script:Loading = $false        # $true while the boxes are being filled in
 
 function Copy-Mode($Mode) {
     $copy = New-Mode $Mode.Name $Mode.Icon
-    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim', 'Quiet') { $copy[$part] = $Mode[$part] }
+    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim', 'Quiet', 'SimStart', 'SoundOut', 'SoundIn') { $copy[$part] = $Mode[$part] }
     foreach ($id in @($Mode.Profiles.Keys)) { $copy.Profiles[$id] = $Mode.Profiles[$id] }
     $copy.Off = @($Mode.Off | Where-Object { $_ })
     foreach ($part in 'Chips', 'ChipStart') {
@@ -5337,6 +7383,8 @@ function Save-ModeDraft {
     $draft.Name = $script:Ui.ModeNameBox.Text
     $draft.Headset = [bool]$script:Ui.HeadsetBox.IsChecked
     $draft.Quiet = [bool]$script:Ui.QuietAuto.IsChecked
+    $draft.SimStart = [bool]$script:Ui.SimStart.IsChecked
+    foreach ($part in 'Out', 'In') { $draft["Sound$part"] = Get-SoundPick $part (Get-Choice $script:Ui["Sound$part"]) $draft["Sound$part"] $script:SoundList }
     $draft.Screen = Get-Choice $script:Ui.ModeScreen
     $draft.Scale = Get-Choice $script:Ui.ModeScale
     $draft.Sim = Get-Choice $script:Ui.ModeSim
@@ -5363,6 +7411,11 @@ function Show-ModeDraft([string]$Id) {
         Select-Choice $script:Ui.ModeScreen $draft.Screen $other
         Select-Choice $script:Ui.ModeScale $draft.Scale "$($draft.Scale)%"
         Select-Choice $script:Ui.ModeSim $draft.Sim $draft.Sim
+        $script:Ui.SimStart.IsChecked = [bool]$draft.SimStart
+        foreach ($part in 'Out', 'In') {
+            $set = Get-SoundChoices $part $draft["Sound$part"] $script:SoundList
+            Set-Choices $script:Ui["Sound$part"] $set.Labels $set.Values $set.Selected $set.Unknown
+        }
         $script:Ui.ModeScreens.Children.Clear()
         if ($script:MultiScreen) {
             foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
@@ -5567,7 +7620,15 @@ function Get-ListedFields {
 function Update-SetupHints {
     if ($script:Loading) { return }
     $script:Ui.ModeSimHint.Text = Get-SimHint (Get-Choice $script:Ui.ModeSim)
+    $sim = Get-Choice $script:Ui.ModeSim
+    $script:Ui.ModeSim.ToolTip = "$($Tips.ModeSim)`n$($script:Ui.ModeSimHint.Text)."
+    $script:Ui.SimStart.IsEnabled = [bool]$sim
+    if (-not $sim) { $script:Ui.SimStart.IsChecked = $false }
     $script:Ui.ProfilesButton.Visibility = $(if (@(Get-ListedFields).Count) { 'Visible' } else { 'Collapsed' })
+}
+
+function Get-SimStartText {
+    return "Opens the sim last, once your apps are up.`n$(Get-SimStartTip (Get-Choice $script:Ui.ModeSim) ([bool]$script:Ui.HeadsetBox.IsChecked))."
 }
 
 # Setup's other screens take its place until you go back.
@@ -5808,6 +7869,7 @@ function Open-Setup {
     Set-Choices $script:Ui.ModeScale $scaleLabels $scaleValues '' ''
     Set-Choices $script:Ui.ModeSim (@('Leave as it is') + @($Sims.Keys | ForEach-Object { $Sims[$_].Name })) (@('') + @($Sims.Keys)) '' ''
 
+    $script:SoundList = @(Get-SoundList)
     $script:Drafts = @{}
     $script:DraftOrder = @($ModeNames)
     foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
@@ -5833,6 +7895,7 @@ function Open-Setup {
     $script:Ui.AiBox.IsChecked = $script:CloseAi
     $script:Ui.VrBox.IsChecked = $script:CloseVr
     $script:Ui.LmuBox.IsChecked = $script:LmuSwap
+    foreach ($sim in @($SimGfx.Keys)) { $script:Ui[$SimGfx[$sim].Setting].IsChecked = $script:SimGfxOn[$sim] }
 
     $script:Ui.SetupIntro.Text = 'Pick a mode, change it, press Save.'
     $script:Ui.SetupWelcome.Text = 'Welcome! Pick a mode above, choose its screen and sim, and check the apps found on this PC. Missing one? Press Can''t find one? or Add app. If VR changes your screen, set Monitor Gaming to your normal setting. Nothing is changed until you press Save and choose a mode.'
@@ -6021,7 +8084,8 @@ function Save-Setup {
             screen = $draft.Screen; scale = $draft.Scale; sim = $draft.Sim
             profiles = [ordered]@{}
             screensOff = @($screenSet.Off[$id])
-            quiet = [bool]$draft.Quiet
+            quiet = [bool]$draft.Quiet; simStart = ([bool]$draft.SimStart -and [bool]$draft.Sim)
+            soundOut = (Format-SoundChoice $draft.SoundOut); soundIn = (Format-SoundChoice $draft.SoundIn)
         }
         foreach ($field in $ProfileFields.Keys) {
             $value = "$($draft.Profiles[$field])"
@@ -6045,13 +8109,15 @@ function Save-Setup {
     Save-Settings ([ordered]@{
         version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@($order | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
         apps = @($rows); look = $look
-        checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked; vrKey = $script:VrKeyDraft
+        checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
+        gfxAc = [bool]$script:Ui.GfxAc.IsChecked; gfxAcc = [bool]$script:Ui.GfxAcc.IsChecked; gfxR3e = [bool]$script:Ui.GfxR3e.IsChecked; vrKey = $script:VrKeyDraft
         closeAi = [bool]$script:Ui.AiBox.IsChecked
         screenControl = [bool]$screenSet.Control; screenOrder = @($listed + @($script:ScreenOrder | Where-Object { $listed -notcontains $_ }))
     })
     foreach ($saved in @($rows | Where-Object { @($_.minimized.Values) -contains 'tray' })) { Remove-XQuits $saved.key }
     Clear-LeftAdmin
     if (-not $script:Ui.LmuBox.IsChecked) { Reset-LmuInPlace }
+    foreach ($sim in @($SimGfx.Keys)) { if (-not $script:Ui[$SimGfx[$sim].Setting].IsChecked) { Reset-SimGraphics $sim } }
     if ($changed) { Set-LastMode '' }
     $newKeys = ($script:VrKeyDraft -cne $script:VrKey)
     Import-Settings
@@ -6198,6 +8264,10 @@ $script:StatusTimer.Add_Tick({ try {
 $script:MinTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:MinTimer.Interval = [TimeSpan]::FromMilliseconds(400)
 $script:MinTimer.Add_Tick({ try { Update-MinimizeWatch } catch { } })
+# A headset that is not there yet: its sound is chosen as soon as it is.
+$script:SoundTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:SoundTimer.Interval = [TimeSpan]::FromSeconds(2)
+$script:SoundTimer.Add_Tick({ try { if (-not $script:Busy) { Update-ModeSound } } catch { } })
 $script:NumberTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:NumberTimer.Interval = [TimeSpan]::FromSeconds(3)
 $script:NumberTimer.Add_Tick({ try { $script:NumberTimer.Stop(); Close-ScreenNumbers } catch { } })
@@ -6207,7 +8277,7 @@ $script:UpdateTimer.Add_Tick({ try {
     if ($script:UpdateDownload) { Complete-UpdateDownload } else { Complete-UpdateCheck }
 } catch { $script:UpdateTimer.Stop() } })
 $script:Window.Add_Closed({
-    foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
+    foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:SoundTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
     Close-ScreenNumbers
 })
 $windowIcon = Get-Picture "Race Mode $IconTag.png"
@@ -6221,6 +8291,11 @@ $Tips = @{
     LogTab          = "What Race Mode did, step by step. Look here when something did not work."
     ModeNameBox     = "Shows on the main screen, and is the name of this mode's desktop icon"
     ModeSim         = "Starts CrewChief and SimHub ready for this sim.`n`"Leave as it is`" changes nothing in them."
+    SimStart        = "Opens the sim last, once your apps are up. Off unless you tick it."
+    SoundPanel      = "The speakers and microphone this mode uses.`n`"Windows default`" leaves them as Windows has them.`nClose All Apps puts your Windows default back."
+    BackupButton    = "One file with all your modes, apps and options, as you last saved them.`nHandy before a new PC. Keep it for yourself."
+    RestoreButton   = "Opens a backup, or a mode a friend shared.`nA backup asks before it replaces anything. A shared mode is added next to yours."
+    ShareButton     = "One mode in a file for a friend.`nYour name and folders are left out."
     ModeScreen      = "The resolution and refresh rate your main screen gets in this mode"
     ModeScale       = "How large Windows draws text and windows in this mode"
     NumbersButton   = "Puts a big number on every screen, so you know which is which"
@@ -6230,7 +8305,7 @@ $Tips = @{
     SaveButton      = "Keeps everything you changed, in every mode"
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
-    NormalPick      = "The screen you use when you are not racing.`n`"Choose for me`" takes your monitor mode."
+    NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" puts it back.`n`"Choose for me`" takes your monitor mode."
     QuietPanel      = "Quiet PC closes background programs you pick, such as OneDrive or game launchers, and stops pop-ups while you race.`nIt frees up memory and processor time for your sim. Your racing apps are never closed.`nClose All Apps opens everything again."
     QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
     QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."
@@ -6291,6 +8366,16 @@ $script:Ui.AdminShowButton.Add_Click({ Invoke-Safely {
 } })
 $script:Ui.ProfileDoneButton.Add_Click({ Invoke-Safely { Close-ProfilePage } })
 $script:Ui.ModeSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
+# What will happen for this sim is looked up when you point at the tick, because it searches your drives.
+$script:Ui.SimStart.Add_ToolTipOpening({ try { $script:Ui.SimStart.ToolTip = Get-SimStartText } catch { } })
+$script:Ui.SimStart.Add_Click({ Invoke-Safely {
+    if (-not $script:Ui.SimStart.IsChecked) { return }
+    $how = Get-SimStart (Get-Choice $script:Ui.ModeSim)
+    if (-not $how.Target) { $script:Ui.SimStart.IsChecked = $false; Show-Note "$($how.Why)." }
+} })
+$script:Ui.BackupButton.Add_Click({ Invoke-Safely { Save-Backup } })
+$script:Ui.RestoreButton.Add_Click({ Invoke-Safely { Open-ShareFile } })
+$script:Ui.ShareButton.Add_Click({ Invoke-Safely { Save-SharedMode } })
 $script:Ui.ModeNameBox.Add_TextChanged({ Invoke-Safely {
     if ($script:Loading) { return }
     foreach ($tab in $script:Ui.ModeTabs.Children) { if ($tab.Uid -eq $script:SetupMode) { $tab.Content = Get-TabText $script:Ui.ModeNameBox.Text } }
@@ -6348,6 +8433,7 @@ $script:Window.Add_ContentRendered({
             Import-Settings
             Import-QuietPicks
             Repair-Quiet
+            Repair-ModeSound
         }
         finally { $script:Ui.HomePage.IsEnabled = $true; $script:Ui.StylePick.IsEnabled = $true }
         Reset-Look
@@ -6408,6 +8494,7 @@ if ($Run -eq 'QuietOff' -and -not $NoShow) {
     Import-QuietPicks
     Stop-Quiet
     Repair-Quiet
+    Restore-ModeSound -NoWait
     exit
 }
 
@@ -6421,4 +8508,5 @@ if (-not $NoShow) {
         Start-Process -FilePath $start.File -ArgumentList $start.Arguments -WindowStyle $start.Window
     }
     Complete-MinimizeWatch
+    Complete-ModeSound
 }

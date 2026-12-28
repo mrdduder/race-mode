@@ -1,6 +1,6 @@
 # Tests the real app on Windows: builds it, installs it over an older version, opens it, updates it while
 # it is open, and removes it again. Meant for GitHub. It uses folders of its own and never your Race Mode.
-param([Parameter(Mandatory)][string]$OldZip)
+param([Parameter(Mandatory)][string]$OldZip, [string]$OldSetup = '')
 $ErrorActionPreference = 'Stop'
 $source = Split-Path -Parent $PSScriptRoot
 $results = Join-Path $PSScriptRoot 'results\app'
@@ -275,9 +275,106 @@ Step 'Uninstalling removes the app and keeps your settings' {
     Check (-not (Get-App)) 'Its window is still open'
     Check (-not (Test-Path -LiteralPath (Join-Path $desk 'VR Gaming.lnk'))) 'Its desktop icons were left behind'
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
-    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.0*' }).Count) "Left behind: $($left -join ', ')"
+    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.1*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }
 }
+# What people really do: the released version is open, its button says there is a new one, and they press it.
+# On this PC only, github.com is a small web server of our own, which has the new installer as the latest release.
+if ($OldSetup) { Step 'The released version sees the update, and its button installs it' {
+    Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $home1 -Recurse -Force -ErrorAction SilentlyContinue
+    $new = $script:setup
+    $version = (Split-Path -Leaf $new) -replace '^RaceMode-Setup-|\.exe$', ''
+    $script:setup = $OldSetup
+    try { Install '' } finally { $script:setup = $new }
+    $was = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $home1 'RaceMode.ps1')), "AppVersion = '([^']+)'").Groups[1].Value
+    Check ($was -and $was -ne $version) "Installed $was"
+    [void][System.IO.Directory]::CreateDirectory((Join-Path $home1 'Settings'))
+    $settings = Join-Path $home1 'Settings\settings.json'
+    $text = '{ "version": 4, "modeOrder": ["VR", "Monitor", "m12345"], "modes": { "VR": { "name": "VR Gaming", "headset": true, "sim": "iRacing" }, "Monitor": { "name": "Monitor Gaming" }, "m12345": { "name": "League Night", "icon": "flag" } }, "apps": [], "normalMode": "", "checkUpdates": true, "closeAi": false }'
+    [System.IO.File]::WriteAllText($settings, $text)
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path $desk 'League Night.lnk'))
+    $link.TargetPath = Join-Path $home1 'RaceMode.exe'
+    $link.Arguments = '-Run m12345'
+    $link.WorkingDirectory = $home1
+    $link.Save()
+    $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+    $hostsKept = [System.IO.File]::ReadAllText($hosts)
+    $cert = New-SelfSignedCertificate -DnsName 'github.com', 'api.github.com' -CertStoreLocation 'Cert:\LocalMachine\My'
+    $root = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+    $root.Open('ReadWrite')
+    $root.Add($cert)
+    & netsh http add sslcert ipport=0.0.0.0:443 "certhash=$($cert.Thumbprint)" 'appid={6E1F6B0B-6B5C-4E0B-9B37-524143453000}' | Out-Null
+    $page = @{ tag_name = "v$version"; draft = $false; prerelease = $false; assets = @(@{
+        name = (Split-Path -Leaf $new); size = (Get-Item -LiteralPath $new).Length; digest = "sha256:$((Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash.ToLower())"
+        browser_download_url = "https://github.com/mrdduder/race-mode/releases/download/v$version/$(Split-Path -Leaf $new)" }) } | ConvertTo-Json -Depth 4
+    $server = Start-Job -ArgumentList $page, $new -ScriptBlock {
+        param($page, $file)
+        $listener = New-Object System.Net.HttpListener
+        $listener.Prefixes.Add('https://+:443/')
+        $listener.Start()
+        'ready'
+        while ($true) {
+            $call = $listener.GetContext()
+            $asked = "$($call.Request.Url.Host)$($call.Request.Url.AbsolutePath)"
+            $asked
+            $bytes = [byte[]]@()
+            if ($asked -eq 'api.github.com/repos/mrdduder/race-mode/releases/latest') { $bytes = [System.Text.Encoding]::UTF8.GetBytes($page) }
+            elseif ($asked -like 'github.com/mrdduder/race-mode/releases/download/*.exe') { $bytes = [System.IO.File]::ReadAllBytes($file) }
+            else { $call.Response.StatusCode = 404 }
+            $call.Response.ContentLength64 = $bytes.Length
+            try { $call.Response.OutputStream.Write($bytes, 0, $bytes.Length) } catch { }
+            $call.Response.Close()
+        }
+    }
+    try {
+        for ($i = 0; $i -lt 60 -and @(Receive-Job $server -Keep) -notcontains 'ready'; $i++) { Start-Sleep -Milliseconds 500 }
+        [System.IO.File]::AppendAllText($hosts, "`r`n127.0.0.1 github.com`r`n127.0.0.1 api.github.com`r`n")
+        & ipconfig /flushdns | Out-Null
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`""
+        $app = Wait-Window
+        $button = $null
+        for ($i = 0; $i -lt 80 -and -not $button; $i++) {
+            Start-Sleep -Milliseconds 500
+            $app.Refresh()
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Update to $version")))
+        }
+        Save-Screen 'update-1-seen'
+        Check $button "$was did not show the update. Asked: $(@(Receive-Job $server -Keep) -join ', ')"
+        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Seconds 2
+        Save-Screen 'update-2-pressed'
+        $again = Wait-Window $app.Id
+        Start-Sleep -Seconds 8
+        Save-Screen 'update-3-done'
+        $again.Refresh()
+        Check (-not $again.HasExited) 'The new version closed by itself'
+        Check (-not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) 'The old version is still running'
+        Check ([System.IO.File]::ReadAllText((Join-Path $home1 'RaceMode.ps1')).Contains("AppVersion = '$version'")) 'The new version was not installed'
+        Check ([System.IO.File]::ReadAllText($settings) -ceq $text) 'The settings changed'
+        $old = @(Get-ChildItem -LiteralPath (Join-Path $home1 'Styles') -Recurse -File | Where-Object { $_.Name -like "* $was.*" })
+        Check (-not $old.Count) "Icons of $was were left: $($old.Name -join ', ')"
+        $icon = ($shell.CreateShortcut((Join-Path $desk 'League Night.lnk')).IconLocation -split ',')[0]
+        Check ($icon -like "* $version.ico" -and (Test-Path -LiteralPath $icon)) "The desktop icon has the picture $icon"
+        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+        Check ($log -like "Race Mode $version,*" -and $log -notmatch 'Could not|went wrong') "Log: $log"
+        Check (-not (Test-Path -LiteralPath $note)) "$(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
+        Say "      $was showed the update, and one press made it $version with the same settings"
+        [void]$again.CloseMainWindow()
+        Check ($again.WaitForExit(15000)) 'It did not close'
+    } finally {
+        [System.IO.File]::WriteAllText($hosts, $hostsKept)
+        & ipconfig /flushdns | Out-Null
+        Stop-Job $server -ErrorAction SilentlyContinue
+        & netsh http delete sslcert ipport=0.0.0.0:443 | Out-Null
+        $root.Remove($cert)
+        $root.Close()
+        Remove-Item -LiteralPath (Join-Path $desk 'League Night.lnk') -Force -ErrorAction SilentlyContinue
+    }
+} }
 Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
 foreach ($name in 'Race Mode', 'VR Gaming') { Remove-Item -LiteralPath (Join-Path $desk "$name.lnk") -Force -ErrorAction SilentlyContinue }
 Copy-Item -LiteralPath $script:setup -Destination $results -ErrorAction SilentlyContinue

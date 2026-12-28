@@ -72,6 +72,10 @@ try {
     $Screens['m2'].Screen = '3840,2160,120'
     $Screens['VR'].Sim = 'iRacing'
     $Screens['Monitor'].Sim = 'LMU'
+    # Pretend speakers and microphones.
+    function Get-SoundList { @(@{ Part = 'Out'; Id = 'a'; Name = 'Headphones (Bigscreen Beyond)' }, @{ Part = 'Out'; Id = 'b'; Name = 'Speakers (Realtek(R) Audio)' }, @{ Part = 'In'; Id = 'c'; Name = 'Microphone (Bigscreen Beyond)' }) }
+    $Screens['VR'].SoundOut = @{ Id = 'a'; Name = 'Headphones (Bigscreen Beyond)' }
+    $Screens['VR'].SoundIn = @{ Id = 'c'; Name = 'Microphone (Bigscreen Beyond)' }
     foreach ($key in 'Steam', 'SteamVR', 'SimHub', 'Chief', 'RaceLab', 'GoFast', 'Paints', 'VNM', 'Beyond') {
         if (-not $Catalog.Contains($key)) { continue }
         $Apps[$key] = New-AppEntry $key 'C:\Windows\System32\notepad.exe'
@@ -101,12 +105,6 @@ try {
     Set-PinHelp $false
     Set-HomeView 'Apps'
     Open-Setup
-    if ($script:Ui.SoundOut) {
-        Set-Choices $script:Ui.SoundOut @('Leave as it is', 'Headphones (Bigscreen Beyond)', 'Speakers (Realtek Audio)') @('', 'a', 'b') 'a' ''
-        Set-Choices $script:Ui.SoundIn @('Leave as it is', 'Microphone (Bigscreen Beyond)') @('', 'a') 'a' ''
-        $script:Ui.SimStart.IsChecked = $true
-        $script:Ui.GfxAc.IsChecked = $true
-    }
     $lkRoom = $script:Ui.AppScroll.ViewportHeight
     Save-Look '3 setup'
     Write-Host "      Setup: extra $($script:SetupExtra), list $lkRoom then $($script:Ui.AppScroll.ViewportHeight), window $($script:Window.Height), parts $(@($script:Ui.SetupPage.RowDefinitions | ForEach-Object { [math]::Round($_.ActualHeight, 1) }) -join ' ')"

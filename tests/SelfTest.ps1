@@ -107,6 +107,27 @@ if ($stLoaded) {
     function Set-DoNotDisturb([string]$Id) { $script:stDnd = $Id; return $true }
     $QuietRunOnce = "HKCU:\Software\RaceModeTest-$PID"
 
+    # Nor are your speakers, your sims and their files.
+    $stSoundAll = @(@{ Part = 'Out'; Id = 'spk'; Name = 'Desk speakers' }, @{ Part = 'Out'; Id = 'hmd'; Name = 'Headset speakers' }, @{ Part = 'In'; Id = 'mic'; Name = 'Desk microphone' }, @{ Part = 'In'; Id = 'hmdmic'; Name = 'Headset microphone' })
+    $script:stSoundList = $stSoundAll
+    $script:stSoundNow = @{ Out = @('spk', 'spk', 'spk'); In = @('mic', 'mic', 'mic') }
+    $script:stSoundSet = New-Object System.Collections.Generic.List[string]
+    $stRealSound = @{}
+    foreach ($name in 'Read-SoundDevices', 'Read-SoundRole') { $stRealSound[$name] = (Get-Item "function:$name").ScriptBlock }
+    function Read-SoundDevices([string]$Part) { return @($script:stSoundList | Where-Object { $_.Part -eq $Part } | ForEach-Object { "$($_.Id)`t$($_.Name)" }) }
+    function Read-SoundRole([string]$Part, [int]$Role) { return $script:stSoundNow[$Part][$Role] }
+    function Write-SoundRole([string]$Id, [int]$Role) { $script:stSoundSet.Add("$Id $Role"); $script:stSoundNow[$(if ($Id -like '*mic') { 'In' } else { 'Out' })][$Role] = $Id; return 0 }
+    $script:stSimSent = @()
+    function Open-SimTarget([string]$Target) { $script:stSimSent += $Target }
+    function Get-SimGfxDocuments { return (Join-Path $stTemp 'my documents') }
+    # Windows' own boxes for files and questions would stop the test.
+    $script:stPlace = ''
+    $script:stYes = $false
+    function Read-SavePlace([string]$Title, [string]$Name) { return $script:stPlace }
+    function Read-OpenPlace { return $script:stPlace }
+    function Read-YesNo([string]$Text) { return $script:stYes }
+    function Read-ShareChoice { return $script:DraftOrder[0] }
+
     # Message boxes would stop the test, so they are collected instead.
     function Show-Note([string]$Text) { $stNotes.Add($Text) }
     # The app catches its own errors and only logs them, so they are noted here for Invoke-Case.
@@ -1575,6 +1596,234 @@ public static class RaceTestSize {
             Assert-That (-not $script:LmuSwap) 'It could not be switched off'
         }
 
+        Invoke-Case 'Sound: Windows gives its devices, and every mode starts on Windows default' {
+            Initialize-Sound
+            Assert-That ('RaceSound' -as [type]) 'The sound code did not compile'
+            foreach ($part in 'Out', 'In') {
+                $all = @(& $stRealSound['Read-SoundDevices'] $part)
+                Write-Report "      $($part): $($all.Count) devices, in use: '$(& $stRealSound['Read-SoundRole'] $part 1)'" 'DarkGray'
+            }
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "headset": true }, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            $script:stSoundSet.Clear()
+            foreach ($id in 'VR', 'Monitor') {
+                Assert-That ($null -eq $Screens[$id].SoundOut -and $null -eq $Screens[$id].SoundIn -and -not $Screens[$id].SimStart) "$id does not start on Windows default, or starts a sim"
+                Switch-ModeSound $id
+            }
+            Restore-ModeSound
+            Assert-That (-not $script:stSoundSet.Count -and -not (Test-Path -LiteralPath (Get-SoundFile))) 'The sound was touched without a choice'
+            Open-Setup
+            foreach ($box in 'SoundOut', 'SoundIn') { Assert-That ($script:Ui[$box].SelectedIndex -eq 0 -and "$($script:Ui[$box].Items[0])" -ceq 'Windows default') "$box shows '$($script:Ui[$box].SelectedItem)'" }
+            Close-Setup
+        }
+
+        Invoke-Case 'Sound: a mode has its own speakers and microphone, and the Windows default comes back' {
+            $script:stSoundNow = @{ Out = @('spk', 'spk', 'spk'); In = @('mic', 'mic', 'mic') }
+            Open-Setup
+            Invoke-Click $script:Ui.ModeTabs.Children[0]
+            Assert-That ($script:Ui.SoundOut.Items.Count -eq 3) "Speakers in the list: $($script:Ui.SoundOut.Items -join ', ')"
+            $script:Ui.SoundOut.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.SoundOut.Tag), 'hmd')
+            $script:Ui.SoundIn.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.SoundIn.Tag), 'hmdmic')
+            Invoke-Click $script:Ui.ModeTabs.Children[1]
+            Assert-That ($script:Ui.SoundOut.SelectedIndex -eq 0) 'The other mode got the choice too'
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Import-Settings
+            Assert-That ($Screens['VR'].SoundOut.Id -ceq 'hmd' -and $Screens['VR'].SoundOut.Name -ceq 'Headset speakers' -and $Screens['VR'].SoundIn.Id -ceq 'hmdmic' -and -not $Screens['Monitor'].SoundOut) 'The choice was not saved'
+            Switch-ModeSound 'VR'
+            Assert-That ("$($script:stSoundNow.Out) $($script:stSoundNow.In)" -ceq 'hmd hmd hmd hmdmic hmdmic hmdmic') "In VR: $($script:stSoundNow.Out) $($script:stSoundNow.In)"
+            Switch-ModeSound 'Monitor'
+            Assert-That ("$($script:stSoundNow.Out) $($script:stSoundNow.In)" -ceq 'spk spk spk mic mic mic') "On the monitor: $($script:stSoundNow.Out) $($script:stSoundNow.In)"
+            Switch-ModeSound 'VR'
+            Restore-ModeSound
+            Assert-That ("$($script:stSoundNow.Out)" -ceq 'spk spk spk' -and -not (Test-Path -LiteralPath (Get-SoundFile))) 'It did not come back'
+            # You pick other speakers in Windows yourself: that is the new default.
+            $script:stSoundNow.Out = @('spk2', 'spk2', 'spk2')
+            Switch-ModeSound 'VR'
+            Switch-ModeSound 'Monitor'
+            Assert-That ("$($script:stSoundNow.Out)" -ceq 'spk2 spk2 spk2') "Your own new default was not kept: $($script:stSoundNow.Out)"
+            # The headset is off: still shown as chosen, and kept by Save.
+            $script:stSoundList = @($script:stSoundList | Where-Object { $_.Id -notlike 'hmd*' })
+            Open-Setup
+            Invoke-Click $script:Ui.ModeTabs.Children[0]
+            Assert-That ("$($script:Ui.SoundOut.SelectedItem)" -ceq 'Headset speakers (not connected)') "Shows '$($script:Ui.SoundOut.SelectedItem)'"
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That ($Screens['VR'].SoundOut.Id -ceq 'hmd') 'A headset that is off was forgotten'
+            Switch-ModeSound 'VR'
+            Assert-That ($script:SoundWait -and "$($script:stSoundNow.Out)" -ceq 'spk2 spk2 spk2') 'It does not wait for the headset'
+            $script:stSoundList = $stSoundAll
+            $script:SoundWait.Next = Get-Date
+            Update-ModeSound
+            Assert-That (-not $script:SoundWait -and "$($script:stSoundNow.Out)" -ceq 'hmd hmd hmd') 'The headset that came on later was not used'
+            Restore-ModeSound
+            $Screens['VR'].SoundOut = $null
+            $Screens['VR'].SoundIn = $null
+        }
+
+        Invoke-Case 'Start the sim too: off by default, after the apps, and only one that is there' {
+            Reset-Screens
+            $Screens['VR'].Sim = 'LMU'
+            $script:stSimSent = @()
+            Start-ModeSim 'VR'
+            Assert-That (-not $script:stSimSent.Count) 'It started without being asked'
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "headset": true, "sim": "LMU" }, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Open-Setup
+            Invoke-Click $script:Ui.ModeTabs.Children[1]
+            Assert-That (-not $script:Ui.SimStart.IsEnabled) 'It can be ticked without a sim'
+            Invoke-Click $script:Ui.ModeTabs.Children[0]
+            Assert-That ($script:Ui.SimStart.IsEnabled -and -not $script:Ui.SimStart.IsChecked) 'It should be off, and possible to tick'
+            & {
+                function Get-SimStart([string]$SimId) { return @{ Id = $SimId; Name = 'x'; Target = ''; Running = @(); Choice = $false; Steam = $false; Why = 'Steam does not have it installed on this PC' } }
+                $script:Ui.SimStart.IsChecked = $true
+                Invoke-Click $script:Ui.SimStart
+            }
+            Assert-That ($stNotes.Count -eq 1 -and $stNotes[0] -like 'Steam does not have it*' -and -not $script:Ui.SimStart.IsChecked) "A sim that is not there: $($stNotes -join ' | ')"
+            $stNotes.Clear()
+            & {
+                function Get-SimStart([string]$SimId) { return @{ Id = $SimId; Name = $Sims[$SimId].Name; Target = 'steam://launch/2399420/dialog'; Running = @('RaceModeNoSuchSim'); Choice = $true; Steam = $false; Why = '' } }
+                $script:Ui.SimStart.IsChecked = $true
+                Invoke-Click $script:Ui.SimStart
+                Assert-That (Get-SimStartText).Contains('if Steam asks, pick VR') "The tip: $(Get-SimStartText)"
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Import-Settings
+                Assert-That ($Screens['VR'].SimStart -and -not $Screens['Monitor'].SimStart) 'The tick was not saved for this mode only'
+                Start-ModeSim 'VR'
+                Start-ModeSim 'Monitor'
+            }
+            Assert-That ("$($script:stSimSent)" -ceq 'steam://launch/2399420/dialog') "Started: $($script:stSimSent -join ', ')"
+            # Every sim in the list has a way to start, or says why not.
+            foreach ($id in @($Sims.Keys)) {
+                Assert-That ($SimStarts.ContainsKey($id) -and ($SimStarts[$id].Steam -or $SimStarts[$id].No)) "$id has no way to start"
+                foreach ($vr in $true, $false) { $tip = Get-SimStartTip $id $vr; Assert-That ($tip -and $tip.Length -lt 90) "${id}: '$tip'" }
+            }
+            $Screens['VR'].SimStart = $false
+        }
+
+        Invoke-Case 'Graphics of the other sims: each kind of mode keeps its own, on pretend files' {
+            Assert-That (-not @($script:SimGfxOn.Values | Where-Object { $_ }).Count) 'It should be off until ticked'
+            Reset-Screens
+            $files = @{}
+            foreach ($sim in @($SimGfx.Keys)) { $files[$sim] = Get-SimGfxPath $sim; [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $files[$sim])) }
+            $made = @{
+                AC  = { param($n) "[VIDEO]`r`nWIDTH=2560`r`nHEIGHT=1440`r`nSHADOW_MAP_SIZE=$n`r`n[CAMERA]`r`nMODE=DEFAULT`r`n" }
+                ACC = { param($n) "{`r`n`t`"other`": 5,`r`n`t`"graphicOptions`": {`r`n`t`t`"shadows`": $n,`r`n`t`t`"mirrors`": { `"quality`": 1 }`r`n`t},`r`n`t`"last`": true`r`n}" }
+                R3E = { param($n) "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<graphicsOptions>`r`n  <shadows type=`"int32`">$n</shadows>`r`n</graphicsOptions>`r`n" }
+            }
+            try {
+                foreach ($sim in @($files.Keys)) { [System.IO.File]::WriteAllText($files[$sim], (& $made[$sim] 100)) }
+                Switch-SimGraphics 'VR'
+                Assert-That (-not (Test-Path -LiteralPath (Join-Path $SettingsDir $SimGfxBackups))) 'Something happened with the boxes off'
+                foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = $true }
+                Switch-SimGraphics 'Monitor'
+                foreach ($sim in @($files.Keys)) { Assert-That ([System.IO.File]::ReadAllText($files[$sim]) -ceq (& $made[$sim] 100)) "${sim}: the first time should change nothing" }
+                Switch-SimGraphics 'VR'
+                foreach ($sim in @($files.Keys)) { [System.IO.File]::WriteAllText($files[$sim], (& $made[$sim] 200)) }        # tuned in VR
+                Switch-SimGraphics 'Monitor'
+                foreach ($sim in @($files.Keys)) { Assert-That ([System.IO.File]::ReadAllText($files[$sim]) -ceq (& $made[$sim] 100)) "${sim}: the monitor did not get its own back" }
+                Switch-SimGraphics 'VR'
+                foreach ($sim in @($files.Keys)) { Assert-That ([System.IO.File]::ReadAllText($files[$sim]) -ceq (& $made[$sim] 200)) "${sim}: what was tuned in VR was lost" }
+            } finally { foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = $false } }
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "headset": true }, "Monitor": {} }, "apps": [] }'
+            Import-Settings
+            Open-Setup
+            $script:Ui.GfxAcc.IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Import-Settings
+            Assert-That ($script:SimGfxOn.ACC -and -not $script:SimGfxOn.AC -and -not $script:SimGfxOn.R3E) 'The box was not saved'
+            Open-Setup
+            Assert-That ($script:Ui.GfxAcc.IsChecked -and -not $script:Ui.GfxAc.IsChecked) 'The box was not shown ticked'
+            $script:Ui.GfxAcc.IsChecked = $false
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            Assert-That (-not $script:SimGfxOn.ACC) 'It could not be switched off'
+        }
+
+        Invoke-Case 'Backup and share: saved, changed, loaded again, and a shared mode comes in as a new one' {
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "Endurance", "icon": "flag", "headset": true, "sim": "LMU", "simStart": true, "soundOut": { "id": "hmd", "name": "Headset speakers" } }, "Monitor": { "name": "Monitor Gaming" } }, "apps": [], "closeAi": false }'
+            Import-Settings
+            Open-Setup
+            Add-AppRow 'SimHub' (New-AppEntry 'SimHub' $stDummy)
+            $script:Ui.AppList.Children[0].FindName('Open').IsChecked = $true
+            Select-NoScreenChange
+            Invoke-Click $script:Ui.SaveButton
+            $before = [System.IO.File]::ReadAllText($SettingsFile)
+            $script:stPlace = Join-Path $stTemp 'mine.racemode'
+            Open-Setup
+            Open-OptionsPage
+            Invoke-Click $script:Ui.BackupButton
+            Assert-That ((Test-Path -LiteralPath $script:stPlace) -and $stNotes.Count -eq 1 -and $stNotes[0] -like 'Backup saved*') "Backup: $($stNotes -join ' | ')"
+            $stNotes.Clear()
+            $script:stPlace = Join-Path $stTemp 'shared.racemode'
+            Invoke-Click $script:Ui.ShareButton
+            Assert-That ($stNotes.Count -eq 1 -and $stNotes[0] -like 'Saved in*') "Share: $($stNotes -join ' | ')"
+            $stNotes.Clear()
+            $text = [System.IO.File]::ReadAllText($script:stPlace)
+            foreach ($secret in $env:USERNAME, $env:COMPUTERNAME, '\', ':/', 'hmd', 'Headset speakers', 'RaceModeDummy') { Assert-That ($text.IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -lt 0) "The shared file has '$secret' in it: $text" }
+            Invoke-Click $script:Ui.RestoreButton
+            Assert-That ($stNotes.Count -eq 1 -and $stNotes[0] -like 'Endurance 2 is added.*') "Shared mode: $($stNotes -join ' | ')"
+            $stNotes.Clear()
+            Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible' -and $script:DraftOrder.Count -eq 3 -and $script:Ui.ModeNameBox.Text -ceq 'Endurance 2') 'The new mode does not show in Setup'
+            Assert-That ($script:Ui.AppList.Children[0].FindName('Open').IsChecked -and -not $script:Ui.SimStart.IsChecked -and $script:Ui.SoundOut.SelectedIndex -eq 0) 'The new mode is not as it should be'
+            Assert-That ([System.IO.File]::ReadAllText($SettingsFile) -ceq $before) 'It was saved before Save was pressed'
+            Invoke-Click $script:Ui.CancelButton
+            Assert-That ($ModeNames.Count -eq 2) 'Cancel kept the shared mode'
+            # Everything changes, and the backup brings it back.
+            Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR"], "modes": { "VR": { "name": "Something else" } }, "apps": [] }'
+            Import-Settings
+            $script:stPlace = Join-Path $stTemp 'mine.racemode'
+            Open-Setup
+            Open-OptionsPage
+            $script:stYes = $false
+            Invoke-Click $script:Ui.RestoreButton
+            Assert-That ($Screens['VR'].Name -ceq 'Something else') 'It was loaded after No'
+            $script:stYes = $true
+            Invoke-Click $script:Ui.RestoreButton
+            $script:stYes = $false
+            Assert-That ($stNotes.Count -eq 1 -and $stNotes[0] -like 'Backup loaded.*') "Loading: $($stNotes -join ' | ')"
+            $stNotes.Clear()
+            Assert-That ($ModeNames.Count -eq 2 -and $Screens['VR'].Name -ceq 'Endurance' -and $Screens['VR'].SimStart -and $Screens['VR'].SoundOut.Id -ceq 'hmd' -and -not $script:CloseAi -and $Apps.ContainsKey('SimHub')) 'The backup did not bring everything back'
+            Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible') 'The main screen does not show'
+            Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir $BackupKept)).Count -ge 1) 'What there was before is not kept'
+            # Files that are something else.
+            foreach ($bad in '', 'hello', '{', '[1,2]', '{ "app": "x" }') {
+                [System.IO.File]::WriteAllText($script:stPlace, $bad)
+                Open-ShareFile
+                Assert-That ($stNotes.Count -eq 1 -and $ModeNames.Count -eq 2) "'$bad': $($stNotes -join ' | ')"
+                $stNotes.Clear()
+            }
+            $script:CloseAi = $true
+        }
+
+        Invoke-Case 'Which mode to share: the box with the most modes, in this style' {
+            Open-Setup
+            while ($script:DraftOrder.Count -lt $MaxModes) { Add-ModeDraft; $script:Ui.ModeNameBox.Text = 'WWWWWWWWWWWWWWWWWWWWWW' }
+            Save-ModeDraft
+            $ask = New-ShareBox
+            try {
+                $ask.Window.Show()
+                $ask.Window.UpdateLayout()
+                Update-Ui
+                $cut = @(Get-CutText $ask.Window.Content | Select-Object -Unique)
+                Assert-That (-not $cut.Count) "Cut off: $($cut -join ' ; ')"
+                $buttons = @($ask.Window.FindName('Choices').Children)
+                Assert-That ($buttons.Count -eq $MaxModes -and $buttons[0].ActualWidth -ge 300) "$($buttons.Count) buttons, $($buttons[0].ActualWidth) wide"
+                $visual = $ask.Window.Content
+                $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$visual.ActualWidth, [int]$visual.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $bitmap.Render($visual)
+                $png = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+                $stream = [System.IO.File]::Create((Join-Path $stResults 'share-a-mode.png'))
+                try { $png.Save($stream) } finally { $stream.Dispose() }
+                Invoke-Click $buttons[2]
+                Assert-That ($ask.Pick.Value -ceq $script:DraftOrder[2]) "Answered '$($ask.Pick.Value)'"
+            } finally { $ask.Window.Close() }
+            Invoke-Click $script:Ui.CancelButton
+        }
+
         Invoke-Case 'A problem report holds no user name' {
             $script:ReportFolder = $stTemp
             try {
@@ -2988,10 +3237,13 @@ public static class RaceTestSize {
                 'Select-NewApp'       = { param($Key) Add-AppRow ('my_' + [guid]::NewGuid().ToString('N').Substring(0, 8)) (New-CustomEntry 'Added' $stDummy); Close-FindPage }
                 'Get-ScreenList'      = { New-FakeScreens $script:stScreens }
                 'Get-CurrentScreen'   = { '3840,2160,60' }
+                'Get-SimStart'        = { param($SimId) @{ Id = $SimId; Name = 'x'; Target = 'x'; Running = @(); Choice = $false; Steam = $false; Why = '' } }
             }
             $real = @{}
             foreach ($name in $fake.Keys) { $real[$name] = (Get-Item "function:$name").ScriptBlock; Set-Item "function:script:$name" $fake[$name] }
             $script:stSwitched = 0
+            $script:stShared = 0
+            $script:stPlace = Join-Path $stTemp 'clicks.racemode'
             $script:stScreens = 1 + $random.Next(4)
             $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage', 'AdminPage', 'StylePage'
             $skip = 'CloseButton', 'MinButton', 'ReportButton', 'AdminShowButton', 'AdminFixButton', 'UpdateButton'
@@ -3017,13 +3269,13 @@ public static class RaceTestSize {
                     if ($script:MultiScreen) { $where = Get-Choice $row.FindName('OpensOn') }
                     ($line + (@($script:DraftOrder | ForEach-Object { $row.Tag.Min[$_] }) -join ',') + $where) -join '|'
                 }
-                foreach ($name in 'LightBox', 'MatchBox', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox') { "$name=$([bool]$script:Ui[$name].IsChecked)" }
+                foreach ($name in 'LightBox', 'MatchBox', 'UpdateBox', 'AiBox', 'VrBox', 'LmuBox', 'GfxAc', 'GfxAcc', 'GfxR3e') { "$name=$([bool]$script:Ui[$name].IsChecked)" }
                 $taken = @()
                 foreach ($id in $script:DraftOrder) {
                     $draft = $script:Drafts[$id]
                     $name = Get-FreeName $draft.Name $taken
                     $taken += $name
-                    "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$(Format-ProfileSet $draft.Profiles)"
+                    "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$([bool]($draft.SimStart -and $draft.Sim))|$($draft.SoundOut.Id)|$($draft.SoundIn.Id)|$(Format-ProfileSet $draft.Profiles)"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
                 "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
@@ -3093,6 +3345,8 @@ public static class RaceTestSize {
                         if ($pick -is [System.Windows.Controls.Primitives.ToggleButton]) { $pick.IsChecked = -not $pick.IsChecked }
                         Invoke-Click $pick
                     }
+                    # Backup and share say what they did.
+                    if ($page -eq 'OptionsPage' -and $stNotes.Count -eq 1 -and $stNotes[0] -match '^(Backup saved|Saved in)|is added\. Look it over|You already have 12 modes') { $script:stShared++; $stNotes.Clear() }
                     $script:Window.UpdateLayout()
                     $now = Get-Shown
                     $last = @($trail | Select-Object -Last 8) -join ' > '
@@ -3123,7 +3377,7 @@ public static class RaceTestSize {
                         $script:stScreens = 1 + $random.Next(4)
                     }
                 }
-                Write-Report "      $($trail.Count) random moves, $sized window sizes, $looked looks for cut off words, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked" 'DarkGray'
+                Write-Report "      $($trail.Count) random moves, $sized window sizes, $looked looks for cut off words, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked, $($script:stShared) files saved or loaded" 'DarkGray'
             } finally {
                 foreach ($name in $real.Keys) { Set-Item "function:script:$name" $real[$name] }
                 $script:Drag = $null
@@ -3149,6 +3403,7 @@ public static class RaceTestSize {
                 $script:CloseAi = $true
                 $script:CloseVr = $true
                 $script:LmuSwap = $false
+                foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = $false }
                 Reset-Look
             }
         }

@@ -1,7 +1,7 @@
 # Race Mode style "Dash": a steering wheel display with shift lights.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Dash 5.0'         # ends the names of this style's desktop icons
+$IconTag = 'Dash 5.1'         # ends the names of this style's desktop icons
 $ModeCaps = $true               # mode names in capitals
 
 $ThemeXaml = @{
@@ -666,7 +666,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="50" Margin="0">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="5.0" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,3,0,0">
             <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding Visibility, ElementName=UpdateButton}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
             <Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/>
@@ -915,9 +915,9 @@ $MainXaml = @'
                 <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode" Margin="0,0,26,0"/>
                 <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
               </WrapPanel>
-              <TextBlock Text="Your normal screen and sound" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <TextBlock Text="Your normal screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               <ComboBox x:Name="NormalPick" Margin="0,7,0,0"/>
-              <TextBlock Text="Back to normal screen and Close All Apps put this mode's screen and sound back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,20"/>
+              <TextBlock Text="Used by Back to normal screen. Your Windows default sound comes back with it." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,20"/>
               <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,7"/>
               <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" MinWidth="190" HorizontalAlignment="Left" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
               <TextBlock x:Name="VrKeyNote" ToolTip="Your button box, wheel, dash or Stream Deck:&#x0a;1. Pick keys here. F13 to F24 are on no keyboard, so nothing else uses them.&#x0a;2. In its own software, or with SimHub's keyboard emulator, let a button send the same keys.&#x0a;3. On a Stream Deck you can also open the Race Mode in VR desktop icon instead.&#x0a;4. Press Done, then Save. SteamVR has to be running when you press the button." ToolTipService.ShowDuration="60000" Background="Transparent" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,0"/>
