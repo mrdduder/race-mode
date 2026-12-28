@@ -4074,7 +4074,7 @@ Gigabyte|M27Q3|596.97|335.23|7.51|
 Gigabyte|M27Q|596.74|335.66|9.19|
 Gigabyte|M32U|697.31|392.23|9.25|
 Lenovo|Legion 27-10|596.74|335.66|5.88|27-10
-Lenovo|Legion Pro 27Q-10|590.42|333.72|9.94|27Q-10
+Lenovo|Legion Pro 27Q-10|590.42|333.72|9.94|
 Lenovo|Legion Y27f-30|596.74|335.66|8.48|Y27f-30
 LG|24GN650|527.04|296.46|6.88|
 LG|27GL850|596.74|335.66|8.73|
@@ -4125,14 +4125,14 @@ function Get-MonitorList {
 # A monitor's name without the maker, the series, blanks and dashes: some write them, some do not.
 function Get-MonitorKey([string]$Name) {
     $key = $Name.ToUpperInvariant().Trim()
-    do { $was = $key; $key = $key -replace '^(GIGABYTE|AORUS|ASUS|TUF|GAMING|ROG|STRIX|SWIFT|DELL|ALIENWARE|LG|AOC|MSI|SAMSUNG|BENQ|MOBIUZ|VIEWSONIC|ACER|PREDATOR|NITRO|LENOVO|LEGION|PRO)[ -]+', '' } while ($key -cne $was)
+    do { $was = $key; $key = $key -replace '^(GIGABYTE|AORUS|ASUS|TUF|GAMING|ROG|STRIX|SWIFT|DELL|ALIENWARE|LG|AOC|MSI|SAMSUNG|BENQ|MOBIUZ|VIEWSONIC|ACER|PREDATOR|NITRO|LENOVO|LEGION)[ -]+', '' } while ($key -cne $was)
     return ($key -replace '[^A-Z0-9]', '')
 }
 
 # The one in the list with this name, or $null. Names from monitors stop at 13 letters.
 function Find-ListedMonitor([string]$Name, $Inches) {
     $key = Get-MonitorKey $Name
-    if ($key.Length -lt 4) { return $null }
+    if ($key.Length -lt 4 -or ($key -match '^\d+\z' -and $Name -notmatch '-')) { return $null }       # 27-10 is one, but 2710 is an old HP
     $list = Get-MonitorList
     foreach ($one in $list) {
         if ($one.Names -ccontains $key) { return $one }
@@ -4184,7 +4184,11 @@ function Get-MonitorFacts($Screen) {
 # The three monitors for triples: Name, Listed (from the list) and Inches. $null if there are no three of a kind.
 function Find-TriplesMonitor($List = @($script:ScreenList)) {
     $all = @($List | Where-Object { $_ } | ForEach-Object { Get-MonitorFacts $_ })
-    $kind = @($all | Where-Object { $_.Name } | Group-Object -Property { Get-MonitorKey $_.Name } | Where-Object { $_.Count -ge 3 })[0]
+    # Some makers give monitors of every size the same name, so those outside the list also need the same size.
+    $kind = @($all | Where-Object { $_.Name } | Group-Object -Property {
+        $listed = Find-ListedMonitor $_.Name $_.Inches
+        if ($listed) { $listed.Title } else { "$(Get-MonitorKey $_.Name) $([math]::Round([double]$_.Inches))" }
+    } | Where-Object { $_.Count -ge 3 })[0]
     if ($kind) {
         $one = $kind.Group[0]
         $inches = $(if ($one.Inches) { $one.Inches } else { Get-MonitorInches })
@@ -4244,7 +4248,7 @@ function ConvertTo-Triples($Saved) {
     foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { $new[$part] = Read-TriplesNumber $Saved.$part $part }
     if (Test-LmuIniPath $Saved.file) { $new.File = $Saved.file }
     if (Test-IrPath $Saved.iracingFile) { $new.IrFile = $Saved.iracingFile }
-    if ($Saved.monitor -is [string] -and @(Get-MonitorList | Where-Object { $_.Title -ceq $Saved.monitor }).Count) { $new.Monitor = $Saved.monitor }
+    if ($Saved.monitor -is [string] -and ($Saved.monitor -ceq 'none' -or @(Get-MonitorList | Where-Object { $_.Title -ceq $Saved.monitor }).Count)) { $new.Monitor = $Saved.monitor }
     $new.Cm = ($Saved.cm -eq $true)
     $new.Surround = ($Saved.surround -eq $true)
     $new.Told = ($Saved.told -eq $true)
@@ -4365,10 +4369,10 @@ function Set-LmuScreen([string]$Text, $Values) {
 # The file as it is now: its bytes, its text and the lines about the screen.
 function Read-LmuIni([string]$File) {
     $bytes = [System.IO.File]::ReadAllBytes($File)
-    if (-not $bytes.Length -or $bytes.Length -gt 1MB) { throw 'It is empty or damaged. Start LMU once and close it, so that it writes the file again.' }
+    if (-not $bytes.Length -or $bytes.Length -gt 1MB) { throw "$LmuIniName is empty or damaged. Start LMU once and close it, so that it writes the file again." }
     $encoding = Get-SimGfxEncoding $bytes
     $text = $encoding.GetString($bytes)
-    if ((Get-SimGfxSum $encoding.GetBytes($text)) -cne (Get-SimGfxSum $bytes)) { throw 'It is damaged.' }
+    if ((Get-SimGfxSum $encoding.GetBytes($text)) -cne (Get-SimGfxSum $bytes)) { throw "$LmuIniName is damaged." }
     return @{ Bytes = $bytes; Encoding = $encoding; Text = $text; Values = (Read-LmuScreen $text) }
 }
 
@@ -4384,7 +4388,7 @@ function Save-LmuOriginal([string]$File, [byte[]]$Bytes, [string]$Sim = 'LMU') {
 }
 
 function Write-LmuIni([string]$File, [byte[]]$Bytes) {
-    if ((Get-Item -LiteralPath $File -Force).IsReadOnly) { throw "$(Split-Path -Leaf $File) is set to read-only. Right-click it, choose Properties, untick Read-only, then press the mode again." }
+    if ((Get-Item -LiteralPath $File -Force).IsReadOnly) { throw "$(Split-Path -Leaf $File) is set to read-only. Right-click it, choose Properties, untick Read-only, then try again." }
     Write-SimGfxTemp "$File.racemode" $Bytes
     try { Move-SimGfxTemp "$File.racemode" $File }
     finally { Remove-Item -LiteralPath "$File.racemode" -Force -ErrorAction SilentlyContinue }
@@ -4513,6 +4517,19 @@ function Read-TriplesStore {
     return $store
 }
 
+# The sim, or the Documents folder, can have moved with triples in it. Then what is remembered goes on for the
+# file in its new place. A new copy, which has settings of its own, is not taken for it.
+function Find-MovedFile($Store, [string]$Sim) {
+    if ($Store.InPlace -ne 'triples' -or -not $Store.File -or (Test-Path -LiteralPath $Store.File -PathType Leaf)) { return $Store }
+    $file = $(if ($Sim -eq 'LMU') { Find-LmuIni } else { Find-IrFile })
+    $size = $Store.For.Split('|')
+    if (-not $file -or $size.Count -lt 3) { return $Store }
+    $view = @{ Width = $size[0]; Height = $size[1]; Surround = ($size[2] -eq 'joined') }
+    $in = $(if ($Sim -eq 'LMU') { Test-TriplesIn (Read-LmuIni $file).Values $view } else { Test-IrIn (Read-IrFiles $file).Values $view })
+    if ($in) { $Store.File = $file }
+    return $Store
+}
+
 function Save-TriplesStore($Store, [string]$File = (Get-TriplesStoreFile)) {
     [void][System.IO.Directory]::CreateDirectory($SettingsDir)
     $data = [ordered]@{ inPlace = $Store.InPlace; file = $Store.File; for = $Store.For; single = $Store.Single; triples = $Store.Triples }
@@ -4548,14 +4565,12 @@ function Enter-LmuTriples {
         $file = Find-LmuIni
         if (-not $file) { Write-Problem "LMU triples: LMU's settings file was not found. Start LMU once, or show Race Mode where the file is: Setup, Configure triples."; return }
         $now = Read-LmuIni $file
-        $store = Read-TriplesStore
-        $before = Read-TriplesStore
+        $store = Find-MovedFile (Read-TriplesStore) 'LMU'
         if ($store.File -and $store.File -ne $file) {
             # Another copy of LMU. The one from before gets back what it had first.
-            if ($store.InPlace -eq 'triples') { [void](Exit-LmuTriples); $store = Read-TriplesStore }
+            if ($store.InPlace -eq 'triples') { if (-not (Exit-LmuTriples)) { return }; $store = Read-TriplesStore }
             $store.InPlace = ''
             $store.Triples = $null
-            $before = $store
         }
         $was = ($store.InPlace -eq 'triples')
         $good = Test-TriplesIn $now.Values $view
@@ -4589,6 +4604,7 @@ function Enter-LmuTriples {
             [void](Read-LmuScreen $next)
             Save-LmuOriginal $file $now.Bytes
             Backup-LmuFile $file
+            $before = Read-TriplesStore
             Save-TriplesStore $store         # first, so that what you had is never lost
             try { Write-LmuIni $file $now.Encoding.GetBytes($next) } catch { Save-TriplesStore $before; throw }
             if ($was -and -not $good) { Write-Log 'LMU triples: LMU had changed it to another resolution or turned Multiview off, so it is set again. The ? in Setup, Configure triples has the steps to do in LMU.' }
@@ -4602,15 +4618,10 @@ function Enter-LmuTriples {
 # Puts the lines back that you had before triples. $true when they are in.
 function Exit-LmuTriples {
     try {
-        $store = Read-TriplesStore
+        $store = Find-MovedFile (Read-TriplesStore) 'LMU'
         if ($store.InPlace -ne 'triples') { return $true }
         $file = $store.File
-        if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            # LMU was moved or removed. A new copy of it starts with its own settings.
-            $store.InPlace = ''
-            Save-TriplesStore $store
-            return $true
-        }
+        if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $true }      # not there, maybe only for now
         if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Configure triples, press Put my original back." }
         $now = Read-LmuIni $file
         # Keep what was fine-tuned in LMU for next time.
@@ -4652,7 +4663,7 @@ function Restore-LmuOriginal([string]$File) {
 function Get-TriplesFacts {
     $set = $script:Triples
     $modes = @($ModeNames | Where-Object { $Screens[$_].Triples -and -not $Screens[$_].Headset } | ForEach-Object { $Screens[$_].Name })
-    if (-not (Test-TriplesOn $set) -and -not $modes.Count) { return }
+    if (-not (Test-TriplesOn $set) -and -not $modes.Count -and $null -eq $set.Size) { return }
     "Triples: LMU $(if ($set.Allow) { 'on' } else { 'off' }), iRacing $(if ($set.IrAllow) { 'on' } else { 'off' }), for $(if ($modes.Count) { $modes -join ', ' } else { 'no mode' })"
     $view = Get-TripleView
     if ($view.Why) { "  Screens: $($view.Why)" }
@@ -4770,7 +4781,8 @@ function Read-IrFile([string]$File, [string[]]$Keys) {
     return @{ File = $File; Bytes = $bytes; Encoding = $encoding; Text = $text; Values = $values }
 }
 
-# Both files. App is $null when app.ini cannot be used: then the field of view is left to iRacing.
+# Both files. App is $null when there is no app.ini or it is not one Race Mode knows: then the field of view
+# is left to iRacing. One that is only in use stops it, so that the two always go together.
 function Read-IrFiles([string]$File) {
     $monitor = Read-IrFile $File @($IrKeys.Keys | Where-Object { $IrKeys[$_] -ne 'View' })
     $values = [ordered]@{}
@@ -4778,7 +4790,9 @@ function Read-IrFiles([string]$File) {
     $app = $null
     $path = Get-IrAppFile $File
     if (Test-Path -LiteralPath $path -PathType Leaf) {
-        try { $app = Read-IrFile $path @('drivingCamFOV') } catch { }
+        try { $app = Read-IrFile $path @('drivingCamFOV') }
+        catch [System.IO.IOException], [System.UnauthorizedAccessException] { throw }
+        catch { }
         if ($app -and $app.Values.Contains('drivingCamFOV')) { $values['drivingCamFOV'] = $app.Values['drivingCamFOV'] } else { $app = $null }
     }
     return @{ Monitor = $monitor; App = $app; Values = $values }
@@ -4834,7 +4848,7 @@ function Close-IrWindow {
     # It may only have gone to the tray.
     foreach ($one in @(Get-IrWindow)) { try { $one.Kill() } catch { } }
     for ($i = 0; $i -lt 3 -and @(Get-IrWindow).Count; $i++) { Wait-Seconds 1 }
-    if (@(Get-IrWindow).Count) { throw 'iRacing''s window did not close. Close it yourself, also next to the clock, then press the mode again.' }
+    if (@(Get-IrWindow).Count) { throw 'iRacing''s window did not close. Close it yourself, also next to the clock, then try again.' }
     return $path
 }
 
@@ -4938,9 +4952,9 @@ function Enter-IrTriples {
         if ($view.Why) { if (-not $set.Allow) { Write-Problem "Triples: $($view.Why) Your sims were left as they are." }; return }      # said for LMU already
         $file = Find-IrFile
         if (-not $file) { Write-Problem 'iRacing triples: iRacing''s settings file was not found. Start iRacing once on your monitor, or show Race Mode where the file is: Setup, Configure triples.'; return }
-        $store = Read-IrStore
+        $store = Find-MovedFile (Read-IrStore) 'iRacing'
         if ($store.File -and $store.File -ne $file) {
-            if ($store.InPlace -eq 'triples') { [void](Exit-IrTriples); $store = Read-IrStore }
+            if ($store.InPlace -eq 'triples') { if (-not (Exit-IrTriples)) { return }; $store = Read-IrStore }
             $store.InPlace = ''
             $store.Triples = $null
         }
@@ -4970,6 +4984,8 @@ function Enter-IrTriples {
             $want = [ordered]@{}
             foreach ($key in $mine.Keys) { $want[$key] = $mine[$key] }
             foreach ($key in $store.Triples.Keys) { if ($IrPlaceKeys -notcontains $key) { $want[$key] = $store.Triples[$key] } }
+            # The field of view of one screen is not tuning: then the last switch stopped halfway.
+            if ($store.Single -and $want['drivingCamFOV'] -ceq $store.Single['drivingCamFOV']) { $want['drivingCamFOV'] = $mine['drivingCamFOV'] }
         }
         if ($full) { $want.fullScreen = $now.Values.fullScreen }
         $store.For = $for
@@ -5009,14 +5025,10 @@ function Enter-IrTriples {
 function Exit-IrTriples {
     $window = ''
     try {
-        $store = Read-IrStore
+        $store = Find-MovedFile (Read-IrStore) 'iRacing'
         if ($store.InPlace -ne 'triples') { return $true }
         $file = $store.File
-        if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            $store.InPlace = ''
-            Save-IrStore $store
-            return $true
-        }
+        if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $true }      # not there, maybe only for now
         if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Configure triples, press Put my original back." }
         $now = Read-IrFiles $file
         if (-not (Get-IrNext $now $store.Single).Same) {
@@ -5043,15 +5055,7 @@ function Restore-IrOriginal([string]$File) {
     if (-not $bytes.Length) { throw 'The saved original is empty.' }
     $window = Close-IrWindow
     try {
-        if (Test-Path -LiteralPath $File -PathType Leaf) { Backup-LmuFile $File $IrBackups; Write-LmuIni $File $bytes }
-        else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
-        $store = Read-IrStore
-        $store.InPlace = ''
-        $store.Single = $null
-        Save-IrStore $store
-        if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($File))) -ceq (Get-SimGfxSum $bytes)) { Remove-Item -LiteralPath $old -Force }
-        $script:Triples.IrAllow = $false
-        Save-Triples $script:Triples
+        # app.ini first: if that one cannot be changed, nothing is, and you can try again.
         $app = Get-IrAppFile $File
         $oldApp = Get-LmuOriginal $app
         if (Test-Path -LiteralPath $oldApp) {
@@ -5067,6 +5071,15 @@ function Restore-IrOriginal([string]$File) {
             Copy-Item -LiteralPath $oldApp -Destination ([System.IO.Path]::Combine($folder, 'app original.ini')) -Force
             Remove-Item -LiteralPath $oldApp -Force
         }
+        if (Test-Path -LiteralPath $File -PathType Leaf) { Backup-LmuFile $File $IrBackups; Write-LmuIni $File $bytes }
+        else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
+        $store = Read-IrStore
+        $store.InPlace = ''
+        $store.Single = $null
+        Save-IrStore $store
+        if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($File))) -ceq (Get-SimGfxSum $bytes)) { Remove-Item -LiteralPath $old -Force }
+        $script:Triples.IrAllow = $false
+        Save-Triples $script:Triples
         Write-Log 'iRacing triples: your original is back, and Race Mode leaves it alone now'
     } finally { Open-IrWindow $window }
 }
@@ -6679,6 +6692,7 @@ function Open-Backup($Got) {
     if (-not (Read-YesNo $text)) { return }
     $keys = $script:VrKey
     $had = @($ModeNames)
+    $triplesBefore = $script:Triples
     $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
     $script:Ui.OptionsPage.IsEnabled = $false
     try { $kept = Restore-Backup $Got.Files }
@@ -6705,6 +6719,7 @@ function Open-Backup($Got) {
     $lost = @($script:AppOrder | Where-Object { -not (Find-AppTarget $Apps[$_]) } | ForEach-Object { $Apps[$_].Label })
     if ($lost.Count) { $note += "`n`nNot found on this PC: $(Join-ShareNames $lost). Remove them in Setup, or add them again." }
     Show-Note $note
+    Complete-Triples $triplesBefore
     $style = Read-StyleChoice
     if (-not $style) { $style = $DefaultStyle }
     if (@(Get-StyleNames) -contains $style) { Switch-Style $style }       # closes the window and opens it in that style
@@ -6926,7 +6941,7 @@ $CloseChoiceXaml = @'
 function Test-NormalScreenSaved {
     $id = Get-NormalMode
     if (-not $id) { return $false }
-    return [bool]($Screens[$id].Screen -or $Screens[$id].Scale -or $script:ScreenControl)
+    return [bool]($Screens[$id].Screen -or $Screens[$id].Scale -or $script:ScreenControl -or (Test-TriplesOn))
 }
 
 # $true if two modes set the screen in a different way.
@@ -6934,6 +6949,7 @@ function Test-OtherScreen([string]$One, [string]$Two) {
     $a = $Screens[$One]
     $b = $Screens[$Two]
     if ($a.Headset -ne $b.Headset) { return $true }
+    if ((Test-TriplesOn) -and [bool]$a.Triples -ne [bool]$b.Triples) { return $true }
     if (($a.Screen -and $a.Screen -ne $b.Screen) -or ($a.Scale -and $a.Scale -ne $b.Scale)) { return $true }
     return $script:ScreenControl -and ((@($a.Off | Sort-Object) -join '|') -ne (@($b.Off | Sort-Object) -join '|'))
 }
@@ -9334,7 +9350,7 @@ function Read-IrIniPlace {
     return $pick.FileName
 }
 
-# The size Windows says your main screen has, in whole inches, or $null.
+# The size of your three monitors in whole inches, as Windows says it, or $null if there are no three of the same.
 function Get-MonitorInches {
     try {
         $sizes = @(Get-CimInstance -Namespace 'root\wmi' -ClassName WmiMonitorBasicDisplayParams -ErrorAction Stop | Where-Object { $_.Active -and $_.MaxHorizontalImageSize -and $_.MaxVerticalImageSize } |
@@ -9381,7 +9397,7 @@ function Use-MonitorNumbers($Monitor) {
     $script:TriplesDraft.Size = $Monitor.Inches
     $script:TriplesDraft.Gap = $Monitor.Gap
     $script:TriplesDraft.Monitor = $Monitor.Title
-    Show-TriplesNumbers
+    Show-TriplesNumbers -Keep
     Update-TriplesHint
 }
 
@@ -9397,19 +9413,20 @@ function Update-TriplesFound {
     $change = 'Measured yours? Type over them.'
     $other = $false
     if ($picked) {
-        if (Test-MonitorNumbers $picked) {
-            $line = $(if ($seen.Listed -and $seen.Listed.Title -ceq $picked.Title) { "Found $($picked.Title). Its size and bezel are filled in. $change" } else { "Its size and bezel are filled in. $change" })
-        } else {
+        $line = $(if (Test-MonitorNumbers $picked) { 'Its size and bezel are filled in.' } elseif ($null -ne $script:TriplesDraft.Size -and $null -ne $script:TriplesDraft.Gap) { 'You use your own numbers.' })
+        if ($seen.Listed -and $seen.Listed.Title -cne $picked.Title) { $line = "$line Race Mode sees the $($seen.Listed.Title). If that is yours, pick it above.".Trim() }
+        elseif (Test-MonitorNumbers $picked) { $line = "$(if ($seen.Listed) { "Found $($picked.Title). " })$line $change" }
+        else {
             $other = $true
             $unit = Get-TriplesUnit 'Gap'
-            $line = "You use your own numbers. The maker's are $([math]::Round($picked.Inches, 1)) inches and a $([math]::Round($picked.Gap / $unit, 2)) $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inch' }) bezel."
+            $line = "$line The maker's are $([math]::Round($picked.Inches, 1)) inches and a $([math]::Round($picked.Gap / $unit, 2)) $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inch' }) bezel.".Trim()
         }
     } elseif ($seen) {
         $filled = $(if ($seen.Inches -and $null -ne $script:TriplesDraft.Size -and [math]::Abs($script:TriplesDraft.Size - $seen.Inches) -lt 0.06) { ' The size is filled in.' })
         if ($seen.Listed) { $line = "Fill in the size and bezel yourself. Race Mode thinks you have the $($seen.Listed.Title)." }
         elseif ($seen.Name -match '^LG (ULTRA|HDR|FHD|QHD|IPS|FULL)') { $line = "Found $($seen.Name). LG uses that name for many models, so pick yours above.$filled" }
         elseif ($seen.Name) { $line = "Found $($seen.Name). It is not in the list yet.$filled Measure the bezel: outer edge to where the picture starts." }
-        else { $line = "Race Mode could not tell which monitor it is. Pick yours above, or measure the bezel.$filled" }
+        else { $line = "Race Mode could not find your monitors in its list. Pick yours above, or measure the bezel.$filled" }
     } else { $line = 'Race Mode does not see three of the same monitor. Pick yours above, or fill in the size and bezel.' }
     $script:Ui.TriplesFound.Text = $line
     $script:Ui.TriplesMaker.Visibility = $(if ($other) { 'Visible' } else { 'Collapsed' })
@@ -9427,12 +9444,13 @@ function Set-TriplesPick([string]$Name, [bool]$On) {
     if (-not $On) { Copy-Look $script:Ui.BackupButton $button @($back) }
 }
 
-function Show-TriplesNumbers {
+# With -Keep, what is typed but not right (yet) stays in its box.
+function Show-TriplesNumbers([switch]$Keep) {
     $script:TriplesLoading = $true
     try {
         foreach ($part in $TriplesBoxes.Keys) {
             $value = $script:TriplesDraft[$part]
-            $text = $(if ($null -eq $value) { '' } else { ([math]::Round($value / (Get-TriplesUnit $part), $(if ($part -eq 'Gap') { 2 } else { 1 }))).ToString('0.##') })
+            $text = $(if ($null -eq $value) { if ($Keep) { $script:Ui[$TriplesBoxes[$part]].Text } else { '' } } else { ([math]::Round($value / (Get-TriplesUnit $part), $(if ($part -eq 'Gap') { 2 } else { 1 }))).ToString('0.##') })
             $script:TriplesShown[$part] = $text
             $script:TriplesExact[$part] = $value
             $script:Ui[$TriplesBoxes[$part]].Text = $text
@@ -9454,7 +9472,7 @@ function Read-TriplesBoxes {
         # A comma or a point, whichever you are used to.
         $number = 0.0
         $value = $null
-        if ($text -match '^\d{1,4}([.,]\d{1,3})?\z' -and [double]::TryParse($text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
+        if ($text -match '^(\d{1,4}([.,]\d*)?|[.,]\d+)\z' -and [double]::TryParse($text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
             $value = Read-TriplesNumber ($number * (Get-TriplesUnit $part)) $part
         }
         $script:TriplesDraft[$part] = $value
@@ -9474,7 +9492,7 @@ function Get-TriplesWrong([string]$Part) {
 function Set-TriplesUnit([bool]$Cm) {
     [void](Read-TriplesBoxes)
     $script:TriplesDraft.Cm = $Cm
-    Show-TriplesNumbers
+    Show-TriplesNumbers -Keep
     Update-TriplesHint
 }
 
@@ -9555,16 +9573,14 @@ function Open-TriplesPage {
     Set-TriplesJoined $(if (Test-TriplesOn $script:TriplesDraft) { $script:TriplesDraft.Surround } else { Test-JoinedScreen @($script:ScreenList) })
     $script:TriplesFile = Find-LmuIni $script:TriplesDraft.File
     $script:TriplesIrFile = Find-IrFile $script:TriplesDraft.IrFile
-    # The first time the size and bezel are filled in. What you typed yourself is never changed.
-    $script:TriplesSeen = Find-TriplesMonitor
-    if ($script:TriplesSeen -and $null -eq $script:TriplesDraft.Size -and $null -eq $script:TriplesDraft.Gap) {
-        $script:TriplesDraft.Size = Read-TriplesNumber $script:TriplesSeen.Inches 'Size'
-        if ($script:TriplesSeen.Listed) {
-            $script:TriplesDraft.Size = $script:TriplesSeen.Listed.Inches
-            $script:TriplesDraft.Gap = $script:TriplesSeen.Listed.Gap
-            $script:TriplesDraft.Monitor = $script:TriplesSeen.Listed.Title
-        }
-    }
+    # The size and bezel are filled in while they are empty. What you typed yourself is never changed.
+    $seen = $script:TriplesSeen = Find-TriplesMonitor
+    $draft = $script:TriplesDraft
+    if ($seen.Listed -and -not $draft.Monitor -and $null -eq $draft.Gap) {
+        if ($null -eq $draft.Size) { $draft.Size = $seen.Listed.Inches }
+        $draft.Gap = $seen.Listed.Gap
+        $draft.Monitor = $seen.Listed.Title
+    } elseif ($seen -and $null -eq $draft.Size -and $null -eq $draft.Gap) { $draft.Size = Read-TriplesNumber $seen.Inches 'Size' }
     Initialize-TriplesMonitor
     $script:Ui.TriplesAllow.IsChecked = [bool]$script:TriplesDraft.Allow
     $script:Ui.TriplesIrAllow.IsChecked = [bool]$script:TriplesDraft.IrAllow
@@ -9634,7 +9650,9 @@ function Close-TriplesPage {
     $draft = $script:TriplesDraft
     $draft.Allow = $lmu
     $draft.IrAllow = $iracing
-    $draft.Monitor = Get-Choice $script:Ui.TriplesMonitor
+    # "Not in the list" is only remembered against a monitor Race Mode recognized. Else a later version may still find yours.
+    $title = Get-Choice $script:Ui.TriplesMonitor
+    $draft.Monitor = $(if ($title) { $title } elseif ($script:TriplesSeen.Listed -or $draft.Monitor -ceq 'none') { 'none' } else { '' })
     if ($script:TriplesView.Sides) { $draft.Sides = @($script:TriplesView.Sides) }
     $script:TriplesSaved = $draft
     foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Triples = ($allow -and $picked -contains $id) }
@@ -9816,7 +9834,13 @@ function Complete-Triples($Before) {
     foreach ($sim in $still) {
         if (Get-RunningGame) { Show-Note "$sim is still set for three screens. Close the game, tick the box again and start another mode to set it back." }
         elseif (Read-YesNo "$sim is still set for three screens. Put back what it had before?") {
-            if ($sim -eq 'LMU') { [void](Exit-LmuTriples) } else { [void](Exit-IrTriples) }
+            $done = $(if ($sim -eq 'LMU') { Exit-LmuTriples } else { Exit-IrTriples })
+            if ($done) { continue }
+            # Without the permission nothing would ever set it back.
+            foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { if ($null -eq $script:Triples[$part]) { $script:Triples[$part] = $Before[$part] } }
+            $script:Triples[$(if ($sim -eq 'LMU') { 'Allow' } else { 'IrAllow' })] = $true
+            Save-Triples $script:Triples
+            Show-Note "$sim could not be set back. The Log says why. Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
         }
     }
     $new = (($script:Triples.Allow -and -not $script:Triples.Told) -or ($script:Triples.IrAllow -and -not $script:Triples.IrTold))
@@ -10419,12 +10443,12 @@ $Tips = @{
     TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."
     TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nVR has a file of its own, which is never touched."
-    TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Send it with Report a problem, and it can be added."
+    TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Press Done and Save, then send a problem report, and it can be added."
     TriplesMaker    = "Puts the maker's size and bezel back in"
     TriplesSize     = "Of the picture itself, corner to corner. All three have to be the same."
     TriplesDistance = "From your eyes to the middle of the center screen, sitting the way you race"
     TriplesAngle    = "0 = flat, in line with the center screen. 90 = square to it.`nLay an angle gauge on top of the screens to measure it."
-    TriplesGap      = "The frame of one monitor, from its outer edge to where the picture starts.`n0 if you have a bezel free kit."
+    TriplesGap      = "The frame of one monitor, from its outer edge to where the picture starts.`n0 if you have a bezel-free kit."
     TriplesSidesOff = "One click back to a single screen. The same as the Screens buttons in Setup."
     TriplesOriginal = "The settings file as it was before Race Mode first changed it.`nIt asks for each sim."
     ModeScreen      = "The resolution and refresh rate your main screen gets in this mode"
@@ -10649,6 +10673,12 @@ if ($Run -eq 'QuietOff' -and -not $NoShow) {
     Stop-Quiet
     Repair-Quiet
     Restore-ModeSound -NoWait
+    # Nor may a sim stay on three screens.
+    Import-Triples
+    if (-not (Get-RunningGame)) {
+        if ($script:Triples.Allow) { [void](Exit-LmuTriples) }
+        if ($script:Triples.IrAllow) { [void](Exit-IrTriples) }
+    }
     exit
 }
 

@@ -139,7 +139,6 @@ if ($stLoaded) {
     function Get-IrWindow { return @($script:stIrWindow) }
     $script:stIrWindow = @()
     $script:stHelped = 0
-    $stRealHelp = ${function:Show-TriplesHelp}
     function Show-TriplesHelp { $script:stHelped++ }
     # Your own LMU and iRacing are never looked for or changed.
     $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
@@ -1835,6 +1834,21 @@ public static class RaceTestSize {
                 Switch-LmuScreens 'Monitor'
                 Assert-That ($script:Problems -eq $before) 'A copy that is gone is no problem'
                 Assert-That (@(Get-TriplesFacts) -join "`n" -match 'NOT FOUND') 'Check apps does not say it is gone'
+                Move-Item -LiteralPath "$file.gone" -Destination $file
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -match 'VideoResW=2560\r') 'It was not set back once the file was there again'
+                # Moved for good, with its lines in: they go back there too.
+                Set-Text $stIni
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                Switch-LmuScreens 'm1'
+                $moved = Join-Path $stTemp 'moved lmu\UserData\Config_DX11.ini'
+                [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $moved))
+                Move-Item -LiteralPath $file -Destination $moved
+                $script:Triples.File = $moved
+                Switch-LmuScreens 'Monitor'
+                Assert-That ([System.IO.File]::ReadAllText($moved) -ceq $stIni) 'In its new place it was not set back'
+                $script:Triples.File = ''
+                Move-Item -LiteralPath $moved -Destination "$file.gone"
                 # Another copy of LMU, pointed to while triples are in: the first one is set back.
                 Move-Item -LiteralPath "$file.gone" -Destination $file
                 Set-Text $stIni
@@ -1844,6 +1858,12 @@ public static class RaceTestSize {
                 [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $second))
                 [System.IO.File]::WriteAllText($second, $stIni)
                 $script:Triples.File = $second
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
+                Switch-LmuScreens 'm1'
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false
+                Assert-That ((Read-TriplesStore).File -eq $file -and [System.IO.File]::ReadAllText($second) -ceq $stIni) 'The first copy was forgotten while it could not be set back'
+                $script:Problems = 0
+                $stNotes.Clear()
                 Switch-LmuScreens 'm1'
                 Assert-That ((Get-Text) -ceq $stIni -and [System.IO.File]::ReadAllText($second) -match 'VideoResW=7680') 'The first copy was left as it was'
                 Switch-LmuScreens 'Monitor'
@@ -1860,9 +1880,9 @@ public static class RaceTestSize {
                 Assert-That ((Get-Text) -ceq $stIni) 'The other mode did not set it back'
                 Invoke-RigMode 'm1'
                 $script:NormalMode = 'Monitor'
-                $Screens['Monitor'].Scale = "$(Get-CurrentScale)"
+                Assert-That (Test-AwayFromNormal) 'Close All Apps would not offer to go back'
                 Invoke-SwitchScreen
-                Assert-That (-not (Test-NormalScreenSaved) -or (Get-Text) -ceq $stIni) 'Back to normal screen did not set it back'
+                Assert-That ((Get-Text) -ceq $stIni) 'Back to normal screen did not set it back'
             } finally {
                 [System.Threading.Thread]::CurrentThread.CurrentCulture = $culture
                 Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile), $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
@@ -2123,6 +2143,34 @@ public static class RaceTestSize {
                 $script:stIrWindow = @()
                 Switch-Triples 'Monitor'
 
+                # app.ini in use on the way back: neither goes back, and the next time both do.
+                $one = (Get-Mon) + (Get-App)
+                Switch-Triples 'm1'
+                $wide = (Get-Mon) + (Get-App)
+                $problems = $script:Problems
+                $lock = [System.IO.File]::Open($app, 'Open', 'ReadWrite', 'None')
+                try { Switch-Triples 'Monitor' } finally { $lock.Dispose() }
+                Assert-That (((Get-Mon) + (Get-App)) -ceq $wide -and $script:Problems -eq $problems + 1 -and (Read-IrStore).InPlace -eq 'triples') 'With app.ini in use only half went back'
+                $script:Problems = $problems
+                $stNotes.Clear()
+                Switch-Triples 'Monitor'
+                Assert-That (((Get-Mon) + (Get-App)) -ceq $one) 'The next time it did not go back'
+                # Stopped halfway on the way in: the field of view of one screen is not taken for tuning.
+                Switch-Triples 'm1'
+                $fov = Get-Line 'drivingCamFOV'
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '61.000000')
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'drivingCamFOV') -eq $fov) "Triples kept the field of view of one screen: $(Get-Line 'drivingCamFOV')"
+                Switch-Triples 'Monitor'
+                # The original cannot be put back halfway either.
+                Switch-Triples 'm1'
+                Set-ItemProperty -LiteralPath $app -Name IsReadOnly -Value $true
+                $why = ''
+                try { Restore-IrOriginal $file } catch { $why = "$_" }
+                Set-ItemProperty -LiteralPath $app -Name IsReadOnly -Value $false
+                Assert-That ($why -match 'read-only' -and $script:Triples.IrAllow -and (Get-Line 'NumMonitors') -eq '3' -and (Test-Path -LiteralPath "${file}_old")) "The original went back halfway: $why"
+                Switch-Triples 'Monitor'
+
                 # The original: the whole monitor file, and only the field of view of app.ini.
                 Restore-IrOriginal $file
                 Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq (Edit-Line $stIrApp 'cockpitLookAngle' '70.000000') -and -not (Test-Path -LiteralPath "${file}_old") -and -not (Test-Path -LiteralPath "${app}_old")) 'The original did not come back'
@@ -2258,9 +2306,30 @@ public static class RaceTestSize {
                 Assert-That ($Screens[$made[0]].Triples -and $script:stHelped -eq 1) 'Saving again changed something'
                 Switch-Triples $made[0]
                 Assert-That ([System.IO.File]::ReadAllText($file) -match 'NumMonitors=3') 'Triples did not go in'
+                # Taken away while the file cannot be changed: the tick stays, so that it is not left behind.
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
                 Open-Page
                 $script:Ui.TriplesIrAllow.IsChecked = $false
                 $script:stYes = $true
+                Save-Page
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false
+                Assert-That ($script:Triples.IrAllow -and (@($stNotes) -join ' ') -match 'could not be set back') "Nothing would set it back: $(@($stNotes) -join ' | ')"
+                $stNotes.Clear()
+                $script:Problems = 0
+                # A backup from before triples: it asks too, and sets it back.
+                function Switch-Style { }          # another style would close this window
+                $kept = Copy-Triples $script:Triples
+                Save-Triples (New-Triples)
+                $old = Read-ShareText (New-BackupText)
+                Save-Triples $kept
+                Open-Backup $old
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIrMonitor -and -not $script:Triples.IrAllow) 'After loading a backup it was not set back'
+                $stNotes.Clear()
+                Save-Triples $kept
+                $Screens[$made[0]].Triples = $true
+                Switch-Triples $made[0]
+                Open-Page
+                $script:Ui.TriplesIrAllow.IsChecked = $false
                 Save-Page
                 Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIrMonitor -and -not $script:Triples.IrAllow -and -not $Screens[$made[0]].Triples) 'It was not set back'
                 $script:Triples.IrAllow = $true
@@ -2296,7 +2365,13 @@ public static class RaceTestSize {
                 @('MAG274QRF-QD', 'MSI MAG 274QRF-QD'), @('VX2758A-2K', 'ViewSonic VX2758A-2K-PRO'), @('M27Q', 'Gigabyte M27Q')) {
                 Assert-That ((Find-ListedMonitor $pair[0] 31.5).Title -ceq $pair[1]) "$($pair[0]) is taken for '$((Find-ListedMonitor $pair[0] 31.5).Title)'"
             }
-            foreach ($name in 'M27Q X', 'M27Q P', 'G27QC', 'LG ULTRAGEAR', 'Q27G4N', 'XB273U', 'Generic PnP Monitor', '27', '') { Assert-That (-not (Find-ListedMonitor $name 27)) "$name is taken for $((Find-ListedMonitor $name 27).Title)" }
+            foreach ($name in '2710', 'LEGION 27Q-10', 'M27Q X', 'M27Q P', 'G27QC', 'LG ULTRAGEAR', 'Q27G4N', 'XB273U', 'Generic PnP Monitor', '27', '') { Assert-That (-not (Find-ListedMonitor $name 27)) "$name is taken for $((Find-ListedMonitor $name 27).Title)" }
+            function Get-MonitorFacts($Screen) { return $Screen }
+            function Get-MonitorInches { return $null }
+            $lg = { param($Inches) @{ Name = 'LG ULTRAGEAR'; Inches = $Inches } }
+            Assert-That ([math]::Abs((Find-TriplesMonitor @((& $lg 34.1), (& $lg 26.97), (& $lg 26.97), (& $lg 26.97))).Inches - 26.97) -lt 0.01) 'The size of another monitor with the same name was used'
+            Assert-That (-not (Find-TriplesMonitor @((& $lg 34.1), (& $lg 26.97), (& $lg 26.97)))) 'Two of a kind and another size are not three of a kind'
+            Remove-Item function:Get-MonitorFacts, function:Get-MonitorInches
             Assert-That ((Find-ListedMonitor 'Odyssey G70B' 31.5) -and -not (Find-ListedMonitor 'Odyssey G70B' 27.8)) 'A name for two sizes'
             # What a monitor says about itself, made up here.
             $edid = New-Object byte[] 128
@@ -2346,9 +2421,22 @@ public static class RaceTestSize {
                 Assert-Shown '26.5' '0.31' 'You use your own numbers\. The maker''s are 26.5 inches and a 0.35 inch bezel' $true
                 Invoke-Click $script:Ui.TriplesMaker
                 Assert-Shown '26.5' '0.35' '^Found Gigabyte'
+                # However you write it. What is not right yet stays in its box.
+                foreach ($way in '.31', ',31', '0.3100', '0,31') {
+                    $script:Ui.TriplesGap.Text = $way
+                    Assert-That ($script:TriplesDraft.Gap -and [math]::Abs($script:TriplesDraft.Gap - 0.7874) -lt 0.001) "'$way' is read as '$($script:TriplesDraft.Gap)'"
+                }
+                foreach ($bad in '.', '1.2.3', '-1', '1e1') { $script:Ui.TriplesGap.Text = $bad; Assert-That ($null -eq $script:TriplesDraft.Gap) "'$bad' was taken" }
+                $script:Ui.TriplesGap.Text = ''
+                Assert-Shown '26.5' '' '^The maker''s are 26.5' $true
+                Invoke-Click $script:Ui.TriplesMaker
+                $script:Ui.TriplesDistance.Text = '130'
+                Invoke-Click $script:Ui.TriplesCm
+                Assert-That ($script:Ui.TriplesDistance.Text -eq '130' -and $script:TriplesDraft.Distance -eq 130) "130 typed before pressing cm became '$($script:Ui.TriplesDistance.Text)'"
+                Invoke-Click $script:Ui.TriplesInch
                 # Another one picked by hand.
                 Select-Monitor 'Dell S2721DGF'
-                Assert-Shown '27' '0.29' '^Its size and bezel are filled in'
+                Assert-Shown '27' '0.29' '^Its size and bezel are filled in\. Race Mode sees the Gigabyte GO27Q24G'
                 Select-Monitor ''
                 Assert-Shown '27' '0.29' 'thinks you have the Gigabyte GO27Q24G'
                 Select-Monitor 'Gigabyte GO27Q24G'
@@ -2366,6 +2454,18 @@ public static class RaceTestSize {
                 $script:Triples.Size = 27.0
                 Open-Page
                 Assert-Shown '27' '0.31' 'You use your own numbers' $true
+                Leave-Page
+                # Only a size, from before the monitor was in the list: the bezel is still filled in.
+                $script:Triples.Size = 26.6
+                $script:Triples.Gap = $null
+                Open-Page
+                Assert-Shown '26.6' '0.35' 'Found Gigabyte|You use your own numbers' ([math]::Abs(26.6 - $script:TriplesSeen.Listed.Inches) -ge 0.06)
+                # "Not in the list" is remembered.
+                Select-Monitor ''
+                Save-Page
+                Import-Triples
+                Open-Page
+                Assert-Shown '26.6' '0.35' 'thinks you have the Gigabyte GO27Q24G'
                 Leave-Page
                 # A name for many models, one that is not in the list, one that is wrong about its size, and nothing.
                 $script:Triples = New-Triples

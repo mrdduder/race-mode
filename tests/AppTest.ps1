@@ -313,6 +313,15 @@ Step 'Uninstalling removes the app and keeps your settings' {
     # With Quiet PC still on: it has to end first.
     $quiet = Join-Path $home1 'Settings\quiet.json'
     Set-Content -LiteralPath $quiet -Encoding UTF8 -Value ('{ "when": "' + [datetime]::UtcNow.Ticks + '", "notify": false, "apps": [] }')
+    # And with triples still in LMU.
+    $lmu = Join-Path $base 'lmu\UserData\Config_DX11.ini'
+    [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $lmu))
+    $one = "VideoResW=2560`r`nVideoResH=1440`r`nWindowedMode=0`r`nBorderless=1`r`nSubViews=0`r`nViewParams=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nLeftView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nRightView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nCustomVidRes=(0, 0)`r`n"
+    [System.IO.File]::WriteAllText($lmu, $one.Replace('=2560', '=7680').Replace('SubViews=0', 'SubViews=2'))
+    $lines = [ordered]@{}
+    foreach ($line in ($one -split '\r\n')) { if ($line) { $lines[$line.Split('=')[0]] = $line.Split('=')[1] } }
+    Set-Content -LiteralPath (Join-Path $home1 'Settings\triples.json') -Encoding UTF8 -Value '{ "allow": true, "size": 27, "distance": 60, "angle": 55, "gap": 1 }'
+    Set-Content -LiteralPath (Join-Path $home1 'Settings\triples-state.json') -Encoding UTF8 -Value (ConvertTo-Json ([ordered]@{ inPlace = 'triples'; file = $lmu; for = '7680|1440|apart|27|60|55|1'; single = $lines }))
     $code = Start-AndWait (Join-Path $home1 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     # It removes itself last. In the moment Windows is deleting it, looking at it says "Access is denied": then it is still there.
     $there = $true
@@ -322,6 +331,7 @@ Step 'Uninstalling removes the app and keeps your settings' {
     }
     Check ($code -eq 0) "Code $code"
     Check (-not (Test-Path -LiteralPath $quiet)) 'Quiet PC was left on'
+    Check ([System.IO.File]::ReadAllText($lmu) -ceq $one) 'LMU was left on three screens'
     Check (-not (Get-App)) 'Its window is still open'
     Check (-not (Test-Path -LiteralPath (Join-Path $desk 'VR Gaming.lnk'))) 'Its desktop icons were left behind'
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })

@@ -86,7 +86,7 @@ off until you set it up: Setup > Configure triples.
     Ultimate > Manage > Browse local files > UserData. iRacing: Documents\iRacing.
   - Race Mode looks up your monitor and fills in its size and bezel gap, and says so.
     Is it not in the list, or did you measure your own? Type over the numbers (0 for
-    the gap with a bezel free kit). They stay as you type them.
+    the gap with a bezel-free kit). They stay as you type them.
   - Fill in how far your eyes are from the center screen and the angle of the side
     screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
@@ -94,7 +94,7 @@ off until you set it up: Setup > Configure triples.
   - Without Surround: the three screens need the same resolution, and have to be in a
     row in Windows Settings > System > Display.
   - With Surround or Eyefinity: Race Mode does not turn that on or off itself, so your
-    desktop stays wide until you turn it off. A bezel corrected resolution is noticed,
+    desktop stays wide until you turn it off. A bezel-corrected resolution is noticed,
     and the bezel gap is not used then.
   - The ? on that screen has the steps to do once in each sim.
   - LMU without Surround runs Windowed, not Borderless. Race Mode turns on Multiview too.
@@ -104,6 +104,8 @@ off until you set it up: Setup > Configure triples.
     settings file of its own, which is never touched.
   - What you fine-tune in a sim is remembered for triples.
   - "Put my original back" restores your own settings, and Race Mode leaves them alone.
+  - A copy of each file is also kept before every change, in Settings > LMU backups or
+    iRacing backups (the newest ten).
 
 
 SOUND PER MODE (optional)
@@ -261,7 +263,8 @@ A mode (VR Gaming, Monitor Gaming or your own)
    with Windows, for example) stay open. Closing only happens when you change mode.
    Pressing the mode you are already in only opens apps that are not running.
 Back to normal screen
-   Puts your normal screen settings back (resolution, refresh rate, scaling, side screens).
+   Puts your normal screen settings back (resolution, refresh rate, scaling, side screens),
+   and sets your sims back from triples.
    No app is opened or closed. Your normal screen is that of a mode without a headset:
    pick which one in Setup > Options.
 Close All Apps
@@ -386,7 +389,8 @@ window closed before you could read it. It has the date and time of each step. T
 ten logs before it are in the "Earlier logs" folder next to it.
 
 To start fresh and see the first-time setup again: close Race Mode, delete the
-"Settings" folder, and open Race Mode.
+"Settings" folder, and open Race Mode. Do you use triples? Press "Back to normal screen"
+first, or your sims stay set for three screens.
 
 If Windows will not let Race Mode save there, it uses "Race Mode Settings" in
 Documents (or, as a last resort, %APPDATA%\RaceMode) and says so on its main screen.
@@ -416,5 +420,7 @@ openvr_api.dll from Valve, with its license.
 
 UNINSTALL
 Windows Settings > Apps > Race Mode > Uninstall. It asks whether to delete your settings too,
-and removes its desktop icons. Icons you pinned to the taskbar you unpin yourself.
-With the zip version, delete the RaceMode folder. Then delete the desktop shortcuts.
+sets your sims back from triples, and removes its desktop icons. Icons you pinned to the
+taskbar you unpin yourself.
+With the zip version, press "Back to normal screen" first if you use triples. Then delete
+the RaceMode folder and the desktop shortcuts.

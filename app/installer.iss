@@ -66,7 +66,7 @@ Filename: "{app}\RaceMode.exe"; Description: "Open Race Mode"; WorkingDir: "{app
 Filename: "{app}\RaceMode.exe"; Parameters: "-Updated"; WorkingDir: "{app}"; Flags: nowait; Check: ReopenAfterUpdate
 
 [UninstallRun]
-; Quiet PC may still be on: what it closed is opened again and Do Not Disturb goes off.
+; Quiet PC may still be on: what it closed is opened again and Do Not Disturb goes off. Sims go back from triples.
 Filename: "{app}\RaceMode.exe"; Parameters: "-Run QuietOff -ErrorFile ""{localappdata}\Temp\RaceModeUninstall.txt"""; WorkingDir: "{app}"; RunOnceId: "QuietOff"; Flags: waituntilterminated skipifdoesntexist
 
 [UninstallDelete]
