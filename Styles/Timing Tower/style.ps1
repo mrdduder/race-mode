@@ -839,7 +839,7 @@ $MainXaml = @'
                   <Viewbox StretchDirection="DownOnly">
                     <StackPanel Orientation="Horizontal">
                       <Path Data="M7,0 H17 V9 H7 Z M5.5,0 L0,-2.5 V11.5 L5.5,9 M18.5,0 L24,-2.5 V11.5 L18.5,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="1,3,7,1" VerticalAlignment="Center"/>
-                      <TextBlock Text="Configure triples for LMU" VerticalAlignment="Center"/>
+                      <TextBlock Text="Configure triples" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Viewbox>
                 </Button>

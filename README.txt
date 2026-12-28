@@ -75,27 +75,32 @@ These choices appear in Setup when Windows sees two or more screens.
     press a mode that has it on, or press Windows key + P and choose Extend.
 
 
-TRIPLES IN LE MANS ULTIMATE (optional)
+TRIPLES IN LE MANS ULTIMATE AND IRACING (optional)
 Three screens side by side, with or without NVIDIA Surround or AMD Eyefinity. It is
-off until you set it up: Setup > Configure triples for LMU.
+off until you set it up: Setup > Configure triples.
   - Choose at the top whether you use Surround or Eyefinity.
-  - Tick "Let Race Mode edit this file". That is LMU's Config_DX11.ini. Your original
-    is saved first, next to it, as Config_DX11.ini_old.
-  - Not found? Press "Show where it is" and pick it. In Steam: right-click Le Mans
-    Ultimate > Manage > Browse local files > UserData.
+  - Tick the sims Race Mode may edit. That is Config_DX11.ini for LMU, and
+    rendererDX11Monitor.ini plus the field of view in app.ini for iRacing. Your
+    originals are saved first, next to them, with _old behind their names.
+  - Not found? Press "Show where it is" and pick it. LMU, in Steam: right-click Le Mans
+    Ultimate > Manage > Browse local files > UserData. iRacing: Documents\iRacing.
   - Fill in the size of one monitor, how far your eyes are from the center screen,
     the angle of the side screens and the bezel gap (0 with a bezel free kit).
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
-  - Those modes set LMU for three screens. Every other mode puts back what LMU had.
+  - Those modes set the sims for three screens. Every other mode puts back what you had.
   - Without Surround: the three screens need the same resolution, and have to be in a
-    row in Windows Settings > System > Display. LMU runs Windowed, not Borderless.
+    row in Windows Settings > System > Display.
   - With Surround or Eyefinity: Race Mode does not turn that on or off itself, so your
     desktop stays wide until you turn it off. A bezel corrected resolution is noticed,
     and the bezel gap is not used then.
-  - Race Mode turns on Multiview too. If LMU does not open across all three screens,
-    the ? on that screen has the steps to do once in LMU.
-  - Fine-tune in LMU with Ctrl + = or Ctrl + Shift + =. Race Mode remembers it.
-  - "Put my original back" restores your own file, and Race Mode leaves it alone.
+  - The ? on that screen has the steps to do once in each sim.
+  - LMU without Surround runs Windowed, not Borderless. Race Mode turns on Multiview too.
+    Fine-tune with Ctrl + = or Ctrl + Shift + =.
+  - iRacing: press Compute once in Settings > Display > Monitor. If iRacing's own window
+    is open while Race Mode changes something, it is closed and opened again. VR has a
+    settings file of its own, which is never touched.
+  - What you fine-tune in a sim is remembered for triples.
+  - "Put my original back" restores your own settings, and Race Mode leaves them alone.
 
 
 SOUND PER MODE (optional)

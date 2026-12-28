@@ -133,11 +133,17 @@ if ($stLoaded) {
     function Read-YesNo([string]$Text) { return $script:stYes }
     function Read-ShareChoice { return $script:DraftOrder[0] }
     function Read-LmuIniPlace { return $script:stPlace }
+    function Read-IrIniPlace { return $script:stIrPlace }
+    $script:stIrPlace = ''
+    # An iRacing window that is open on this PC is left alone.
+    function Get-IrWindow { return @($script:stIrWindow) }
+    $script:stIrWindow = @()
     $script:stHelped = 0
     $stRealHelp = ${function:Show-TriplesHelp}
     function Show-TriplesHelp { $script:stHelped++ }
-    # Your own LMU is never looked for or changed.
+    # Your own LMU and iRacing are never looked for or changed.
     $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+    $script:IrFolderOverride = Join-Path $stTemp 'no iracing'
 
     # Message boxes would stop the test, so they are collected instead.
     function Show-Note([string]$Text) { $stNotes.Add($Text) }
@@ -1687,6 +1693,9 @@ public static class RaceTestSize {
 
         $stIni = "//[[gMa1.002f (c)2016    ]] [[            ]]`r`n[COMPONENTS]`r`nVideoGUID=00002684-0000`r`nVideoDriver=0`r`nVideoResW=2560`r`nVideoResH=1440`r`nVideoRefreshRate=240`r`nVideoMode=42`r`nVideoRefresh=0`r`nWindowedMode=0`r`nBorderless=1`r`nMSAA=4`r`nSubViews=0`r`nUseSubViewParams=1`r`nWorkaroundFlags=0`r`nViewParams=(0.540, 0.340, 0.600, 15.000, 0.037) // screen width (m), screen height (m), eye distance (m), side angle (deg), bezel gap (m)`r`nLeftView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nRightView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nPreferredGPU=-1`r`nCustomVidRes=(0, 0)`r`nMinimumVidRes=(800, 600)`r`n`r`n[INSTALL]`r`nInstallFrom=`r`n"
 
+        # The layout of a real one.
+        $stIrMonitor = "[AutoCfg]`nVersion=1                                       `t; Version of this file`n`n[Display]`nwindowedYPos=50                                 `t; Window top left corner in windowed mode`nwindowedXPos=100                                `t; Window top left corner in windowed mode`nwindowedWidth=2560                              `t; windowed mode width`nwindowedMaximized=0                             `t; Window is maximized in windowed mode`nwindowedHeight=1440                             `t; windowed mode height`nwindowedAlignment=1                             `t; windowed mode alignment: 0 - none, 1 - center, 2 - top left`nRefreshRate=75.000                              `t; Refresh Rate`nfullScreenWidth=2560                            `t; full screen Window's width`nfullScreenHeight=1440                           `t; full screen Window's height`nfullScreen=1                                    `t; fullscreen?`ndeviceIdx=0                                     `t; which adapter`nborder=1                                        `t; window border?`n`n[MonitorSetup]`nBezelProtectionPct=7                            `t; 0-10: % of screen width`nMonitorType=0                                   `t; 0=flat or 1=curved`nNumMonitors=1                                   `t; 1 or 3`nEnableSMPSurround=0                             `t; 0=off 1=Enable Simultaneous Multi-Projection via GPU`nRenderViewPerMonitor=0                          `t; 0=off 1=separate view on each monitor`nViewingDist=700                                 `t; (mm) Distance from eyes to center of monitor`nMonitorWidth=610                                `t; (mm) total width of each monitor (screen + bezels)`nScreenWidth=597                                 `t; (mm) usable width of each screen (no bezels)`nScreenAngles=0                                  `t; (deg) side monitor angle, 10=slight, 65=max`n`n[Replay Graphics]`nMSAASamples=4                                   `t; samples`n"
+        $stIrApp = "[Graphics DX11]`nbrowserIsMaximized=0                            `t; x`n`n[View]`ncockpitLookAngle=65.000000                      `t; Angle`ndrivingCamFOV=58.000000                         `t; driving camera field of view`nvirtualMirrorFOV=120.000000                     `t; virtual mirror field of view`n"
         Invoke-Case 'LMU triples: three screens in, one screen back, on a pretend LMU folder' {
             function Get-ScreenList { return @($script:stRow) }
             $lmu = Join-Path $stTemp "lmu [3] $([char]0xE9)"
@@ -2022,6 +2031,258 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'iRacing triples: three screens in, one screen back, with its field of view, on a pretend iRacing folder' {
+            function Get-ScreenList { return @($script:stRow) }
+            $folder = Join-Path $stTemp "iracing [3] $([char]0xE9)"
+            $file = Join-Path $folder 'rendererDX11Monitor.ini'
+            $app = Join-Path $folder 'app.ini'
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            function Set-Both([string]$Monitor = $stIrMonitor, [string]$Rest = $stIrApp) { [System.IO.File]::WriteAllText($file, $Monitor); [System.IO.File]::WriteAllText($app, $Rest) }
+            function Get-Mon { return [System.IO.File]::ReadAllText($file) }
+            function Get-App { return [System.IO.File]::ReadAllText($app) }
+            function Get-Line([string]$Key) { return [regex]::Match((Get-Mon) + (Get-App), "(?m)^$Key=(\S+)").Groups[1].Value }
+            function Edit-Line([string]$Text, [string]$Key, [string]$Value) { return [regex]::Replace($Text, "(?m)^$Key=\S+ *", "$Key=$($Value.PadRight(47 - $Key.Length))") }
+            function Test-Problem([string]$Say, [string]$Why) {
+                $before = $script:Problems
+                $was = (Get-Mon) + (Get-App)
+                $script:Ui.LogBox.Clear()
+                Switch-Triples 'm1'
+                Assert-That ($script:Problems -eq $before + 1 -and $script:Ui.LogBox.Text -match $Say) "${Why}: '$($script:Ui.LogBox.Text)'"
+                Assert-That (((Get-Mon) + (Get-App)) -ceq $was) "${Why}: a file was changed"
+                Assert-That ((Read-IrStore).InPlace -eq '') "${Why}: it thinks triples are in"
+                $script:Problems = $before
+                $stNotes.Clear()
+            }
+            $culture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+            $script:stRow = @(New-FakeRow)
+            try {
+                Reset-Screens
+                $script:ModeNames = @('VR', 'Monitor', 'm1')
+                $Screens['m1'] = New-Mode 'Triples'
+                $Screens['m1'].Triples = $true
+                Set-Both
+                $script:IrFolderOverride = $folder
+                $script:Triples = New-Triples
+                Switch-Triples 'm1'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and -not (Test-Path -LiteralPath (Get-IrStoreFile))) 'Something happened without permission'
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('nl-NL')
+                $script:Triples = ConvertTo-Triples (ConvertFrom-Json '{ "iracing": true, "size": 27, "distance": 60, "angle": 55, "gap": 1 }')
+                Assert-That ($script:Triples.IrAllow -and -not $script:Triples.Allow) 'The permission was not read'
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and -not (Test-Path -LiteralPath "${file}_old")) 'A mode for one screen changed something'
+                Switch-Triples 'm1'
+                $three = $stIrMonitor
+                foreach ($pair in @('windowedXPos', '-2560'), @('windowedYPos', '0'), @('windowedWidth', '7680'), @('windowedAlignment', '0'), @('fullScreen', '0'), @('border', '0'), @('NumMonitors', '3'), @('RenderViewPerMonitor', '1'),
+                    @('ViewingDist', '600'), @('MonitorWidth', '618'), @('ScreenWidth', '598'), @('ScreenAngles', '55')) { $three = Edit-Line $three $pair[0] $pair[1] }
+                Assert-That ((Get-Mon) -ceq $three) "Triples are not right: $(Get-Mon)"
+                Assert-That ((Get-Line 'drivingCamFOV') -match '^16\d\.\d{6}$' -and (Get-App) -ceq (Edit-Line $stIrApp 'drivingCamFOV' (Get-Line 'drivingCamFOV'))) "The field of view: $(Get-Line 'drivingCamFOV')"
+                $wideApp = Get-App
+                Assert-That ([System.IO.File]::ReadAllText("${file}_old") -ceq $stIrMonitor -and [System.IO.File]::ReadAllText("${app}_old") -ceq $stIrApp) 'The originals were not kept'
+                Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir $IrBackups)).Count -ge 2) 'No backup was made'
+                Switch-Triples 'm1'
+                Assert-That ((Get-Mon) -ceq $three -and (Get-App) -ceq $wideApp) 'A second time changed something'
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq $stIrApp) "One screen did not come back: $(Get-Mon)"
+                # Fine-tuned in iRacing, and other settings changed there. On one screen another field of view.
+                Switch-Triples 'm1'
+                $tuned = Edit-Line (Edit-Line $three 'ScreenAngles' '57') 'MSAASamples' '8'
+                $tunedApp = Edit-Line (Edit-Line $stIrApp 'drivingCamFOV' '151.250000') 'cockpitLookAngle' '70.000000'
+                Set-Both $tuned $tunedApp
+                Switch-Triples 'VR'
+                Assert-That ((Get-Mon) -ceq (Edit-Line $stIrMonitor 'MSAASamples' '8') -and (Get-Line 'drivingCamFOV') -eq '58.000000' -and (Get-Line 'cockpitLookAngle') -eq '70.000000') 'A VR mode did not get one screen back, or lost another setting'
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '61.000000')
+                Switch-Triples 'm1'
+                Assert-That ((Get-Mon) -ceq $tuned -and (Get-App) -ceq $tunedApp) 'What was fine-tuned in iRacing was lost'
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Line 'drivingCamFOV') -eq '61.000000') 'The new field of view for one screen was lost'
+                # Its window follows the screens, and it is set again when iRacing changed it.
+                $script:stRow | ForEach-Object { $_.X += 2560 }
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'windowedXPos') -eq '0') 'The window does not follow the screens'
+                $script:stRow = @(New-FakeRow)
+                Set-Both $stIrMonitor (Get-App)
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'windowedWidth') -eq '7680' -and (Get-Line 'windowedXPos') -eq '-2560') 'It was not set again'
+                $script:Triples.Angle = 80.0
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'ScreenAngles') -eq '65') 'More than iRacing takes'
+                $script:Triples.Angle = 55.0
+                Switch-Triples 'Monitor'
+
+                # Its own window is closed for a change and opened again, and left alone when nothing changes.
+                $script:stKilled = 0
+                $script:stStarted = ''
+                function Start-Process { param($FilePath, $WorkingDirectory) $script:stStarted = $FilePath }
+                function New-Window { $one = [pscustomobject]@{ Path = 'C:\x\iRacingUI.exe'; MainWindowHandle = [IntPtr]::Zero }; $one | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:stIrWindow = @(); $script:stKilled++ }; return $one }
+                $script:stIrWindow = @(New-Window)
+                Switch-Triples 'm1'
+                Assert-That ($script:stKilled -eq 1 -and $script:stStarted -eq 'C:\x\iRacingUI.exe' -and (Get-Line 'NumMonitors') -eq '3') 'The window was not closed and opened again'
+                $script:stIrWindow = @(New-Window)
+                Switch-Triples 'm1'
+                Assert-That ($script:stKilled -eq 1) 'The window was closed for nothing'
+                $script:stIrWindow = @()
+                Switch-Triples 'Monitor'
+
+                # The original: the whole monitor file, and only the field of view of app.ini.
+                Restore-IrOriginal $file
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq (Edit-Line $stIrApp 'cockpitLookAngle' '70.000000') -and -not (Test-Path -LiteralPath "${file}_old") -and -not (Test-Path -LiteralPath "${app}_old")) 'The original did not come back'
+                Import-Triples
+                Assert-That (-not $script:Triples.IrAllow -and $script:Triples.Size -eq 27) 'That was not remembered'
+                Switch-Triples 'm1'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor) 'It was edited again without the tick'
+
+                # What can go wrong. Both files change, or neither.
+                $script:Triples.IrAllow = $true
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
+                Set-Both
+                foreach ($locked in $file, $app) {
+                    Set-ItemProperty -LiteralPath $locked -Name IsReadOnly -Value $true
+                    Test-Problem 'read-only' "Read-only: $locked"
+                    Set-ItemProperty -LiteralPath $locked -Name IsReadOnly -Value $false
+                    $lock = [System.IO.File]::Open($locked, 'Open', 'Read', 'Read')
+                    try { Test-Problem 'was not changed' "In use: $locked" } finally { $lock.Dispose() }
+                }
+                foreach ($bad in '', 'nothing', $stIrMonitor.Replace('[MonitorSetup]', '[Other]'), ($stIrMonitor + "`n[MonitorSetup]`nNumMonitors=3`n"), (Edit-Line $stIrMonitor 'ScreenAngles' 'maybe')) {
+                    Set-Both $bad
+                    Test-Problem 'was not changed' 'A file it does not know'
+                }
+                Set-Both
+                $script:stRow = @(New-FakeRow $false)
+                Test-Problem 'three screens that are on' 'Side screens off'
+                $script:stRow = @(New-FakeRow)
+                Remove-Item -LiteralPath $app -Force
+                $script:Ui.LogBox.Clear()
+                Switch-Triples 'm1'
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $three -and $script:Ui.LogBox.Text -match 'press Compute') 'Without app.ini the rest should still go in'
+                Switch-Triples 'Monitor'
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIrMonitor) 'Without app.ini it did not come back'
+
+                # Set for triples by hand before Race Mode, then with Surround.
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
+                Set-Both $three $wideApp
+                Switch-Triples 'm1'
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Line 'NumMonitors') -eq '1' -and (Get-Line 'windowedWidth') -eq '2560' -and [double](Get-Line 'drivingCamFOV') -lt 60) "No single screen for someone with triples: $(Get-Mon)"
+                $script:Triples.Surround = $true
+                $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                $script:stRow[0].Width = 7768
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
+                Set-Both
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'windowedXPos') -eq '0' -and (Get-Line 'windowedWidth') -eq '7768' -and (Get-Line 'MonitorWidth') -eq '605' -and (Get-Line 'ScreenWidth') -eq '605') "With Surround: $(Get-Mon)"
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor) 'One screen did not come back after Surround'
+                $script:Triples.Surround = $false
+                $script:stRow = @(New-FakeRow)
+
+                # A real switch, through the mode itself, with LMU at the same time.
+                $lmu = Join-Path $stTemp 'lmu with iracing'
+                $lmuFile = [System.IO.Path]::Combine($lmu, 'UserData', 'Config_DX11.ini')
+                [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $lmuFile))
+                [System.IO.File]::WriteAllText($lmuFile, $stIni)
+                $script:LmuFolderOverride = $lmu
+                $script:Triples.Allow = $true
+                $script:Configured = $true
+                Set-LastMode 'Monitor'
+                Invoke-RigMode 'm1'
+                Assert-That ((Get-Line 'NumMonitors') -eq '3' -and [System.IO.File]::ReadAllText($lmuFile) -match 'VideoResW=7680') 'The mode did not set both sims'
+                Assert-That ((Get-ModeDetail 'm1') -match 'Triples') 'The card does not say so'
+                $facts = @(Get-TriplesFacts) -join "`n"
+                Assert-That ($facts -match 'NumMonitors=3' -and $facts -match 'SubViews=2') "Check apps: $facts"
+                Invoke-RigMode 'Monitor'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq $stIrApp -and [System.IO.File]::ReadAllText($lmuFile) -ceq $stIni) 'The other mode did not set both back'
+                # Trouble with the screens is said once, not once for each sim.
+                $script:stRow = @(New-FakeRow $false)
+                $before = $script:Problems
+                Switch-Triples 'm1'
+                Assert-That ($script:Problems -eq $before + 1) "Said $($script:Problems - $before) times"
+                $script:Problems = $before
+                $stNotes.Clear()
+            } finally {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = $culture
+                $script:stIrWindow = @()
+                Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile), (Get-IrStoreFile), $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                $script:IrFolderOverride = Join-Path $stTemp 'no iracing'
+                Reset-Screens
+            }
+        }
+
+        Invoke-Case 'The Triples screen with iRacing: its own tick, file, mode, steps and original' {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Get-MonitorInches { return 27 }
+            $folder = Join-Path $stTemp 'iracing page'
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            $file = Join-Path $folder 'rendererDX11Monitor.ini'
+            $wrong = Join-Path $folder 'rendererDX11.ini'
+            Set-Content -LiteralPath $wrong -Value 'x'
+            [System.IO.File]::WriteAllText((Join-Path $folder 'app.ini'), $stIrApp)
+            function Open-Page { Open-Setup; Select-NoScreenChange; Invoke-Click $script:Ui.TriplesButton }
+            function Save-Page { Invoke-Click $script:Ui.TriplesDoneButton; Select-NoScreenChange; Invoke-Click $script:Ui.SaveButton }
+            try {
+                Reset-Screens
+                $Screens['VR'].Sim = 'iRacing'
+                $script:stHelped = 0
+                Open-Page
+                Assert-That ($script:Ui.TriplesIrPath.Text -match '^Not found' -and -not $script:Ui.TriplesIrAllow.IsChecked) 'Without the file it should say so'
+                $script:Ui.TriplesIrAllow.IsChecked = $true
+                $script:Ui.TriplesDistance.Text = '24'
+                $script:Ui.TriplesAngle.Text = '70'
+                $script:Ui.TriplesGap.Text = '0.4'
+                Assert-That ($script:Ui.TriplesHint.Text -match 'iRacing goes up to 65') "The hint: $($script:Ui.TriplesHint.Text)"
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ($script:Ui.TriplesNote.Text -match 'needs iRacing') "It says: $($script:Ui.TriplesNote.Text)"
+                $script:stIrPlace = $wrong
+                Invoke-Click $script:Ui.TriplesIrBrowse
+                Assert-That ($script:Ui.TriplesNote.Text -match 'not the right file') 'The VR file was taken'
+                [System.IO.File]::WriteAllText($file, $stIrMonitor)
+                $script:stIrPlace = $file
+                Invoke-Click $script:Ui.TriplesIrBrowse
+                Assert-That ($script:Ui.TriplesIrPath.Text -eq $file) 'The file you showed it is not used'
+                $script:Ui.TriplesAngle.Text = '55'
+                Save-Page
+                $made = @($ModeNames | Where-Object { $Screens[$_].Name -eq 'Triples' })
+                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Triples -and $Screens[$made[0]].Sim -eq 'iRacing' -and -not $Screens[$made[0]].Headset) 'The mode for iRacing is not right'
+                Assert-That ($script:Triples.IrAllow -and -not $script:Triples.Allow -and $script:Triples.IrFile -eq $file -and $script:Triples.IrTold -and $script:stHelped -eq 1) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)), help shown $($script:stHelped) times"
+                Assert-That ((Get-ModeDetail $made[0]) -match 'iRacing triples') 'The card does not say so'
+                $back = ConvertTo-Triples (ConvertFrom-Json (Read-ShareText (New-BackupText)).Files['triples.json'])
+                Assert-That ($back.IrAllow -and $back.IrFile -eq $file) 'The backup does not have it'
+                Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json '{ "iracing": true, "iracingFile": "C:\\Windows\\win.ini" }')).IrFile) 'A backup can point it to another file'
+
+                # Saved again: the mode stays, the steps do not come back. Taken away: it asks, and sets it back.
+                Open-Page
+                Assert-That ($script:Ui.TriplesIrAllow.IsChecked -and -not $script:Ui.TriplesAllow.IsChecked -and (@(Get-TriplesSims) -join ',') -eq 'iRacing') 'It does not show what was saved'
+                Save-Page
+                Assert-That ($Screens[$made[0]].Triples -and $script:stHelped -eq 1) 'Saving again changed something'
+                Switch-Triples $made[0]
+                Assert-That ([System.IO.File]::ReadAllText($file) -match 'NumMonitors=3') 'Triples did not go in'
+                Open-Page
+                $script:Ui.TriplesIrAllow.IsChecked = $false
+                $script:stYes = $true
+                Save-Page
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIrMonitor -and -not $script:Triples.IrAllow -and -not $Screens[$made[0]].Triples) 'It was not set back'
+                $script:Triples.IrAllow = $true
+                $Screens[$made[0]].Triples = $true
+                Switch-Triples $made[0]
+                Open-Page
+                Assert-That ($script:Ui.TriplesOriginal.Visibility -eq 'Visible') 'There is no way back to the original'
+                Invoke-Click $script:Ui.TriplesOriginal
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIrMonitor -and -not $script:Ui.TriplesIrAllow.IsChecked -and $script:Ui.TriplesOriginal.Visibility -eq 'Collapsed') 'The original is not back'
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.CancelButton
+            } finally {
+                $script:stIrPlace = ''
+                $script:stYes = $false
+                if ($script:Ui.HomePage.Visibility -ne 'Visible') { Close-Setup }
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile), (Get-IrStoreFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                Reset-Screens
+                Clear-Settings
+            }
+        }
+
         Invoke-Case 'The button for triples stands out and reads well, dark and light' {
             foreach ($light in $false, $true) {
                 $script:Look = @{ Light = $light; Match = $false }
@@ -2038,8 +2299,11 @@ public static class RaceTestSize {
             Reset-Look
         }
 
-        Invoke-Case 'The steps for LMU: every line fits, and its button closes it, in this style' {
-            $box = New-TriplesHelpBox
+        Invoke-Case 'The steps for LMU and iRacing: every line fits, and its button closes it, in this style' {
+            $box = New-TriplesHelpBox @('iRacing')
+            Assert-That ($box.FindName('PartLmu').Visibility -eq 'Collapsed' -and @($box.FindName('LinesIr').Children | ForEach-Object { $_.Text }) -join ' ' -match 'Press Compute') 'The steps for iRacing alone are not right'
+            $box.Close()
+            $box = New-TriplesHelpBox @('LMU', 'iRacing')
             $box.Show()
             $box.UpdateLayout()
             Update-Ui
@@ -3732,6 +3996,7 @@ public static class RaceTestSize {
                 'Get-ScreenList'      = { if ($script:stScreens -eq 3) { New-FakeRow } else { New-FakeScreens $script:stScreens } }
                 'Get-MonitorInches'   = { }
                 'Read-LmuIniPlace'    = { return $script:stLmuPick }
+                'Read-IrIniPlace'     = { return $script:stIrPlace }
                 'Get-CurrentScreen'   = { '3840,2160,60' }
                 'Get-SimStart'        = { param($SimId) @{ Id = $SimId; Name = 'x'; Target = 'x'; Running = @(); Choice = $false; Steam = $false; Why = '' } }
             }
@@ -3745,6 +4010,10 @@ public static class RaceTestSize {
             [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $script:stLmuPick))
             [System.IO.File]::WriteAllText($script:stLmuPick, $stIni)
             $script:LmuFolderOverride = $(if ($random.Next(2)) { Join-Path $stTemp 'clicks lmu' } else { Join-Path $stTemp 'no lmu' })
+            $script:stIrPlace = [System.IO.Path]::Combine($stTemp, 'clicks iracing', 'rendererDX11Monitor.ini')
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $script:stIrPlace))
+            [System.IO.File]::WriteAllText($script:stIrPlace, $stIrMonitor)
+            $script:IrFolderOverride = $(if ($random.Next(2)) { Join-Path $stTemp 'clicks iracing' } else { Join-Path $stTemp 'no iracing' })
             $script:stScreens = 1 + $random.Next(4)
             $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'OptionsPage', 'TriplesPage', 'QuietPage', 'FindPage', 'AdminPage', 'StylePage'
             $skip = 'CloseButton', 'MinButton', 'ReportButton', 'AdminShowButton', 'AdminFixButton', 'UpdateButton'
@@ -3780,7 +4049,7 @@ public static class RaceTestSize {
                     "$id triples=$([bool]($draft.Triples -and -not $draft.Headset))"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
-                "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"told": \w+', ''
+                "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"(told|iracingTold)": \w+', ''
                 "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
@@ -3881,6 +4150,7 @@ public static class RaceTestSize {
                     }
                 }
                 Assert-That ([System.IO.File]::ReadAllText($script:stLmuPick) -ceq $stIni) "Seed ${seed}: LMU's file was changed by Setup"
+                Assert-That ([System.IO.File]::ReadAllText($script:stIrPlace) -ceq $stIrMonitor) "Seed ${seed}: iRacing's file was changed by Setup"
                 Write-Report "      $($trail.Count) random moves, $sized window sizes, $looked looks for cut off words, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked, $($script:stShared) files saved or loaded" 'DarkGray'
             } finally {
                 foreach ($name in $real.Keys) { Set-Item "function:script:$name" $real[$name] }
@@ -3909,7 +4179,9 @@ public static class RaceTestSize {
                 $script:LmuSwap = $false
                 $script:Triples = New-Triples
                 $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
-                Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile) -Force -ErrorAction SilentlyContinue
+                $script:IrFolderOverride = Join-Path $stTemp 'no iracing'
+                $script:stIrPlace = ''
+                Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile), (Get-IrStoreFile) -Force -ErrorAction SilentlyContinue
                 foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = $false }
                 Reset-Look
             }

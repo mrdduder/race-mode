@@ -133,14 +133,18 @@ try {
         function Get-ScreenList { New-FakeRow }
         function Get-MonitorInches { return 27.0 }
         $script:LmuFolderOverride = Join-Path $lkTemp 'SteamLibrary\steamapps\common\Le Mans Ultimate'
+        $script:IrFolderOverride = Join-Path $lkTemp 'Documents\iRacing'
         Open-Setup
         Open-TriplesPage
         Save-Look '7 triples, no file'
         [void][System.IO.Directory]::CreateDirectory((Join-Path $script:LmuFolderOverride 'UserData'))
         Set-Content -LiteralPath (Join-Path $script:LmuFolderOverride 'UserData\Config_DX11.ini') -Value $lkIni
         Set-Content -LiteralPath (Join-Path $script:LmuFolderOverride 'UserData\Config_DX11.ini_old') -Value $lkIni
+        [void][System.IO.Directory]::CreateDirectory($script:IrFolderOverride)
+        Set-Content -LiteralPath (Join-Path $script:IrFolderOverride 'rendererDX11Monitor.ini') -Value (@('[Display]') + @('windowedXPos', 'windowedYPos', 'windowedWidth', 'windowedHeight', 'fullScreen', 'border' | ForEach-Object { "$_=0" }) + '[MonitorSetup]' + @('NumMonitors', 'RenderViewPerMonitor', 'ViewingDist', 'MonitorWidth', 'ScreenWidth', 'ScreenAngles' | ForEach-Object { "$_=0" }))
         Open-TriplesPage
         $script:Ui.TriplesAllow.IsChecked = $true
+        $script:Ui.TriplesIrAllow.IsChecked = $true
         $script:Ui.TriplesDistance.Text = '24'
         $script:Ui.TriplesAngle.Text = '55'
         Invoke-Safely { Close-TriplesPage }
@@ -159,7 +163,7 @@ try {
         $lkHelp.Show()
         $lkHelp.UpdateLayout()
         $lkWindow = $script:Window
-        try { $script:Window = $lkHelp; Save-Look '7 triples, first time in LMU' } finally { $script:Window = $lkWindow }
+        try { $script:Window = $lkHelp; Save-Look '7 triples, the first time' } finally { $script:Window = $lkWindow }
         $lkHelp.Close()
         Set-TriplesJoined $true
         Update-TriplesHint
@@ -169,6 +173,7 @@ try {
         Save-Look '7 triples, the new mode in setup'
         Close-Setup
         $script:LmuFolderOverride = ''
+        $script:IrFolderOverride = ''
     }
     $script:Look = @{ Light = $true; Match = $false }
     Reset-Look
