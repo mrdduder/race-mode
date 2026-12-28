@@ -1,0 +1,23 @@
+name: Post the triples testers message in Discord
+on:
+  push:
+    branches: [discord-5.2-triples]
+permissions:
+  contents: read
+jobs:
+  post:
+    if: ${{ github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          WEBHOOK="$(printf '%s' "$WEBHOOK" | tr -d '[:space:]')"
+          if [ -z "$WEBHOOK" ]; then echo "RESULT no secret"; exit 1; fi
+          case "$WEBHOOK" in https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*) ;; *) echo "RESULT the secret is not a webhook link"; exit 1;; esac
+          jq -Rs '{username: "Race Mode", allowed_mentions: {parse: []}, content: (. | sub("\\s+$"; ""))}' post.md > post.json
+          code=$(curl -sS -o answer.json -w '%{http_code}' -H 'Content-Type: application/json' -d @post.json "$WEBHOOK?wait=true")
+          echo "RESULT $code $(jq -c '{id, by: .author.username, length: (.content | length), message, code}' answer.json)"
+          [ "$code" = 200 ]
