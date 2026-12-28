@@ -1767,7 +1767,30 @@ public static class RaceTestSize {
                 Test-Problem 'side by side' 'One above the other'
                 $script:stRow = @(New-FakeRow | Select-Object -First 1)
                 $script:stRow[0].Width = 7680
-                Test-Problem 'Surround' 'Surround'
+                Test-Problem 'Surround' 'Surround is on'
+                # With Surround: one wide screen, borderless, and the bezels already behind the picture or not.
+                $script:Triples.Surround = $true
+                $script:Triples.Angle = 55.5
+                Switch-LmuScreens 'm1'
+                $joined = $stIni.Replace('VideoResW=2560', 'VideoResW=7680').Replace('SubViews=0', 'SubViews=2').Replace('(0.540, 0.340, 0.600, 15.000, 0.037)', $five)
+                Assert-That ((Get-Text) -ceq $joined) "With Surround: $(Get-Text)"
+                $script:stRow[0].Width = 7768
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -match 'VideoResW=7768' -and (Get-Text) -match '\(0\.605, 0\.336, 0\.600, 55\.500, 0\.000\)') "Bezel corrected: $(Get-Text)"
+                Set-Text (Get-Text).Replace('55.500', '54.000').Replace('Borderless=1', 'Borderless=0')
+                $kept = Get-Text
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni) "One screen did not come back after Surround: $(Get-Text)"
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $kept) 'What was fine-tuned with Surround was lost'
+                Switch-LmuScreens 'Monitor'
+                $script:stRow = @(New-FakeRow)
+                Test-Problem 'is not on' 'Surround is off'
+                $script:Triples.Surround = $false
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                foreach ($pair in @(7680, 1440, 2560), @(5840, 1080, 1920), @(10320, 1440, 3440), @(11520, 2160, 3840), @(15360, 1440, 5120)) {
+                    Assert-That ((Get-JoinedOne $pair[0] $pair[1]) -eq $pair[2]) "$($pair[0]) x $($pair[1]) is not three of $($pair[2])"
+                }
                 $script:stRow = @(New-FakeRow)
                 Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
                 Test-Problem 'read-only' 'A read-only file'
@@ -1837,7 +1860,7 @@ public static class RaceTestSize {
             [System.IO.File]::WriteAllText($elsewhere, $stIni)
             $other = Join-Path $stTemp 'odd place\other.ini'
             Set-Content -LiteralPath $other -Value 'x'
-            function Open-Page { Open-Setup; Select-NoScreenChange; Invoke-Click $script:Ui.OptionsButton; Invoke-Click $script:Ui.TriplesButton; Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible') 'The screen did not open' }
+            function Open-Page { Open-Setup; Select-NoScreenChange; Invoke-Click $script:Ui.TriplesButton; Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible') 'The screen did not open' }
             function Assert-Stays([string]$Say) { Invoke-Click $script:Ui.TriplesDoneButton; Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible' -and $script:Ui.TriplesNote.Text -match $Say) "Done should say '$Say', it says '$($script:Ui.TriplesNote.Text)'" }
             try {
                 Reset-Screens
@@ -1877,10 +1900,9 @@ public static class RaceTestSize {
                 Assert-That ($script:Ui.TriplesSidesOff.Visibility -eq 'Visible' -and -not $script:Ui.TriplesSidesOff.IsChecked) 'The choice for the side screens is wrong'
                 $script:Ui.TriplesSidesOff.IsChecked = $true
                 Invoke-Click $script:Ui.TriplesDoneButton
-                Assert-That ($script:Ui.OptionsPage.Visibility -eq 'Visible' -and $script:DraftOrder.Count -eq 3) 'Done did not go back with a new mode'
+                Assert-That ($script:Ui.SetupPage.Visibility -eq 'Visible' -and $script:DraftOrder.Count -eq 3) 'Done did not go back with a new mode'
                 Assert-That (-not (Test-Path -LiteralPath (Get-TriplesFile))) 'It was saved before Save'
                 Assert-That ([System.IO.File]::ReadAllText($elsewhere) -ceq $stIni) 'Setup changed the file'
-                Invoke-Click $script:Ui.OptionsDoneButton
                 Assert-That ($script:Ui.ModeNameBox.Text -eq 'Triples' -and (Get-Choice $script:Ui.ModeSim) -eq 'LMU') "The new mode is not shown: $($script:Ui.ModeNameBox.Text)"
                 Select-NoScreenChange
                 Invoke-Click $script:Ui.SaveButton
@@ -1898,7 +1920,6 @@ public static class RaceTestSize {
                 $script:Ui.TriplesAngle.Text = '10'
                 @($script:Ui.TriplesModes.Children | Where-Object { $_.Uid -eq 'Monitor' })[0].IsChecked = $true
                 Invoke-Click $script:Ui.TriplesBackButton
-                Invoke-Click $script:Ui.OptionsDoneButton
                 Select-NoScreenChange
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That ($script:Triples.Angle -eq 55 -and -not $Screens['Monitor'].Triples -and $Screens['Monitor'].Off.Count -eq 2 -and $script:stHelped -eq 1) 'Cancel kept something'
@@ -1906,10 +1927,26 @@ public static class RaceTestSize {
                 $script:Ui.TriplesAngle.Text = '50'
                 $script:Ui.TriplesSidesOff.IsChecked = $false
                 Invoke-Click $script:Ui.TriplesDoneButton
-                Invoke-Click $script:Ui.OptionsDoneButton
                 Select-NoScreenChange
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That ($script:Triples.Angle -eq 50 -and -not $Screens['Monitor'].Off.Count -and [math]::Abs($script:Triples.Distance - 59.9948) -lt 0.001) 'A change was not saved, or another number moved'
+
+                # With Surround: noticed by itself the first time, chosen by hand after that.
+                Open-Page
+                Assert-That ($script:Ui.TriplesApart.Tag -eq 'On' -and $script:Ui.TriplesSidesOff.Visibility -eq 'Visible') 'Without Surround is not shown'
+                Invoke-Click $script:Ui.TriplesJoined
+                Assert-That ($script:Ui.TriplesJoined.Tag -eq 'On' -and $script:Ui.TriplesApart.Tag -ne 'On' -and $script:Ui.TriplesSidesOff.Visibility -eq 'Collapsed' -and $script:Ui.TriplesHint.Text -match 'is not on') "Surround: $($script:Ui.TriplesHint.Text)"
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.CancelButton
+                $script:Triples.Allow = $false
+                $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                $script:stRow[0].Width = 7768
+                Open-Page
+                Assert-That ($script:Ui.TriplesJoined.Tag -eq 'On' -and $script:Ui.TriplesHint.Text -match '7768 x 1440.*bezel corrected') "Surround was not noticed: $($script:Ui.TriplesHint.Text)"
+                Assert-That (@(Get-TriplesHelp) -join ' ' -match 'Mode to Borderless') 'The steps are not those for Surround'
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.CancelButton
+                $script:Triples.Allow = $true
 
                 # In use, then the permission is taken away: it asks, and puts back what was there.
                 $script:stRow = @(New-FakeRow)
@@ -1919,7 +1956,6 @@ public static class RaceTestSize {
                 Assert-That ($script:Ui.TriplesOriginal.Visibility -eq 'Visible') 'There is no way back to the original'
                 $script:Ui.TriplesAllow.IsChecked = $false
                 Invoke-Click $script:Ui.TriplesDoneButton
-                Invoke-Click $script:Ui.OptionsDoneButton
                 Select-NoScreenChange
                 $script:stYes = $true
                 Invoke-Click $script:Ui.SaveButton
@@ -1936,7 +1972,6 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.TriplesOriginal
                 Assert-That ([System.IO.File]::ReadAllText($elsewhere) -ceq $stIni -and -not $script:Ui.TriplesAllow.IsChecked -and $script:Ui.TriplesOriginal.Visibility -eq 'Collapsed') 'The original is not back'
                 Invoke-Click $script:Ui.TriplesBackButton
-                Invoke-Click $script:Ui.OptionsDoneButton
                 Select-NoScreenChange
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That (-not $script:Triples.Allow) 'Save switched it on again'

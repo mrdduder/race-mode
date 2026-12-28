@@ -76,20 +76,24 @@ These choices appear in Setup when Windows sees two or more screens.
 
 
 TRIPLES IN LE MANS ULTIMATE (optional)
-Three screens side by side, without NVIDIA Surround or AMD Eyefinity. It is off
-until you set it up: Setup > Options > Set up triples.
+Three screens side by side, with or without NVIDIA Surround or AMD Eyefinity. It is
+off until you set it up: Setup > Configure triples for LMU.
+  - Choose at the top whether you use Surround or Eyefinity.
   - Tick "Let Race Mode edit this file". That is LMU's Config_DX11.ini. Your original
     is saved first, next to it, as Config_DX11.ini_old.
   - Not found? Press "Show where it is" and pick it. In Steam: right-click Le Mans
     Ultimate > Manage > Browse local files > UserData.
   - Fill in the size of one monitor, how far your eyes are from the center screen,
     the angle of the side screens and the bezel gap (0 with a bezel free kit).
-  - Pick the mode for triples, or let it make one called Triples. Press Done, Done, Save.
-  - That mode sets LMU for three screens. Every other mode puts back what LMU had.
-  - The three screens need the same resolution, and have to be in a row in Windows
-    Settings > System > Display. Turn Surround or Eyefinity off.
-  - LMU has to be Windowed, not Borderless, with Multiview on. Race Mode fills that in.
-    If LMU does not open across all three, the ? on that screen has the steps.
+  - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
+  - Those modes set LMU for three screens. Every other mode puts back what LMU had.
+  - Without Surround: the three screens need the same resolution, and have to be in a
+    row in Windows Settings > System > Display. LMU runs Windowed, not Borderless.
+  - With Surround or Eyefinity: Race Mode does not turn that on or off itself, so your
+    desktop stays wide until you turn it off. A bezel corrected resolution is noticed,
+    and the bezel gap is not used then.
+  - Race Mode turns on Multiview too. If LMU does not open across all three screens,
+    the ? on that screen has the steps to do once in LMU.
   - Fine-tune in LMU with Ctrl + = or Ctrl + Shift + =. Race Mode remembers it.
   - "Put my original back" restores your own file, and Race Mode leaves it alone.
 

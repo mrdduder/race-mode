@@ -4009,10 +4009,11 @@ function Reset-LmuInPlace {
 
 # ===================== LMU ON THREE SCREENS =====================
 
-# Triples without NVIDIA Surround or AMD Eyefinity: LMU runs in one window as wide as three
-# screens, and draws a separate view for each. That is set in its Config_DX11.ini. With the box in
-# Setup ticked, a mode for triples puts those lines in, and every other mode puts back the ones
-# you had. Only the lines named here are changed. Everything else in the file stays as it was.
+# LMU draws a separate view for each of three screens, with its Multiview. Without NVIDIA Surround
+# or AMD Eyefinity it does that in one window as wide as the three together. With one of those,
+# Windows itself has one wide screen. All of it is set in its Config_DX11.ini. With your permission,
+# a mode for triples puts those lines in, and every other mode puts back the ones you had.
+# Only the lines named here are changed. Everything else in the file stays as it was.
 $LmuIniName = 'Config_DX11.ini'
 $LmuScreenKeys = @('VideoResW', 'VideoResH', 'VideoRefreshRate', 'VideoMode', 'VideoRefresh', 'WindowedMode', 'Borderless',
     'SubViews', 'UseSubViewParams', 'ViewParams', 'LeftView', 'RightView', 'CustomVidRes')
@@ -4022,8 +4023,8 @@ $LmuScreenValue = '-?\d+(?:\.\d+)?|\([ \t]*-?\d[-\d., \t]*\)'
 # What can be entered in Setup: the least and the most. Monitor size in inches, the others in cm and degrees.
 $TriplesLimits = @{ Size = @(15, 65); Distance = @(20, 300); Angle = @(0, 90); Gap = @(0, 15) }
 
-# Allow = Race Mode may edit the file. File = where it is, if you pointed to it yourself. Sides = the two side screens.
-function New-Triples { return @{ Allow = $false; File = ''; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @() } }
+# Allow = Race Mode may edit the file. Surround = the screens are joined by NVIDIA Surround or AMD Eyefinity. File = where it is, if you pointed to it yourself. Sides = the two side screens.
+function New-Triples { return @{ Allow = $false; Surround = $false; File = ''; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @() } }
 $script:Triples = New-Triples
 
 function Get-TriplesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples.json') }
@@ -4047,6 +4048,7 @@ function ConvertTo-Triples($Saved) {
     foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { $new[$part] = Read-TriplesNumber $Saved.$part $part }
     if (Test-LmuIniPath $Saved.file) { $new.File = $Saved.file }
     $new.Cm = ($Saved.cm -eq $true)
+    $new.Surround = ($Saved.surround -eq $true)
     $new.Told = ($Saved.told -eq $true)
     $new.Sides = @($Saved.sides | Where-Object { $_ -is [string] -and $_ -and $_.Length -le 400 } | Select-Object -First 2)
     if ($new.Sides.Count -ne 2) { $new.Sides = @() }
@@ -4067,7 +4069,7 @@ function Import-Triples {
 }
 
 function Format-Triples($Set) {
-    return [ordered]@{ allow = [bool]$Set.Allow; file = "$($Set.File)"; size = $Set.Size; distance = $Set.Distance; angle = $Set.Angle; gap = $Set.Gap
+    return [ordered]@{ allow = [bool]$Set.Allow; surround = [bool]$Set.Surround; file = "$($Set.File)"; size = $Set.Size; distance = $Set.Distance; angle = $Set.Angle; gap = $Set.Gap
         cm = [bool]$Set.Cm; told = [bool]$Set.Told; sides = @($Set.Sides | Where-Object { $_ }) }
 }
 
@@ -4186,14 +4188,38 @@ function Write-LmuIni([string]$File, [byte[]]$Bytes) {
 
 # ---- What belongs in it ----
 
+# A main screen this wide is three of them, joined by NVIDIA Surround or AMD Eyefinity. The widest single one is not even 3.6.
+function Test-JoinedScreen($List) {
+    return [bool]@($List | Where-Object { $_.Active -and $_.Main -and $_.Height -gt 0 -and $_.Width / $_.Height -gt 4.4 }).Count
+}
+
+# How wide the picture of one screen is when three are joined. With a bezel corrected resolution the whole is
+# wider than three screens: the part behind the bezels is drawn too, but does not show.
+function Get-JoinedOne([double]$Width, [double]$Height) {
+    $each = $Width / 3
+    foreach ($shape in (32 / 9), (43 / 18), (64 / 27), (16 / 9), (16 / 10)) {
+        $one = [math]::Round($Height * $shape)
+        if ($each -ge $one - 2 -and $each -le $one * 1.12) { return [int]$one }
+    }
+    return [int][math]::Floor($each)
+}
+
 # The three screens that stand side by side, as Windows has them: how wide and high LMU has to be, or Why it cannot.
-function Get-TripleView($List = @(Get-ScreenList)) {
+# One = how wide one screen is. Hidden = part of the picture falls behind the bezels already.
+function Get-TripleView($List = @(Get-ScreenList), [bool]$Surround = $script:Triples.Surround) {
+    if ($Surround) {
+        $wide = @($List | Where-Object { $_.Active -and $_.Main })[0]
+        if (-not $wide) { return @{ Why = 'Windows does not say which screens are on.' } }
+        if (-not (Test-JoinedScreen $List)) { return @{ Why = "NVIDIA Surround or AMD Eyefinity is not on: Windows sees $($wide.Width) x $($wide.Height). Turn it on, or choose Without Surround under Configure triples for LMU." } }
+        $one = Get-JoinedOne $wide.Width $wide.Height
+        return @{ Why = ''; Surround = $true; One = $one; Each = $wide.Width / 3; Width = $wide.Width; Height = $wide.Height; Middle = $true; Even = $true; Sides = @(); Hidden = ($wide.Width - 3 * $one -gt 6) }
+    }
     $on = @($List | Where-Object { $_.Active -and $_.Width -gt 0 -and $_.Height -gt 0 })
     $main = @($on | Where-Object { $_.Main })[0]
     if (@($on | Where-Object { $_.Shared }).Count) { return @{ Why = 'Your screens are duplicated. Press Windows key + P and choose Extend.' } }
     if (-not $main) { return @{ Why = 'Windows does not say which screens are on.' } }
     if ($on.Count -lt 3) {
-        if ($main.Width / $main.Height -gt 4.5) { return @{ Why = 'Windows sees one very wide screen, so NVIDIA Surround or AMD Eyefinity is on. This is for triples without it. Turn it off first.' } }
+        if (Test-JoinedScreen $List) { return @{ Why = 'Windows sees one very wide screen, so NVIDIA Surround or AMD Eyefinity is on. Choose it under Configure triples for LMU, or turn it off.' } }
         return @{ Why = "Triples need three screens that are on. Windows sees $($on.Count)." }
     }
     # Those next to each other, in a row with the main one, from left to right.
@@ -4209,7 +4235,7 @@ function Get-TripleView($List = @(Get-ScreenList)) {
     if (@($three | Where-Object { $_.Width -ne $three[1].Width -or $_.Height -ne $three[1].Height }).Count) {
         return @{ Why = "Your three screens do not have the same resolution ($(@($three | ForEach-Object { "$($_.Width) x $($_.Height)" }) -join ', ')). Set them the same first." }
     }
-    return @{ Why = ''; One = $three[1].Width; Width = $three[1].Width * 3; Height = $three[1].Height; Middle = $pick.Middle
+    return @{ Why = ''; Surround = $false; Hidden = $false; One = $three[1].Width; Each = $three[1].Width; Width = $three[1].Width * 3; Height = $three[1].Height; Middle = $pick.Middle
         Even = -not @($three | Where-Object { $_.Y -ne $three[1].Y }).Count; Sides = @($three | Where-Object { -not $_.Main } | ForEach-Object { $_.Id }) }
 }
 
@@ -4228,16 +4254,24 @@ function Get-SquareAngle($Set, [double]$Width, [double]$Height) {
 # The lines for triples.
 function Get-TriplesValues($Set, $View) {
     $panel = Get-PanelSize $Set.Size $View.One $View.Height
-    $numbers = @($panel.Width, $panel.Height, ($Set.Distance / 100), $Set.Angle, ($Set.Gap / 100) | ForEach-Object { Format-Plain $_ '0.000' })
+    # Behind the bezels already: then the view is as much wider as the resolution is, and there is no gap left.
+    $across = $panel.Width * $View.Each / $View.One
+    $gap = $(if ($View.Hidden) { 0 } else { $Set.Gap / 100 })
+    $numbers = @($across, $panel.Height, ($Set.Distance / 100), $Set.Angle, $gap | ForEach-Object { Format-Plain $_ '0.000' })
     $one = "($($numbers -join ', '))"
+    if ($View.Surround) {
+        # The wide screen is a real one, so LMU can fill it borderless and knows its resolution.
+        return [ordered]@{ VideoResW = "$($View.Width)"; VideoResH = "$($View.Height)"; WindowedMode = '0'; Borderless = '1'
+            SubViews = '2'; UseSubViewParams = '1'; ViewParams = $one; LeftView = $one; RightView = $one }
+    }
     return [ordered]@{ VideoResW = "$($View.Width)"; VideoResH = "$($View.Height)"; VideoRefreshRate = '0'; WindowedMode = '1'; Borderless = '0'
         SubViews = '2'; UseSubViewParams = '1'; ViewParams = $one; LeftView = $one; RightView = $one; CustomVidRes = "($($View.Width), $($View.Height))" }
 }
 
-# Whether LMU is set for three screens of this size: the whole width, in a window, with Multiview on.
+# Whether LMU is set for three screens of this size: the whole width, with Multiview on, and without Surround in a window.
 function Test-TriplesIn($Values, $View) {
     return ($Values.VideoResW -eq "$($View.Width)" -and $Values.VideoResH -eq "$($View.Height)" -and $Values.SubViews -ne '0' -and
-        ($Values.WindowedMode -eq '1' -or $Values.Borderless -eq '1'))
+        ($View.Surround -or $Values.WindowedMode -eq '1' -or $Values.Borderless -eq '1'))
 }
 
 # One screen, for someone whose LMU was set for triples before Race Mode came along.
@@ -4298,15 +4332,17 @@ function Enter-LmuTriples {
         $view = Get-TripleView
         if ($view.Why) { Write-Problem "LMU triples: $($view.Why) LMU was left as it is."; return }
         $file = Find-LmuIni
-        if (-not $file) { Write-Problem "LMU triples: LMU's settings file was not found. Start LMU once, or show Race Mode where the file is: Setup, Options, Set up triples."; return }
+        if (-not $file) { Write-Problem "LMU triples: LMU's settings file was not found. Start LMU once, or show Race Mode where the file is: Setup, Configure triples for LMU."; return }
         $now = Read-LmuIni $file
         $store = Read-TriplesStore
         $before = Read-TriplesStore
         if ($store.File -and $store.File -ne $file) { $store.InPlace = ''; $store.Triples = $null }        # another copy of LMU
         $was = ($store.InPlace -eq 'triples')
         $good = Test-TriplesIn $now.Values $view
-        $for = "$($view.Width)|$($view.Height)|" + (@('Size', 'Distance', 'Angle', 'Gap' | ForEach-Object { Format-Plain $set[$_] }) -join '|')
+        $for = "$($view.Width)|$($view.Height)|$(if ($view.Surround) { 'joined' } else { 'apart' })|" + (@('Size', 'Distance', 'Angle', 'Gap' | ForEach-Object { Format-Plain $set[$_] }) -join '|')
         $want = Get-TriplesValues $set $view
+        # With Surround, someone whose LMU fills the wide screen already keeps the window mode they chose.
+        if ($view.Surround -and $now.Values.VideoResW -eq "$($view.Width)") { foreach ($key in 'WindowedMode', 'Borderless') { $want[$key] = $now.Values[$key] } }
         if (-not $was) {
             # What you have now is what comes back later.
             $store.Single = $now.Values
@@ -4335,7 +4371,7 @@ function Enter-LmuTriples {
             Backup-LmuFile $file
             Save-TriplesStore $store         # first, so that what you had is never lost
             try { Write-LmuIni $file $now.Encoding.GetBytes($next) } catch { Save-TriplesStore $before; throw }
-            if ($was -and -not $good) { Write-Log 'LMU triples: LMU had changed it to another resolution or turned Multiview off, so it is set again. The ? in Setup, Options, Set up triples has the steps to do in LMU.' }
+            if ($was -and -not $good) { Write-Log 'LMU triples: LMU had changed it to another resolution or turned Multiview off, so it is set again. The ? in Setup, Configure triples has the steps to do in LMU.' }
             Write-Log "LMU triples: LMU is set for three screens, $($view.Width) x $($view.Height)"
         }
         if (-not $view.Even) { Write-Log 'LMU triples: your screens are not at the same height in Windows, so the picture can be cut off at the top or bottom of one. Line them up in Settings > System > Display.' }
@@ -4356,11 +4392,11 @@ function Exit-LmuTriples {
             Save-TriplesStore $store
             return $true
         }
-        if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Options, Set up triples, press Put my original back." }
+        if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Configure triples for LMU, press Put my original back." }
         $now = Read-LmuIni $file
         # Keep what was fine-tuned in LMU for next time.
         $size = "$($store.For)".Split('|')
-        if ($size.Count -gt 1 -and (Test-TriplesIn $now.Values @{ Width = $size[0]; Height = $size[1] })) { $store.Triples = $now.Values }
+        if ($size.Count -gt 1 -and (Test-TriplesIn $now.Values @{ Width = $size[0]; Height = $size[1]; Surround = ($size[2] -eq 'joined') })) { $store.Triples = $now.Values }
         $next = Set-LmuScreen $now.Text $store.Single
         if ($next -cne $now.Text) {
             [void](Read-LmuScreen $next)
@@ -4401,7 +4437,7 @@ function Get-TriplesFacts {
     "LMU triples: $(if ($set.Allow) { 'on' } else { 'off' }), for $(if ($modes.Count) { $modes -join ', ' } else { 'no mode' })"
     $view = Get-TripleView
     if ($view.Why) { "  Screens: $($view.Why)" }
-    else { "  Screens: three in a row, $($view.Width) x $($view.Height)$(if (-not $view.Middle) { ', main is not the middle one' })$(if (-not $view.Even) { ', not at the same height' })" }
+    else { "  Screens: $(if ($view.Surround) { 'joined by Surround or Eyefinity' } else { 'three in a row' }), $($view.Width) x $($view.Height)$(if (-not $view.Middle) { ', main is not the middle one' })$(if (-not $view.Even) { ', not at the same height' })$(if ($view.Hidden) { ', bezel corrected' })" }
     foreach ($screen in @(Get-ScreenList | Where-Object { $_.Active })) { "  Screen $($screen.Number)$(if ($screen.Main) { ' (main)' }): $($screen.Width) x $($screen.Height) at $($screen.X), $($screen.Y)" }
     if (Test-TriplesFilled $set) { "  Yours: $(Format-Plain $set.Size) in, $(Format-Plain $set.Distance) cm away, $(Format-Plain $set.Angle) degrees, $(Format-Plain $set.Gap) cm gap" }
     $file = Find-LmuIni
@@ -7147,8 +7183,9 @@ foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsBut
         'SetupPage','SetupWelcome','ScreenTitle','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint','SimStart','SoundPanel','SoundOut','SoundIn','GfxAc','GfxAcc','GfxR3e','BackupButton','RestoreButton','ShareButton',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
+        'TriplesButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
-        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','TriplesButton','OptionsDoneButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','OptionsDoneButton',
         'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
         'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
         'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
@@ -7960,7 +7997,7 @@ function Open-ScreenChoices {
     $show = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
     foreach ($name in 'ModeScreens', 'ScreensLabel', 'NumbersButton', 'OpensHead') { $script:Ui[$name].Visibility = $show }
     if ($script:MultiScreen) {
-        $script:Ui.ScreenNoteText.Text = $(if ($script:ScreenList.Count -gt 2) { 'LMU on three screens without Surround? Press Options.' } else { 'NVIDIA Surround and AMD Eyefinity count as one screen.' })
+        $script:Ui.ScreenNoteText.Text = 'NVIDIA Surround and AMD Eyefinity count as one screen.'
         $script:Ui.ScreenNoteText.ToolTip = "Windows sees screens joined by NVIDIA Surround or AMD Eyefinity as one,`nso Race Mode can't switch them off separately. Your main screen always stays on."
     } elseif ($shared) {
         $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so they stay as they are.'
@@ -8447,16 +8484,11 @@ function Set-VrKeyPress([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
 
 function Open-OptionsPage {
     Save-ModeDraft
-    Update-OptionsModes
-    Show-SetupPart 'OptionsPage'
-}
-
-# The modes to choose from, as they are in Setup now.
-function Update-OptionsModes {
     $values = @('') + @($script:DraftOrder)
     $labels = @('Choose for me') + @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
     if ($values -notcontains $script:NormalDraft) { $script:NormalDraft = '' }
     Set-Choices $script:Ui.NormalPick $labels $values $script:NormalDraft ''
+    Show-SetupPart 'OptionsPage'
 }
 
 function Close-OptionsPage {
@@ -8467,7 +8499,7 @@ function Close-OptionsPage {
 
 # ---------------- Triples screen ----------------
 
-# LMU on three screens without Surround. Opened from Options, and kept with Save like the rest of Setup.
+# LMU on three screens. Opened with its button in Setup, and kept with Save like the rest of it.
 $script:TriplesSaved = New-Triples         # as Setup will save it
 $script:TriplesDraft = New-Triples         # as it is on this screen
 $script:TriplesFile = $null         # the file that would be edited, or $null
@@ -8483,27 +8515,34 @@ $TriplesXaml = @'
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Visibility="Collapsed">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Margin="10,0,2,12" LastChildFill="False">
-    <TextBlock x:Name="TriplesTitle" Text="Triples for Le Mans Ultimate" VerticalAlignment="Center"/>
+    <TextBlock x:Name="TriplesTitle" Text="Configure triples for LMU" VerticalAlignment="Center"/>
     <Button x:Name="TriplesHelpButton" Style="{DynamicResource Pill}" Content="?" FontSize="15" Width="34" MinWidth="0" Height="34" Padding="0" Margin="12,0,0,0" VerticalAlignment="Center"/>
-    <TextBlock Text="Three screens without Surround" Foreground="{DynamicResource Soft}" FontSize="13" VerticalAlignment="Center" Margin="14,3,0,0"/>
   </DockPanel>
   <Grid Grid.Row="1" VerticalAlignment="Top">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border x:Name="TriplesLeft" Padding="20,14,16,14">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border x:Name="TriplesTop" Grid.ColumnSpan="3" Padding="20,9,14,9" Margin="0,0,0,8">
+      <DockPanel LastChildFill="False">
+        <TextBlock Text="How are your three screens joined?" FontSize="14.5" VerticalAlignment="Center"/>
+        <Button x:Name="TriplesJoined" Style="{DynamicResource Tab}" Content="NVIDIA Surround or Eyefinity" DockPanel.Dock="Right" Height="32" Padding="16,0" FontSize="13"/>
+        <Button x:Name="TriplesApart" Style="{DynamicResource Tab}" Content="Without Surround" DockPanel.Dock="Right" Height="32" Padding="16,0" FontSize="13" Margin="0,0,6,0"/>
+      </DockPanel>
+    </Border>
+    <Border x:Name="TriplesLeft" Grid.Row="1" Padding="20,12,16,12">
       <StackPanel>
         <TextBlock x:Name="TriplesHead1" Text="LMU's settings file"/>
         <TextBlock x:Name="TriplesPath" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,8"/>
         <Button x:Name="TriplesBrowse" Style="{DynamicResource Pill}" Content="Show where it is" Height="32" Padding="16,0" HorizontalAlignment="Left"/>
-        <CheckBox x:Name="TriplesAllow" Style="{DynamicResource Tick}" Content="Let Race Mode edit this file" Margin="0,16,0,0"/>
-        <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,18"/>
+        <CheckBox x:Name="TriplesAllow" Style="{DynamicResource Tick}" Content="Let Race Mode edit this file" Margin="0,12,0,0"/>
+        <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,14"/>
         <TextBlock x:Name="TriplesHead2" Text="Use three screens in"/>
-        <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="138" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
+        <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="112" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
           <StackPanel x:Name="TriplesModes"/>
         </ScrollViewer>
         <TextBlock Text="Every other mode gets back what LMU had before." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0"/>
       </StackPanel>
     </Border>
-    <Border x:Name="TriplesRight" Grid.Column="2" Padding="20,14">
+    <Border x:Name="TriplesRight" Grid.Row="1" Grid.Column="2" Padding="20,12">
       <StackPanel>
         <DockPanel LastChildFill="False">
           <TextBlock x:Name="TriplesHead3" Text="Your screens" VerticalAlignment="Center"/>
@@ -8554,10 +8593,10 @@ $TriplesXaml = @'
 </Grid>
 '@
 
-$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
+$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
     'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
     'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
-$TriplesButtons = 'TriplesHelpButton', 'TriplesBrowse', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
+$TriplesButtons = 'TriplesHelpButton', 'TriplesApart', 'TriplesJoined', 'TriplesBrowse', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
 
 # Gives $To the look $From has in this style, colors that follow light and dark included.
 function Copy-Look($From, $To, $Properties) {
@@ -8584,7 +8623,7 @@ function Add-TriplesPage {
     foreach ($name in 'TriplesHead1', 'TriplesHead2', 'TriplesHead3') { Copy-Look $head $script:Ui[$name] $letters }
     $border = [System.Windows.Controls.Border]
     $shape = $border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty
-    foreach ($name in 'TriplesLeft', 'TriplesRight') { Copy-Look $script:Ui.OptionsPanel $script:Ui[$name] $shape }
+    foreach ($name in 'TriplesTop', 'TriplesLeft', 'TriplesRight') { Copy-Look $script:Ui.OptionsPanel $script:Ui[$name] $shape }
     $frame = $script:Ui.ModeNameBox.Parent
     $box = [System.Windows.Controls.TextBox]
     foreach ($pair in @(1, 'TriplesSize'), @(2, 'TriplesDistance'), @(3, 'TriplesAngle'), @(4, 'TriplesGap')) {
@@ -8682,7 +8721,7 @@ function Set-TriplesUnit([bool]$Cm) {
 function Update-TriplesHint {
     $view = $script:TriplesView
     $line = $(if (-not $view.Why) { "Windows has them at $($view.Width) x $($view.Height) together." }
-        elseif ($script:MultiScreen -and $script:ScreenList.Count -gt 2 -and @($script:ScreenList | Where-Object { $_.Active }).Count -lt 3) { 'Your side screens are off now. Race Mode turns them on for triples.' }
+        elseif (-not $script:TriplesDraft.Surround -and $script:MultiScreen -and $script:ScreenList.Count -gt 2 -and @($script:ScreenList | Where-Object { $_.Active }).Count -lt 3) { 'Your side screens are off now. Race Mode turns them on for triples.' }
         else { $view.Why })
     [void](Read-TriplesBoxes)
     $set = $script:TriplesDraft
@@ -8691,6 +8730,7 @@ function Update-TriplesHint {
         $angle = Get-SquareAngle $set $wide $high
         if ($angle -le 90) { $line += " About $angle degrees points the sides straight at you. Fill in the angle they really have." }
     }
+    if ($view.Hidden) { $line += ' It is bezel corrected, so the bezel gap is not used.' }
     $script:Ui.TriplesHint.Text = $line
 }
 
@@ -8706,12 +8746,12 @@ function Show-TriplesFile {
     $script:Ui.TriplesOriginal.Visibility = $(if ($old) { 'Visible' } else { 'Collapsed' })
 }
 
-function Show-TriplesNote([string]$Text) { $script:Ui.TriplesNote.Text = $(if ($Text) { $Text } else { 'Press Done, then Done again and Save.' }) }
+function Show-TriplesNote([string]$Text) { $script:Ui.TriplesNote.Text = $(if ($Text) { $Text } else { 'Press Done, then Save.' }) }
 
 # The two side screens, by their IDs, as far as they are known. While they are off Windows does not say where they are.
 function Get-TriplesSides {
     $list = @($script:ScreenList | Select-Object -First 4)
-    if (-not $script:MultiScreen) { return }
+    if (-not $script:MultiScreen -or $script:TriplesDraft.Surround) { return }
     foreach ($known in @($script:TriplesView.Sides), @($script:TriplesDraft.Sides)) {
         $found = @($known | Where-Object { $_ -and @($list | Where-Object { $_.Id -and -not $_.Main } | ForEach-Object { $_.Id }) -contains $_ })
         if ($found.Count -eq 2) { return $found }
@@ -8732,11 +8772,21 @@ function New-TriplesTick([string]$Id, [string]$Text, [bool]$On) {
     [void]$script:Ui.TriplesModes.Children.Add($tick)
 }
 
+# With or without Surround: which one shows, and what follows from it.
+function Set-TriplesJoined([bool]$On) {
+    $script:TriplesDraft.Surround = $On
+    $script:TriplesView = Get-TripleView @($script:ScreenList) $On
+    $script:Ui.TriplesJoined.Tag = $(if ($On) { 'On' } else { '' })
+    $script:Ui.TriplesApart.Tag = $(if ($On) { '' } else { 'On' })
+    $script:Ui.TriplesSidesOff.Visibility = $(if (@(Get-TriplesSides).Count) { 'Visible' } else { 'Collapsed' })
+}
+
 function Open-TriplesPage {
     # The modes as they are in Setup now, saved or not.
-    $script:NormalDraft = Get-Choice $script:Ui.NormalPick
+    Save-ModeDraft
     $script:TriplesDraft = Copy-Triples $script:TriplesSaved
-    $script:TriplesView = Get-TripleView @($script:ScreenList)
+    # The first time Race Mode fills in what it sees.
+    Set-TriplesJoined $(if ($script:TriplesDraft.Allow) { $script:TriplesDraft.Surround } else { Test-JoinedScreen @($script:ScreenList) })
     $script:TriplesFile = Find-LmuIni $script:TriplesDraft.File
     if ($null -eq $script:TriplesDraft.Size) { $script:TriplesDraft.Size = Get-MonitorInches }
     $script:Ui.TriplesAllow.IsChecked = [bool]$script:TriplesDraft.Allow
@@ -8755,7 +8805,6 @@ function Open-TriplesPage {
 
     $sides = @(Get-TriplesSides)
     $others = @($flat | Where-Object { -not $script:Drafts[$_].Triples })
-    $script:Ui.TriplesSidesOff.Visibility = $(if ($sides.Count) { 'Visible' } else { 'Collapsed' })
     $script:TriplesSidesWas = [bool]($sides.Count -and $others.Count -and -not @($others | Where-Object { $draft = $script:Drafts[$_]; @($sides | Where-Object { $draft.Chips[$_] }).Count }).Count)
     $script:Ui.TriplesSidesOff.IsChecked = $script:TriplesSidesWas
     Show-SetupPart 'TriplesPage'
@@ -8788,7 +8837,7 @@ function Close-TriplesPage {
     $draft.Allow = $allow
     if ($script:TriplesView.Sides) { $draft.Sides = @($script:TriplesView.Sides) }
     $script:TriplesSaved = $draft
-    foreach ($id in $script:DraftOrder) { if (-not $script:Drafts[$id].Headset) { $script:Drafts[$id].Triples = ($picked -contains $id) } }
+    foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Triples = ($allow -and $picked -contains $id) }
     $new = ''
     if ($allow -and $picked -contains '+') { $new = Add-TriplesMode }
 
@@ -8805,8 +8854,17 @@ function Close-TriplesPage {
     }
     Build-ModeTabs
     Show-ModeDraft $(if ($new) { $new } else { $script:SetupMode })
-    Show-SetupPart 'OptionsPage'
-    Update-OptionsModes
+    Show-SetupPart 'SetupPage'
+}
+
+# "Cancel". Without the permission no mode can have three screens.
+function Exit-TriplesPage {
+    if (-not $script:TriplesSaved.Allow) { Clear-TriplesModes }
+    Show-SetupPart 'SetupPage'
+}
+
+function Clear-TriplesModes {
+    foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Triples = $false }
 }
 
 # A mode for triples, starting from the one you use for LMU on the monitor, or from your normal one.
@@ -8833,6 +8891,7 @@ function Undo-LmuTriples {
     try { Restore-LmuOriginal $script:TriplesFile } catch { Show-TriplesNote "Your original was not put back. $(Get-PlainReason $_)"; return }
     $script:TriplesDraft.Allow = $false
     $script:TriplesSaved.Allow = $false
+    Clear-TriplesModes
     $script:Ui.TriplesAllow.IsChecked = $false
     Show-TriplesFile
     Show-TriplesNote 'Your original file is back. Race Mode leaves it alone now.'
@@ -8843,10 +8902,12 @@ function Undo-LmuTriples {
 function Get-TriplesHelp {
     $view = $script:TriplesView
     $size = $(if ($view.Width) { "$($view.Width) x $($view.Height)" } else { 'three screens wide, such as 7680 x 1440' })
+    $joined = $(if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { $script:TriplesDraft.Surround } else { $script:Triples.Surround })
     return @(
         'Race Mode fills in LMU''s settings. If LMU does not open across all three screens, do this once in LMU:'
         '1.  Open Settings, then Graphics.'
-        "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture across three screens."
+        $(if ($joined) { '2.  Set Window Mode to Borderless. With Surround that fills all three screens.' }
+          else { "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture across three screens." })
         "3.  Pick the resolution for your triples: $size.`n     Press Apply. Not in the list? Restart LMU."
         '4.  Turn Multiview on and press Apply. Side screens that look stretched mean it is off.'
         'To fine-tune on track, press Ctrl + = or Ctrl + Shift + =. The key is Triple Screen Config, in LMU''s Controls. Race Mode remembers what you set there.'
@@ -9060,6 +9121,8 @@ function Open-Setup {
     $script:NormalDraft = $script:NormalMode
     $script:VrKeyDraft = $script:VrKey
     $script:TriplesSaved = Copy-Triples $script:Triples
+    # Without the permission no mode has three screens.
+    if (-not $script:Triples.Allow) { foreach ($id in $ModeNames) { $script:Drafts[$id].Triples = $false } }
     Show-VrKeys
     # The mode you used last shows first.
     $script:SetupMode = $ModeNames[0]
@@ -9488,7 +9551,9 @@ $Tips = @{
     BackupButton    = "One file with all your modes, apps and options, as you last saved them.`nHandy before a new PC. Keep it for yourself."
     RestoreButton   = "Opens a backup, or a mode a friend shared.`nA backup asks before it replaces anything. A shared mode is added next to yours."
     ShareButton     = "One mode in a file for a friend.`nYour name and folders are left out."
-    TriplesButton   = "One click sets LMU for three screens, one click sets it back.`nFor three screens side by side, without NVIDIA Surround or AMD Eyefinity."
+    TriplesButton   = "Le Mans Ultimate on three screens, with or without Surround.`nOne click on a mode sets it, one click on another sets it back."
+    TriplesApart    = "Windows sees three screens. LMU runs in one window across them."
+    TriplesJoined   = "Windows sees one very wide screen.`nRace Mode does not turn Surround or Eyefinity itself on or off."
     TriplesHelpButton = "What to do in LMU the first time: Windowed, your resolution, and Multiview on"
     TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
     TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
@@ -9602,12 +9667,14 @@ $script:Ui.VrKeyButton.Add_PreviewKeyDown({ param($source, $evt) try {
     Set-VrKeyPress "$key" (($held -band 2) -ne 0) (($held -band 1) -ne 0) (($held -band 4) -ne 0)
 } catch { } })
 $script:Ui.TriplesButton.Add_Click({ Invoke-Safely { Open-TriplesPage } })
+$script:Ui.TriplesApart.Add_Click({ Invoke-Safely { Set-TriplesJoined $false; Update-TriplesHint } })
+$script:Ui.TriplesJoined.Add_Click({ Invoke-Safely { Set-TriplesJoined $true; Update-TriplesHint } })
 $script:Ui.TriplesBrowse.Add_Click({ Invoke-Safely { Select-LmuIni } })
 $script:Ui.TriplesInch.Add_Click({ Invoke-Safely { Set-TriplesUnit $false } })
 $script:Ui.TriplesCm.Add_Click({ Invoke-Safely { Set-TriplesUnit $true } })
 $script:Ui.TriplesHelpButton.Add_Click({ Invoke-Safely { Show-TriplesHelp } })
 $script:Ui.TriplesOriginal.Add_Click({ Invoke-Safely { Undo-LmuTriples } })
-$script:Ui.TriplesBackButton.Add_Click({ Invoke-Safely { Show-SetupPart 'OptionsPage' } })
+$script:Ui.TriplesBackButton.Add_Click({ Invoke-Safely { Exit-TriplesPage } })
 $script:Ui.TriplesDoneButton.Add_Click({ Invoke-Safely { Close-TriplesPage } })
 foreach ($name in $TriplesBoxes.Values) { $script:Ui[$name].Add_TextChanged({ Invoke-Safely { if (-not $script:TriplesLoading) { Update-TriplesHint } } }) }
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })

@@ -832,8 +832,16 @@ $MainXaml = @'
               <ComboBox x:Name="ModeScale" Grid.Row="2" Grid.Column="1"/>
               <TextBlock x:Name="ScreensLabel" Text="Screens" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <UniformGrid x:Name="ModeScreens" Grid.Row="3" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,1"/>
-              <Button x:Name="UseNowButton" Grid.Row="4" Grid.ColumnSpan="2" Style="{StaticResource Pill}" Content="Use my screen as it is now" Height="32" FontSize="13" Margin="0,4,0,0"
-                      ToolTip="Fills in the resolution, refresh rate and scaling your screen has at this moment"/>
+              <Grid Grid.Row="4" Grid.ColumnSpan="2" Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Button x:Name="UseNowButton" Style="{StaticResource Pill}" Height="32" FontSize="13" Padding="11,0"
+                        ToolTip="Fills in the resolution, refresh rate and scaling your screen has at this moment">
+                  <Viewbox StretchDirection="DownOnly"><TextBlock Text="Use my screen as it is now"/></Viewbox>
+                </Button>
+                <Button x:Name="TriplesButton" Grid.Column="2" Style="{StaticResource Pill}" Foreground="{DynamicResource Lime}" BorderBrush="{DynamicResource Lime}" BorderThickness="1.5" Height="32" FontSize="13" Padding="11,0">
+                  <Viewbox StretchDirection="DownOnly"><TextBlock Text="Configure triples for LMU"/></Viewbox>
+                </Button>
+              </Grid>
               <TextBlock x:Name="ScreenNoteText" Grid.Row="5" Grid.ColumnSpan="2" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="0,2,0,0"/>
             </Grid>
           </Border>
@@ -932,9 +940,6 @@ $MainXaml = @'
                 <CheckBox x:Name="GfxR3e" Style="{StaticResource Tick}" Content="RaceRoom" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
               </UniformGrid>
               <TextBlock Text="iRacing and Automobilista 2 already keep them apart themselves." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
-              <TextBlock Text="Le Mans Ultimate triples" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-              <Button x:Name="TriplesButton" Style="{StaticResource Pill}" Content="Set up triples" Height="34" Padding="16,0" Margin="0,8,0,0" HorizontalAlignment="Left"/>
-              <TextBlock Text="Three screens without Surround. One click there, one click back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
               <TextBlock Text="Backup and share" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               <WrapPanel Margin="0,8,0,0">
                 <Button x:Name="BackupButton" Style="{StaticResource Pill}" Content="Save a backup" Height="34" Padding="16,0" Margin="0,0,8,6"/>

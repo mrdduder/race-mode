@@ -134,7 +134,6 @@ try {
         function Get-MonitorInches { return 27.0 }
         $script:LmuFolderOverride = Join-Path $lkTemp 'SteamLibrary\steamapps\common\Le Mans Ultimate'
         Open-Setup
-        Open-OptionsPage
         Open-TriplesPage
         Save-Look '7 triples, no file'
         [void][System.IO.Directory]::CreateDirectory((Join-Path $script:LmuFolderOverride 'UserData'))
@@ -162,9 +161,11 @@ try {
         $lkWindow = $script:Window
         try { $script:Window = $lkHelp; Save-Look '7 triples, first time in LMU' } finally { $script:Window = $lkWindow }
         $lkHelp.Close()
+        Set-TriplesJoined $true
+        Update-TriplesHint
+        Save-Look '7 triples, Surround'
+        Set-TriplesJoined $false
         Close-TriplesPage
-        Save-Look '7 triples, back in options'
-        Close-OptionsPage
         Save-Look '7 triples, the new mode in setup'
         Close-Setup
         $script:LmuFolderOverride = ''
