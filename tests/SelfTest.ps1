@@ -132,6 +132,12 @@ if ($stLoaded) {
     function Read-OpenPlace { return $script:stPlace }
     function Read-YesNo([string]$Text) { return $script:stYes }
     function Read-ShareChoice { return $script:DraftOrder[0] }
+    function Read-LmuIniPlace { return $script:stPlace }
+    $script:stHelped = 0
+    $stRealHelp = ${function:Show-TriplesHelp}
+    function Show-TriplesHelp { $script:stHelped++ }
+    # Your own LMU is never looked for or changed.
+    $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
 
     # Message boxes would stop the test, so they are collected instead.
     function Show-Note([string]$Text) { $stNotes.Add($Text) }
@@ -170,6 +176,15 @@ if ($stLoaded) {
             if ($n -eq 1) { $label = 'Main' }
             New-Object PSObject -Property @{ Id = "test-screen-$n"; Name = "Test $n"; Number = $n; Label = $label; Active = $true
                 Main = ($n -eq 1); Shared = $false; X = 0; Y = 0; Width = 1920; Height = 1080 }
+        }
+    }
+
+    # Three screens side by side, the main one in the middle.
+    function New-FakeRow([bool]$SidesOn = $true) {
+        foreach ($n in 1..3) {
+            $on = ($n -eq 1 -or $SidesOn)
+            New-Object PSObject -Property @{ Id = "test-screen-$n"; Name = "Test $n"; Number = $n; Label = $(if ($n -eq 1) { 'Main' } else { "Screen $n" }); Active = $on
+                Main = ($n -eq 1); Shared = $false; X = $(if ($on) { (0, -2560, 2560)[$n - 1] } else { 0 }); Y = 0; Width = $(if ($on) { 2560 } else { 0 }); Height = $(if ($on) { 1440 } else { 0 }) }
         }
     }
 
@@ -1665,9 +1680,300 @@ public static class RaceTestSize {
                 $stNotes.Clear()
             } finally {
                 $script:LmuSwap = $false
-                $script:LmuFolderOverride = ''
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
                 Remove-Item -LiteralPath (Get-LmuStoreFile) -Force -ErrorAction SilentlyContinue
             }
+        }
+
+        $stIni = "//[[gMa1.002f (c)2016    ]] [[            ]]`r`n[COMPONENTS]`r`nVideoGUID=00002684-0000`r`nVideoDriver=0`r`nVideoResW=2560`r`nVideoResH=1440`r`nVideoRefreshRate=240`r`nVideoMode=42`r`nVideoRefresh=0`r`nWindowedMode=0`r`nBorderless=1`r`nMSAA=4`r`nSubViews=0`r`nUseSubViewParams=1`r`nWorkaroundFlags=0`r`nViewParams=(0.540, 0.340, 0.600, 15.000, 0.037) // screen width (m), screen height (m), eye distance (m), side angle (deg), bezel gap (m)`r`nLeftView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nRightView=(0.540, 0.340, 0.600, 15.000, 0.037)`r`nPreferredGPU=-1`r`nCustomVidRes=(0, 0)`r`nMinimumVidRes=(800, 600)`r`n`r`n[INSTALL]`r`nInstallFrom=`r`n"
+
+        Invoke-Case 'LMU triples: three screens in, one screen back, on a pretend LMU folder' {
+            function Get-ScreenList { return @($script:stRow) }
+            $lmu = Join-Path $stTemp "lmu [3] $([char]0xE9)"
+            $file = [System.IO.Path]::Combine($lmu, 'UserData', 'Config_DX11.ini')
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+            function Set-Text([string]$Text) { [System.IO.File]::WriteAllBytes($file, $LmuEncoding.GetBytes($Text)) }
+            function Get-Text { return $LmuEncoding.GetString([System.IO.File]::ReadAllBytes($file)) }
+            function Test-Problem([string]$Say, [string]$Why) {
+                $before = $script:Problems
+                $was = Get-Text
+                $script:Ui.LogBox.Clear()
+                Switch-LmuScreens 'm1'
+                Assert-That ($script:Problems -eq $before + 1 -and $script:Ui.LogBox.Text -match $Say) "${Why}: '$($script:Ui.LogBox.Text)'"
+                Assert-That ((Get-Text) -ceq $was) "${Why}: the file was changed"
+                $script:Problems = $before
+                $stNotes.Clear()
+            }
+            $culture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+            $script:stRow = @(New-FakeRow)
+            try {
+                Reset-Screens
+                $script:ModeNames = @('VR', 'Monitor', 'm1')
+                $Screens['m1'] = New-Mode 'Triples'
+                $Screens['m1'].Triples = $true
+                Set-Text $stIni
+                $script:LmuFolderOverride = $lmu
+                $script:Triples = New-Triples
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $stIni -and -not (Test-Path -LiteralPath (Get-TriplesStoreFile))) 'Something happened without permission'
+                # Some countries write a comma in numbers. LMU does not.
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('nl-NL')
+                $script:Triples = ConvertTo-Triples (ConvertFrom-Json '{ "allow": true, "size": 27, "distance": 60, "angle": 55.5, "gap": 1 }')
+                Assert-That $script:Triples.Allow 'The permission was not read'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni) 'A mode for one screen changed the file while nothing was set'
+                Switch-LmuScreens 'm1'
+                $five = '(0.598, 0.336, 0.600, 55.500, 0.010)'
+                $three = $stIni.Replace('VideoResW=2560', 'VideoResW=7680').Replace('VideoRefreshRate=240', 'VideoRefreshRate=0').Replace('WindowedMode=0', 'WindowedMode=1').Replace('Borderless=1', 'Borderless=0').Replace('SubViews=0', 'SubViews=2').Replace('(0.540, 0.340, 0.600, 15.000, 0.037)', $five).Replace('CustomVidRes=(0, 0)', 'CustomVidRes=(7680, 1440)')
+                Assert-That ((Get-Text) -ceq $three) "Triples are not right: $(Get-Text)"
+                Assert-That ([System.IO.File]::ReadAllText("${file}_old") -ceq $stIni) 'The original was not kept'
+                Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir $LmuBackups) -Filter 'Config_DX11-*.ini').Count -ge 1) 'No backup was made'
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $three) 'A second time changed something'
+                # Fine-tuned in LMU, and another setting changed there.
+                $tuned = $three.Replace('55.500', '57.250').Replace('VideoMode=42', 'VideoMode=73').Replace('MSAA=4', 'MSAA=8')
+                Set-Text $tuned
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni.Replace('MSAA=4', 'MSAA=8')) "One screen did not come back: $(Get-Text)"
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $tuned) 'What was fine-tuned in LMU was lost'
+                Switch-LmuScreens 'VR'
+                Assert-That ((Get-Text) -ceq $stIni.Replace('MSAA=4', 'MSAA=8')) 'A VR mode did not get one screen back'
+                # Changed for one screen in LMU: that is what comes back the next time.
+                Set-Text $stIni.Replace('VideoResW=2560', 'VideoResW=1920')
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -match 'VideoResW=1920') 'A change for one screen was lost'
+                # Other numbers in Setup win from what was fine-tuned.
+                $script:Triples.Angle = 40.0
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -match '0\.600, 40\.000, 0\.010') 'New numbers were not used'
+                # LMU turned it off by itself.
+                Set-Text (Get-Text).Replace('SubViews=2', 'SubViews=0').Replace('VideoResW=7680', 'VideoResW=1176')
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -match 'SubViews=2' -and (Get-Text) -match 'VideoResW=7680') 'It was not set again'
+                Assert-That ([System.IO.File]::ReadAllText("${file}_old") -ceq $stIni) 'The original was written over'
+                Switch-LmuScreens 'Monitor'
+                Assert-That (-not (Test-Path -LiteralPath "$file.racemode") -and (Read-TriplesStore).InPlace -eq '') 'Something was left behind'
+
+                $script:stRow = @(New-FakeRow $false)
+                Test-Problem 'three screens that are on' 'Side screens off'
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[2].Width = 1920
+                Test-Problem 'same resolution' 'Another size'
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[2].X = 0
+                $script:stRow[2].Y = -1440
+                Test-Problem 'side by side' 'One above the other'
+                $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                $script:stRow[0].Width = 7680
+                Test-Problem 'Surround' 'Surround'
+                $script:stRow = @(New-FakeRow)
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
+                Test-Problem 'read-only' 'A read-only file'
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false
+                Assert-That ((Read-TriplesStore).InPlace -eq '') 'It thinks triples are in'
+                $lock = [System.IO.File]::Open($file, 'Open', 'Read', 'Read')
+                try { Test-Problem 'was not changed' 'A file in use' } finally { $lock.Dispose() }
+                foreach ($bad in '', 'nothing', $stIni.Replace('SubViews=0', 'SubViews=maybe'), ($stIni + "SubViews=2`r`n"), $stIni.Replace('LeftView', 'Left')) {
+                    Set-Text $bad
+                    Test-Problem 'was not changed' 'A file it does not know'
+                }
+                Set-Text $stIni
+                Remove-Item -LiteralPath "${file}_old" -Force
+                Switch-LmuScreens 'm1'
+                Set-Text ((Get-Text).Replace('MSAA=4', 'MSAA=2'))
+                Restore-LmuOriginal $file
+                Assert-That ((Get-Text) -ceq $stIni -and -not (Test-Path -LiteralPath "${file}_old") -and -not $script:Triples.Allow) 'The original did not come back'
+                Import-Triples
+                Assert-That (-not $script:Triples.Allow -and $script:Triples.Size -eq 27) 'That was not remembered'
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $stIni) 'It was edited again without the tick'
+                # Set for triples by hand before Race Mode.
+                Set-Text $three
+                $script:Triples.Allow = $true
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -match 'VideoResW=2560\r' -and (Get-Text) -match 'SubViews=0\r' -and (Get-Text) -match 'Borderless=1\r') "No single screen for someone with triples: $(Get-Text)"
+                # LMU was moved while its lines were in.
+                Switch-LmuScreens 'm1'
+                Move-Item -LiteralPath $file -Destination "$file.gone"
+                $before = $script:Problems
+                Switch-LmuScreens 'Monitor'
+                Assert-That ($script:Problems -eq $before) 'A copy that is gone is no problem'
+                Assert-That (@(Get-TriplesFacts) -join "`n" -match 'NOT FOUND') 'Check apps does not say it is gone'
+                # A real switch, through the mode itself.
+                Move-Item -LiteralPath "$file.gone" -Destination $file
+                Set-Text $stIni
+                $script:Configured = $true
+                Set-LastMode 'Monitor'
+                Invoke-RigMode 'm1'
+                Assert-That ((Get-Text) -match 'VideoResW=7680') 'The mode did not set LMU'
+                Invoke-RigMode 'm1'
+                Invoke-RigMode 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni) 'The other mode did not set it back'
+                Invoke-RigMode 'm1'
+                $script:NormalMode = 'Monitor'
+                $Screens['Monitor'].Scale = "$(Get-CurrentScale)"
+                Invoke-SwitchScreen
+                Assert-That (-not (Test-NormalScreenSaved) -or (Get-Text) -ceq $stIni) 'Back to normal screen did not set it back'
+            } finally {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = $culture
+                Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile), $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Reset-Screens
+            }
+        }
+
+        Invoke-Case 'The Triples screen: finds or asks for the file, checks the numbers, makes a mode, saves and cancels' {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Get-MonitorInches { return $null }
+            $lmu = Join-Path $stTemp 'lmu page'
+            $file = [System.IO.Path]::Combine($lmu, 'UserData', 'Config_DX11.ini')
+            $elsewhere = [System.IO.Path]::Combine($stTemp, 'odd place', 'UserData', 'Config_DX11.ini')
+            foreach ($one in $file, $elsewhere) { [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $one)) }
+            [System.IO.File]::WriteAllText($elsewhere, $stIni)
+            $other = Join-Path $stTemp 'odd place\other.ini'
+            Set-Content -LiteralPath $other -Value 'x'
+            function Open-Page { Open-Setup; Select-NoScreenChange; Invoke-Click $script:Ui.OptionsButton; Invoke-Click $script:Ui.TriplesButton; Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible') 'The screen did not open' }
+            function Assert-Stays([string]$Say) { Invoke-Click $script:Ui.TriplesDoneButton; Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible' -and $script:Ui.TriplesNote.Text -match $Say) "Done should say '$Say', it says '$($script:Ui.TriplesNote.Text)'" }
+            try {
+                Reset-Screens
+                $Screens['Monitor'].Sim = 'LMU'
+                $script:LmuFolderOverride = $lmu
+                $script:stHelped = 0
+                $script:stPlace = ''
+                Open-Page
+                Assert-That ($script:Ui.TriplesPath.Text -match '^Not found' -and $script:Ui.TriplesOriginal.Visibility -eq 'Collapsed' -and -not $script:Ui.TriplesAllow.IsChecked) 'Without the file it should say so, with the box off'
+                $new = @($script:Ui.TriplesModes.Children | Where-Object { $_.Uid -eq '+' })[0]
+                Assert-That ($new.IsChecked -and @($script:Ui.TriplesModes.Children).Count -eq 2) 'A new mode should be suggested, and Monitor offered'
+                $script:Ui.TriplesAllow.IsChecked = $true
+                Assert-Stays 'settings file'
+                Invoke-Click $script:Ui.TriplesBrowse          # cancelled
+                $script:stPlace = $other
+                Invoke-Click $script:Ui.TriplesBrowse
+                Assert-That ($script:Ui.TriplesNote.Text -match 'not the right file') 'Another file was taken'
+                $script:stPlace = $elsewhere
+                Invoke-Click $script:Ui.TriplesBrowse
+                Assert-That ($script:Ui.TriplesPath.Text -eq $elsewhere) 'The file you showed it is not used'
+                Assert-Stays 'size of one monitor'
+                foreach ($bad in 'abc', '3', '500', '-27', '1e3') { $script:Ui.TriplesSize.Text = $bad; Assert-Stays 'size of one monitor' }
+                $script:Ui.TriplesSize.Text = '27'
+                $script:Ui.TriplesDistance.Text = '23,62'
+                Assert-Stays 'angle'
+                Assert-That ($script:Ui.TriplesHint.Text -match '7680 x 1440' -and $script:Ui.TriplesHint.Text -match 'About \d\d degrees') "The hint: $($script:Ui.TriplesHint.Text)"
+                $script:Ui.TriplesAngle.Text = '55'
+                Assert-Stays 'gap'
+                $script:Ui.TriplesGap.Text = '0.4'
+                Invoke-Click $script:Ui.TriplesCm
+                Assert-That ($script:Ui.TriplesDistance.Text -match '^60\D?0?$' -and $script:Ui.TriplesSize.Text -eq '27') "In cm: $($script:Ui.TriplesDistance.Text)"
+                Invoke-Click $script:Ui.TriplesInch
+                Assert-That ([math]::Abs($script:TriplesDraft.Distance - 59.9948) -lt 0.001 -and [math]::Abs($script:TriplesDraft.Gap - 1.016) -lt 0.001) "Changing the unit changed the number: $($script:TriplesDraft.Distance)"
+                $new.IsChecked = $false
+                Assert-Stays 'Tick the mode'
+                $new.IsChecked = $true
+                Assert-That ($script:Ui.TriplesSidesOff.Visibility -eq 'Visible' -and -not $script:Ui.TriplesSidesOff.IsChecked) 'The choice for the side screens is wrong'
+                $script:Ui.TriplesSidesOff.IsChecked = $true
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ($script:Ui.OptionsPage.Visibility -eq 'Visible' -and $script:DraftOrder.Count -eq 3) 'Done did not go back with a new mode'
+                Assert-That (-not (Test-Path -LiteralPath (Get-TriplesFile))) 'It was saved before Save'
+                Assert-That ([System.IO.File]::ReadAllText($elsewhere) -ceq $stIni) 'Setup changed the file'
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Assert-That ($script:Ui.ModeNameBox.Text -eq 'Triples' -and (Get-Choice $script:Ui.ModeSim) -eq 'LMU') "The new mode is not shown: $($script:Ui.ModeNameBox.Text)"
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                $made = @($ModeNames | Where-Object { $Screens[$_].Name -eq 'Triples' })
+                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Triples -and -not $Screens['Monitor'].Triples) 'The mode was not saved'
+                Assert-That (-not $Screens[$made[0]].Off.Count -and $Screens['Monitor'].Off.Count -eq 2 -and -not $Screens['VR'].Off.Count) "Side screens: $($Screens['Monitor'].Off -join ',')"
+                Assert-That ($script:Triples.Allow -and $script:Triples.File -eq $elsewhere -and $script:Triples.Told -and $script:stHelped -eq 1) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)), help shown $($script:stHelped) times"
+                Assert-That ((Get-ModeDetail $made[0]) -match 'triples') 'The card does not say so'
+
+                # Again, with the side screens off as in the other mode.
+                $script:stRow = @(New-FakeRow $false)
+                Open-Page
+                Assert-That ($script:Ui.TriplesAllow.IsChecked -and $script:Ui.TriplesSidesOff.IsChecked -and $script:Ui.TriplesHint.Text -match 'off now') "It does not show what was saved. $($script:Ui.TriplesHint.Text)"
+                Assert-That (-not @($script:Ui.TriplesModes.Children)[0].IsChecked) 'Another new mode is suggested'
+                $script:Ui.TriplesAngle.Text = '10'
+                @($script:Ui.TriplesModes.Children | Where-Object { $_.Uid -eq 'Monitor' })[0].IsChecked = $true
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ($script:Triples.Angle -eq 55 -and -not $Screens['Monitor'].Triples -and $Screens['Monitor'].Off.Count -eq 2 -and $script:stHelped -eq 1) 'Cancel kept something'
+                Open-Page
+                $script:Ui.TriplesAngle.Text = '50'
+                $script:Ui.TriplesSidesOff.IsChecked = $false
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ($script:Triples.Angle -eq 50 -and -not $Screens['Monitor'].Off.Count -and [math]::Abs($script:Triples.Distance - 59.9948) -lt 0.001) 'A change was not saved, or another number moved'
+
+                # In use, then the permission is taken away: it asks, and puts back what was there.
+                $script:stRow = @(New-FakeRow)
+                Switch-LmuScreens $made[0]
+                Assert-That ([System.IO.File]::ReadAllText($elsewhere) -match 'VideoResW=7680') 'Triples did not go in'
+                Open-Page
+                Assert-That ($script:Ui.TriplesOriginal.Visibility -eq 'Visible') 'There is no way back to the original'
+                $script:Ui.TriplesAllow.IsChecked = $false
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Select-NoScreenChange
+                $script:stYes = $true
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ([System.IO.File]::ReadAllText($elsewhere) -ceq $stIni -and -not $script:Triples.Allow) 'It was not set back'
+
+                # Put my original back.
+                $script:Triples.Allow = $true
+                Switch-LmuScreens $made[0]
+                Open-Page
+                $script:stYes = $false
+                Invoke-Click $script:Ui.TriplesOriginal
+                Assert-That ([System.IO.File]::ReadAllText($elsewhere) -match 'VideoResW=7680') 'It did not wait for a yes'
+                $script:stYes = $true
+                Invoke-Click $script:Ui.TriplesOriginal
+                Assert-That ([System.IO.File]::ReadAllText($elsewhere) -ceq $stIni -and -not $script:Ui.TriplesAllow.IsChecked -and $script:Ui.TriplesOriginal.Visibility -eq 'Collapsed') 'The original is not back'
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That (-not $script:Triples.Allow) 'Save switched it on again'
+
+                # A backup brings it along, a shared mode does not.
+                $script:Triples.Allow = $true
+                Save-Triples $script:Triples
+                $files = (Read-ShareText (New-BackupText)).Files
+                $back = ConvertTo-Triples (ConvertFrom-Json $files['triples.json'])
+                Assert-That ($back.Allow -and $back.Angle -eq 50 -and $back.File -eq $elsewhere -and (ConvertFrom-Json $files['settings.json']).modes.($made[0]).triples) 'The backup does not have it'
+                Assert-That ((New-ShareText $Screens[$made[0]] @()) -notmatch 'triples"') 'A shared mode says something about triples'
+                foreach ($bad in '{ "allow": true }', '{ "allow": true, "size": "27", "distance": 60, "angle": 55, "gap": 1 }', '{ "allow": true, "size": 27, "distance": 60, "angle": 555, "gap": 1 }', '[]', '3') {
+                    Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json $bad)).Allow) "On without what it needs: $bad"
+                }
+                Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json '{ "file": "C:\\Windows\\win.ini" }')).File) 'A backup can point it to another file'
+            } finally {
+                $script:stPlace = ''
+                $script:stYes = $false
+                if ($script:Ui.HomePage.Visibility -ne 'Visible') { Close-Setup }
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Reset-Screens
+                Clear-Settings
+            }
+        }
+
+        Invoke-Case 'The steps for LMU: every line fits, and its button closes it, in this style' {
+            $box = New-TriplesHelpBox
+            $box.Show()
+            $box.UpdateLayout()
+            Update-Ui
+            $cut = @(Get-CutText $box.Content)
+            Assert-That (-not $cut.Count) "Cut off: $($cut -join ' ; ')"
+            Assert-That (@($box.FindName('Lines').Children | ForEach-Object { $_.Text }) -join ' ' -match 'Windowed, not Borderless.*Multiview on') 'The steps are not complete'
+            Invoke-Click $box.FindName('OkButton')
+            Assert-That (-not $box.IsVisible) 'The button does not close it'
         }
 
         Invoke-Case 'The LMU choice is saved and reloaded' {
@@ -3349,7 +3655,9 @@ public static class RaceTestSize {
                 'Show-ScreenNumbers'  = { }
                 'Add-FoundApps'       = { }
                 'Select-NewApp'       = { param($Key) Add-AppRow ('my_' + [guid]::NewGuid().ToString('N').Substring(0, 8)) (New-CustomEntry 'Added' $stDummy); Close-FindPage }
-                'Get-ScreenList'      = { New-FakeScreens $script:stScreens }
+                'Get-ScreenList'      = { if ($script:stScreens -eq 3) { New-FakeRow } else { New-FakeScreens $script:stScreens } }
+                'Get-MonitorInches'   = { }
+                'Read-LmuIniPlace'    = { return $script:stLmuPick }
                 'Get-CurrentScreen'   = { '3840,2160,60' }
                 'Get-SimStart'        = { param($SimId) @{ Id = $SimId; Name = 'x'; Target = 'x'; Running = @(); Choice = $false; Steam = $false; Why = '' } }
             }
@@ -3358,8 +3666,13 @@ public static class RaceTestSize {
             $script:stSwitched = 0
             $script:stShared = 0
             $script:stPlace = Join-Path $stTemp 'clicks.racemode'
+            # LMU's file is there to be shown, and has to stay as it is: only changing mode may edit it.
+            $script:stLmuPick = [System.IO.Path]::Combine($stTemp, 'clicks lmu', 'UserData', 'Config_DX11.ini')
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $script:stLmuPick))
+            [System.IO.File]::WriteAllText($script:stLmuPick, $stIni)
+            $script:LmuFolderOverride = $(if ($random.Next(2)) { Join-Path $stTemp 'clicks lmu' } else { Join-Path $stTemp 'no lmu' })
             $script:stScreens = 1 + $random.Next(4)
-            $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage', 'AdminPage', 'StylePage'
+            $pages = 'HomePage', 'SetupPage', 'ProfilePage', 'OptionsPage', 'TriplesPage', 'QuietPage', 'FindPage', 'AdminPage', 'StylePage'
             $skip = 'CloseButton', 'MinButton', 'ReportButton', 'AdminShowButton', 'AdminFixButton', 'UpdateButton'
             function Get-Shown { @($pages | Where-Object { $script:Ui[$_].Visibility -eq 'Visible' }) -join ' and ' }
             function Find-Parts($Element, $List) {
@@ -3390,8 +3703,10 @@ public static class RaceTestSize {
                     $name = Get-FreeName $draft.Name $taken
                     $taken += $name
                     "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$([bool]($draft.SimStart -and $draft.Sim))|$($draft.SoundOut.Id)|$($draft.SoundIn.Id)|$(Format-ProfileSet $draft.Profiles)"
+                    "$id triples=$([bool]($draft.Triples -and -not $draft.Headset))"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
+                "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"told": \w+', ''
                 "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
@@ -3401,7 +3716,7 @@ public static class RaceTestSize {
             $looked = 0
             # Words that do not fit. A name you typed yourself may be longer than any space for it.
             function Find-Cut { @(Get-CutText $script:Window.Content | Where-Object { $_ -notlike '*long name*' } | Select-Object -Unique) }
-            $typed = 'My "profile" 1', '', '  spaces  ', 'VR.json', '3', ('long name ' * 12), '{0} & <b> %PATH%', "$([char]0xE9)$([char]0x4E2D)", 'sim'
+            $typed = '27', '60', '0,5', '24.5', 'My "profile" 1', '', '  spaces  ', 'VR.json', '3', ('long name ' * 12), '{0} & <b> %PATH%', "$([char]0xE9)$([char]0x4E2D)", 'sim'
             try {
                 Remove-Item -LiteralPath $SettingsFile, $StateFile -Force -ErrorAction SilentlyContinue
                 Reset-Screens
@@ -3468,7 +3783,7 @@ public static class RaceTestSize {
                     Assert-That (-not $stNotes.Count -and -not $script:stCrashes.Count) "Seed $seed, step ${step}: $($stNotes -join ' ') $($script:stCrashes -join ' '). $last"
                     Assert-That (-not $script:Busy -and $script:Ui.Cards.IsEnabled -and $script:Ui.Tools.IsEnabled) "Seed $seed, step ${step}: the buttons stayed off. $last"
                     Assert-That (($script:Ui.StylePick.Visibility -eq 'Visible') -eq ($now -eq 'HomePage')) "Seed $seed, step ${step}: the Style button is wrong on $now. $last"
-                    Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
+                    Assert-That (($script:Page -eq 'Setup') -eq (@('SetupPage', 'ProfilePage', 'OptionsPage', 'TriplesPage', 'QuietPage', 'FindPage') -contains $now)) "Seed $seed, step ${step}: the window has the height of $($script:Page) on $now. $last"
                     if ($now -ne $page -or $random.Next(10) -eq 0) {
                         $cut = @(Find-Cut)
                         $looked++
@@ -3491,6 +3806,7 @@ public static class RaceTestSize {
                         $script:stScreens = 1 + $random.Next(4)
                     }
                 }
+                Assert-That ([System.IO.File]::ReadAllText($script:stLmuPick) -ceq $stIni) "Seed ${seed}: LMU's file was changed by Setup"
                 Write-Report "      $($trail.Count) random moves, $sized window sizes, $looked looks for cut off words, $saved times Save, $dropped times Cancel, $($script:stSwitched) styles picked, $($script:stShared) files saved or loaded" 'DarkGray'
             } finally {
                 foreach ($name in $real.Keys) { Set-Item "function:script:$name" $real[$name] }
@@ -3517,6 +3833,9 @@ public static class RaceTestSize {
                 $script:CloseAi = $true
                 $script:CloseVr = $true
                 $script:LmuSwap = $false
+                $script:Triples = New-Triples
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Remove-Item -LiteralPath (Get-TriplesFile), (Get-TriplesStoreFile) -Force -ErrorAction SilentlyContinue
                 foreach ($sim in @($SimGfx.Keys)) { $script:SimGfxOn[$sim] = $false }
                 Reset-Look
             }

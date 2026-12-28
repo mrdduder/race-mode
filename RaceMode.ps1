@@ -1,4 +1,4 @@
-# Race Mode 5.1.1 - one click switches between VR and monitor sim racing.
+# Race Mode 5.2 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.1.1'
+$AppVersion = '5.2'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -466,6 +466,19 @@ public static class RaceScreens
         finally { Restore(before); }
     }
 
+    // Where a window is and how large, in real pixels: "7680 x 1440 at -2560, 0".
+    public static string Place(long handle)
+    {
+        IntPtr before = Aware();
+        try
+        {
+            Rect now;
+            if (!GetWindowRect(new IntPtr(handle), out now)) return "not known";
+            return (now.Right - now.Left) + " x " + (now.Bottom - now.Top) + " at " + now.Left + ", " + now.Top;
+        }
+        finally { Restore(before); }
+    }
+
     // Puts one of Race Mode's own windows in the middle of a screen.
     public static void Center(IntPtr window, int left, int top, int width, int height, int size)
     {
@@ -880,7 +893,8 @@ $OtherSettingsDirs = @(
 )
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
-    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json')
+    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json',
+    'triples.json', 'triples-state.json')
 $LmuBackups = 'LMU backups'
 $EarlierLogs = 'Earlier logs'     # the folder with the logs from before the last one
 
@@ -1448,7 +1462,7 @@ $ModeIcons = @($ModePictures.Keys)
 
 function New-Mode([string]$Name, [string]$Icon = 'wheel') {
     if ($ModeIcons -notcontains $Icon) { $Icon = 'wheel' }
-    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false; SoundOut = $null; SoundIn = $null; SimStart = $false }
+    return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false; SoundOut = $null; SoundIn = $null; SimStart = $false; Triples = $false }
 }
 
 # A new ID, never one that means something else on the command line.
@@ -1557,6 +1571,7 @@ function Import-Settings {
                 $mode.Off = @($from.screensOff | Where-Object { $_ } | ForEach-Object { "$_" })
                 $mode.Quiet = ($from.quiet -eq $true)      # turn on Quiet PC with this mode
                 $mode.SimStart = Read-SimStart $from.simStart      # start the sim as well
+                $mode.Triples = ($from.triples -eq $true)          # LMU on three screens
                 $mode.SoundOut = ConvertTo-SoundChoice $from.soundOut
                 $mode.SoundIn = ConvertTo-SoundChoice $from.soundIn
                 $Screens[$id] = $mode
@@ -3801,8 +3816,8 @@ $LmuValue = 'true|false|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?'
 # One byte per character, so the parts that are not changed are written back exactly.
 $LmuEncoding = [System.Text.Encoding]::GetEncoding(28591)
 
-# The folder LMU is installed in, or $null. Steam's own list covers every library drive.
-function Find-LmuFolder {
+# The folders LMU can be installed in. Steam's own list covers every library drive.
+function Get-LmuFolders {
     if ($script:LmuFolderOverride) { $roots = @(); $folders = @($script:LmuFolderOverride) }
     else {
         $roots = @()
@@ -3819,7 +3834,12 @@ function Find-LmuFolder {
         }
         $folders = @($libraries | ForEach-Object { [System.IO.Path]::Combine($_, 'steamapps', 'common', 'Le Mans Ultimate') })
     }
-    foreach ($folder in $folders) {
+    return $folders
+}
+
+# The folder LMU is installed in, or $null.
+function Find-LmuFolder {
+    foreach ($folder in @(Get-LmuFolders)) {
         if (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, 'UserData', 'player', 'Settings.JSON'))) { return $folder }
     }
     return $null
@@ -3911,12 +3931,14 @@ function Save-LmuStore($Store) {
     Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
 }
 
-# The ten newest copies of LMU's file are kept.
+# The ten newest copies of each of LMU's files are kept.
 function Backup-LmuFile([string]$File) {
     $folder = [System.IO.Path]::Combine($SettingsDir, $LmuBackups)
     [void][System.IO.Directory]::CreateDirectory($folder)
-    Copy-Item -LiteralPath $File -Destination ([System.IO.Path]::Combine($folder, "Settings-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').JSON"))
-    Get-ChildItem -LiteralPath $folder -Filter 'Settings-*.JSON' | Sort-Object Name -Descending | Select-Object -Skip 10 |
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($File)
+    $end = [System.IO.Path]::GetExtension($File)
+    Copy-Item -LiteralPath $File -Destination ([System.IO.Path]::Combine($folder, "$name-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')$end"))
+    Get-ChildItem -LiteralPath $folder -Filter "$name-*$end" | Sort-Object Name -Descending | Select-Object -Skip 10 |
         Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
@@ -3983,6 +4005,412 @@ function Reset-LmuInPlace {
         $store.InPlace = ''
         Save-LmuStore $store
     } catch { Write-Log "Could not update the saved LMU graphics: $($_.Exception.Message)" }
+}
+
+# ===================== LMU ON THREE SCREENS =====================
+
+# Triples without NVIDIA Surround or AMD Eyefinity: LMU runs in one window as wide as three
+# screens, and draws a separate view for each. That is set in its Config_DX11.ini. With the box in
+# Setup ticked, a mode for triples puts those lines in, and every other mode puts back the ones
+# you had. Only the lines named here are changed. Everything else in the file stays as it was.
+$LmuIniName = 'Config_DX11.ini'
+$LmuScreenKeys = @('VideoResW', 'VideoResH', 'VideoRefreshRate', 'VideoMode', 'VideoRefresh', 'WindowedMode', 'Borderless',
+    'SubViews', 'UseSubViewParams', 'ViewParams', 'LeftView', 'RightView', 'CustomVidRes')
+# Without these it is not a file Race Mode knows.
+$LmuScreenNeeded = @('VideoResW', 'VideoResH', 'WindowedMode', 'Borderless', 'SubViews', 'ViewParams', 'LeftView', 'RightView', 'CustomVidRes')
+$LmuScreenValue = '-?\d+(?:\.\d+)?|\([ \t]*-?\d[-\d., \t]*\)'
+# What can be entered in Setup: the least and the most. Monitor size in inches, the others in cm and degrees.
+$TriplesLimits = @{ Size = @(15, 65); Distance = @(20, 300); Angle = @(0, 90); Gap = @(0, 15) }
+
+# Allow = Race Mode may edit the file. File = where it is, if you pointed to it yourself. Sides = the two side screens.
+function New-Triples { return @{ Allow = $false; File = ''; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @() } }
+$script:Triples = New-Triples
+
+function Get-TriplesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples.json') }
+function Get-TriplesStoreFile { return [System.IO.Path]::Combine($SettingsDir, 'triples-state.json') }
+
+# A number as it is written in a file, the same in every country.
+function Format-Plain([double]$Number, [string]$Format = '0.###') { return $Number.ToString($Format, [System.Globalization.CultureInfo]::InvariantCulture) }
+
+# A number from a saved file, or $null if it is not one that can be entered.
+function Read-TriplesNumber($Value, [string]$Part) {
+    if ($null -eq $Value -or $Value -is [bool] -or $Value -isnot [ValueType]) { return $null }
+    $number = [double]$Value
+    if ([double]::IsNaN($number) -or $number -lt $TriplesLimits[$Part][0] -or $number -gt $TriplesLimits[$Part][1]) { return $null }
+    return $number
+}
+
+# Your choices from what was saved. Anything that is not right is left out.
+function ConvertTo-Triples($Saved) {
+    $new = New-Triples
+    if (-not (Test-JsonObject $Saved)) { return $new }
+    foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { $new[$part] = Read-TriplesNumber $Saved.$part $part }
+    if (Test-LmuIniPath $Saved.file) { $new.File = $Saved.file }
+    $new.Cm = ($Saved.cm -eq $true)
+    $new.Told = ($Saved.told -eq $true)
+    $new.Sides = @($Saved.sides | Where-Object { $_ -is [string] -and $_ -and $_.Length -le 400 } | Select-Object -First 2)
+    if ($new.Sides.Count -ne 2) { $new.Sides = @() }
+    $new.Allow = ($Saved.allow -eq $true -and (Test-TriplesFilled $new))
+    return $new
+}
+
+function Copy-Triples($Set) { $new = New-Triples; foreach ($part in @($new.Keys)) { $new[$part] = $Set[$part] }; return $new }
+
+function Test-TriplesFilled($Set) { return -not @('Size', 'Distance', 'Angle', 'Gap' | Where-Object { $null -eq $Set[$_] }).Count }
+
+function Import-Triples {
+    $script:Triples = New-Triples
+    $file = Get-TriplesFile
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    try { $script:Triples = ConvertTo-Triples (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    catch { Write-Log "LMU triples: your choices could not be read, so it is off. Set it up again in Options. $($_.Exception.Message)" }
+}
+
+function Format-Triples($Set) {
+    return [ordered]@{ allow = [bool]$Set.Allow; file = "$($Set.File)"; size = $Set.Size; distance = $Set.Distance; angle = $Set.Angle; gap = $Set.Gap
+        cm = [bool]$Set.Cm; told = [bool]$Set.Told; sides = @($Set.Sides | Where-Object { $_ }) }
+}
+
+function Save-Triples($Set) {
+    $script:Triples = $Set
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $file = Get-TriplesFile
+    Set-Content -LiteralPath "$file.tmp" -Value (Format-ShareJson (Format-Triples $Set)) -Encoding UTF8
+    Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+}
+
+# ---- Finding the file ----
+
+# A whole path to a file with that name, on this PC or on a network drive.
+function Test-LmuIniPath($Path) {
+    return ($Path -is [string] -and $Path.Length -lt 1000 -and $Path -match "^([A-Za-z]:\\|\\\\[^\\/])[^`"<>|*?/\x00-\x1F]*\\$([regex]::Escape($LmuIniName))\z")
+}
+
+# The usual places for a Steam library, for when Steam itself does not say.
+function Get-SteamGuesses {
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'HKLM:\SOFTWARE\Valve\Steam') {
+        try { "$((Get-ItemProperty -Path $key -ErrorAction Stop).InstallPath)" } catch { }
+    }
+    foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+        try { if ($drive.DriveType -ne 'Fixed' -or -not $drive.IsReady) { continue } } catch { continue }
+        foreach ($place in 'Program Files (x86)\Steam', 'Program Files\Steam', 'Steam', 'SteamLibrary', 'Games\Steam', 'Games\SteamLibrary', 'Games') {
+            [System.IO.Path]::Combine($drive.Name, $place)
+        }
+    }
+}
+
+# LMU's screen settings file, or $null. The one you pointed to goes first.
+function Find-LmuIni([string]$Own = $script:Triples.File) {
+    if ($Own -and (Test-Path -LiteralPath $Own -PathType Leaf)) { return $Own }
+    foreach ($folder in @(Get-LmuFolders)) {
+        $file = [System.IO.Path]::Combine($folder, 'UserData', $LmuIniName)
+        if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    }
+    if ($script:LmuFolderOverride) { return $null }
+    foreach ($root in @(Get-SteamGuesses | Where-Object { $_ })) {
+        foreach ($part in 'steamapps\common', '') {
+            $file = [System.IO.Path]::Combine($root, $part, 'Le Mans Ultimate', 'UserData', $LmuIniName)
+            if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+        }
+    }
+    return $null
+}
+
+# Why a file you picked cannot be used, or ''.
+function Get-LmuIniProblem([string]$Path) {
+    if ([System.IO.Path]::GetFileName($Path) -ne $LmuIniName) { return "That is not the right file. Pick the one called $LmuIniName, in LMU's UserData folder." }
+    if ($Path -match '\\rFactor ?2\\') { return "That one belongs to rFactor 2. Pick the $LmuIniName in Le Mans Ultimate's UserData folder." }
+    if (-not (Test-LmuIniPath $Path)) { return 'Race Mode cannot use a file in that place.' }
+    try { [void](Read-LmuIni $Path) } catch { return "Race Mode cannot use that file. $(Get-PlainReason $_)" }
+    return ''
+}
+
+# ---- Reading and changing it ----
+
+function Get-LmuScreenPattern([string]$Key) {
+    return "(?im)^[ \t]*$Key[ \t]*=[ \t]*(?<v>$LmuScreenValue)(?=[ \t]*(?://[^\r\n]*)?\r?$)"
+}
+
+# The lines about the screen as they are in the file now. Stops if one that is needed is not there, or is there twice.
+function Read-LmuScreen([string]$Text) {
+    $values = [ordered]@{}
+    foreach ($key in $LmuScreenKeys) {
+        $lines = [regex]::Matches($Text, "(?im)^[ \t]*$Key[ \t]*=").Count
+        $match = [regex]::Match($Text, (Get-LmuScreenPattern $key))
+        if ($lines -eq 1 -and $match.Success) { $values[$key] = $match.Groups['v'].Value }
+        elseif ($lines -gt 1 -or $LmuScreenNeeded -contains $key) { throw "The line $key in $LmuIniName is not what Race Mode knows. Start LMU once and close it, so that it writes the file again." }
+    }
+    return $values
+}
+
+# The file's text with these lines put in. A line the file does not have is not added.
+function Set-LmuScreen([string]$Text, $Values) {
+    foreach ($key in $LmuScreenKeys) {
+        $value = "$($Values[$key])"
+        if (-not $value -or $value -notmatch "^(?:$LmuScreenValue)\z") { continue }
+        $match = [regex]::Match($Text, (Get-LmuScreenPattern $key))
+        if (-not $match.Success) { continue }
+        $part = $match.Groups['v']
+        $Text = $Text.Substring(0, $part.Index) + $value + $Text.Substring($part.Index + $part.Length)
+    }
+    return $Text
+}
+
+# The file as it is now: its bytes, its text and the lines about the screen.
+function Read-LmuIni([string]$File) {
+    $bytes = [System.IO.File]::ReadAllBytes($File)
+    if (-not $bytes.Length -or $bytes.Length -gt 1MB) { throw 'It is empty or damaged. Start LMU once and close it, so that it writes the file again.' }
+    $encoding = Get-SimGfxEncoding $bytes
+    $text = $encoding.GetString($bytes)
+    if ((Get-SimGfxSum $encoding.GetBytes($text)) -cne (Get-SimGfxSum $bytes)) { throw 'It is damaged.' }
+    return @{ Bytes = $bytes; Encoding = $encoding; Text = $text; Values = (Read-LmuScreen $text) }
+}
+
+# Your file from before Race Mode changed anything, next to the real one. Made once and never written over.
+function Get-LmuOriginal([string]$File) { return "${File}_old" }
+
+function Save-LmuOriginal([string]$File, [byte[]]$Bytes) {
+    $old = Get-LmuOriginal $File
+    if (Test-Path -LiteralPath $old) { return }
+    Write-SimGfxTemp "$old.tmp" $Bytes
+    [System.IO.File]::Move("$old.tmp", $old)
+    Write-Log "LMU triples: your original is saved as $(Split-Path -Leaf $old), next to the file"
+}
+
+function Write-LmuIni([string]$File, [byte[]]$Bytes) {
+    if ((Get-Item -LiteralPath $File -Force).IsReadOnly) { throw "$LmuIniName is set to read-only. Right-click it, choose Properties, untick Read-only, then press the mode again." }
+    Write-SimGfxTemp "$File.racemode" $Bytes
+    try { Move-SimGfxTemp "$File.racemode" $File }
+    finally { Remove-Item -LiteralPath "$File.racemode" -Force -ErrorAction SilentlyContinue }
+}
+
+# ---- What belongs in it ----
+
+# The three screens that stand side by side, as Windows has them: how wide and high LMU has to be, or Why it cannot.
+function Get-TripleView($List = @(Get-ScreenList)) {
+    $on = @($List | Where-Object { $_.Active -and $_.Width -gt 0 -and $_.Height -gt 0 })
+    $main = @($on | Where-Object { $_.Main })[0]
+    if (@($on | Where-Object { $_.Shared }).Count) { return @{ Why = 'Your screens are duplicated. Press Windows key + P and choose Extend.' } }
+    if (-not $main) { return @{ Why = 'Windows does not say which screens are on.' } }
+    if ($on.Count -lt 3) {
+        if ($main.Width / $main.Height -gt 4.5) { return @{ Why = 'Windows sees one very wide screen, so NVIDIA Surround or AMD Eyefinity is on. This is for triples without it. Turn it off first.' } }
+        return @{ Why = "Triples need three screens that are on. Windows sees $($on.Count)." }
+    }
+    # Those next to each other, in a row with the main one, from left to right.
+    $row = @($on | Where-Object { [math]::Abs($_.Y - $main.Y) -lt $main.Height / 2 } | Sort-Object -Property X)
+    $sets = @(for ($i = 0; $i -le $row.Count - 3; $i++) {
+        $a, $b, $c = $row[$i], $row[$i + 1], $row[$i + 2]
+        if ([math]::Abs($a.X + $a.Width - $b.X) -gt 2 -or [math]::Abs($b.X + $b.Width - $c.X) -gt 2) { continue }
+        if (@($a, $b, $c | Where-Object { $_.Main }).Count) { @{ Screens = @($a, $b, $c); Middle = [bool]$b.Main } }
+    })
+    if (-not $sets.Count) { return @{ Why = 'Your three screens are not side by side in Windows. In Settings > System > Display, put them in a row, with the center one in the middle.' } }
+    $pick = @(@($sets | Where-Object { $_.Middle }) + $sets)[0]
+    $three = $pick.Screens
+    if (@($three | Where-Object { $_.Width -ne $three[1].Width -or $_.Height -ne $three[1].Height }).Count) {
+        return @{ Why = "Your three screens do not have the same resolution ($(@($three | ForEach-Object { "$($_.Width) x $($_.Height)" }) -join ', ')). Set them the same first." }
+    }
+    return @{ Why = ''; One = $three[1].Width; Width = $three[1].Width * 3; Height = $three[1].Height; Middle = $pick.Middle
+        Even = -not @($three | Where-Object { $_.Y -ne $three[1].Y }).Count; Sides = @($three | Where-Object { -not $_.Main } | ForEach-Object { $_.Id }) }
+}
+
+# How large the picture of one screen is, in meters.
+function Get-PanelSize([double]$Inches, [double]$Width, [double]$Height) {
+    $across = $Inches * 0.0254 / [math]::Sqrt($Width * $Width + $Height * $Height)
+    return @{ Width = $across * $Width; Height = $across * $Height }
+}
+
+# The angle at which the side screens point straight at you.
+function Get-SquareAngle($Set, [double]$Width, [double]$Height) {
+    $panel = Get-PanelSize $Set.Size $Width $Height
+    return [math]::Round(2 * [math]::Atan(($panel.Width / 2 + [double]$Set.Gap / 100) / ($Set.Distance / 100)) * 180 / [math]::PI)
+}
+
+# The lines for triples.
+function Get-TriplesValues($Set, $View) {
+    $panel = Get-PanelSize $Set.Size $View.One $View.Height
+    $numbers = @($panel.Width, $panel.Height, ($Set.Distance / 100), $Set.Angle, ($Set.Gap / 100) | ForEach-Object { Format-Plain $_ '0.000' })
+    $one = "($($numbers -join ', '))"
+    return [ordered]@{ VideoResW = "$($View.Width)"; VideoResH = "$($View.Height)"; VideoRefreshRate = '0'; WindowedMode = '1'; Borderless = '0'
+        SubViews = '2'; UseSubViewParams = '1'; ViewParams = $one; LeftView = $one; RightView = $one; CustomVidRes = "($($View.Width), $($View.Height))" }
+}
+
+# Whether LMU is set for three screens of this size: the whole width, in a window, with Multiview on.
+function Test-TriplesIn($Values, $View) {
+    return ($Values.VideoResW -eq "$($View.Width)" -and $Values.VideoResH -eq "$($View.Height)" -and $Values.SubViews -ne '0' -and
+        ($Values.WindowedMode -eq '1' -or $Values.Borderless -eq '1'))
+}
+
+# One screen, for someone whose LMU was set for triples before Race Mode came along.
+function Get-OneScreenValues($View) {
+    return [ordered]@{ VideoResW = "$($View.One)"; VideoResH = "$($View.Height)"; WindowedMode = '0'; Borderless = '1'; SubViews = '0'; CustomVidRes = '(0, 0)' }
+}
+
+# ---- What Race Mode remembers ----
+
+# InPlace = 'triples' while its lines are in File. Single = the lines you had before that. Triples = the lines for
+# triples as LMU last had them, with what you fine-tuned there, and For = the numbers from Setup they belong to.
+function New-TriplesStore { return @{ InPlace = ''; File = ''; Single = $null; Triples = $null; For = '' } }
+
+function Read-TriplesLines($Saved) {
+    if (-not (Test-JsonObject $Saved)) { return $null }
+    $values = [ordered]@{}
+    foreach ($key in $LmuScreenKeys) { if ("$($Saved.$key)" -match "^(?:$LmuScreenValue)\z") { $values[$key] = "$($Saved.$key)" } }
+    if (@($LmuScreenNeeded | Where-Object { -not $values.Contains($_) }).Count) { return $null }
+    return $values
+}
+
+function Read-TriplesStore {
+    $store = New-TriplesStore
+    $file = Get-TriplesStoreFile
+    if (-not (Test-Path -LiteralPath $file)) { return $store }
+    $text = [System.IO.File]::ReadAllText($file)          # one that is only locked is not a damaged one
+    try {
+        $saved = ConvertFrom-Json -InputObject $text
+        $store.InPlace = $(if ($saved.inPlace -eq 'triples') { 'triples' } else { '' })
+        $store.File = "$($saved.file)"
+        $store.For = "$($saved.for)"
+        $store.Single = Read-TriplesLines $saved.single
+        $store.Triples = Read-TriplesLines $saved.triples
+    } catch { Write-Log 'LMU triples: what was remembered is damaged, so remembering starts again.' }
+    return $store
+}
+
+function Save-TriplesStore($Store) {
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    $data = [ordered]@{ inPlace = $Store.InPlace; file = $Store.File; for = $Store.For; single = $Store.Single; triples = $Store.Triples }
+    $file = Get-TriplesStoreFile
+    Write-SimGfxTemp "$file.tmp" ([System.Text.Encoding]::UTF8.GetBytes((Format-ShareJson $data)))
+    Move-SimGfxTemp "$file.tmp" $file
+}
+
+# ---- Switching ----
+
+# Three screens or one, whichever this mode wants. Only reached when no game is running (LMU
+# writes the file again as it closes), and once the screens are as the mode wants them.
+function Switch-LmuScreens([string]$Id) {
+    if (-not $script:Triples.Allow) { return }
+    if ($Screens[$Id].Triples -and -not $Screens[$Id].Headset) { Enter-LmuTriples } else { [void](Exit-LmuTriples) }
+}
+
+function Enter-LmuTriples {
+    try {
+        $set = $script:Triples
+        $view = Get-TripleView
+        if ($view.Why) { Write-Problem "LMU triples: $($view.Why) LMU was left as it is."; return }
+        $file = Find-LmuIni
+        if (-not $file) { Write-Problem "LMU triples: LMU's settings file was not found. Start LMU once, or show Race Mode where the file is: Setup, Options, Set up triples."; return }
+        $now = Read-LmuIni $file
+        $store = Read-TriplesStore
+        $before = Read-TriplesStore
+        if ($store.File -and $store.File -ne $file) { $store.InPlace = ''; $store.Triples = $null }        # another copy of LMU
+        $was = ($store.InPlace -eq 'triples')
+        $good = Test-TriplesIn $now.Values $view
+        $for = "$($view.Width)|$($view.Height)|" + (@('Size', 'Distance', 'Angle', 'Gap' | ForEach-Object { Format-Plain $set[$_] }) -join '|')
+        $want = Get-TriplesValues $set $view
+        if (-not $was) {
+            # What you have now is what comes back later.
+            $store.Single = $now.Values
+            if ($good) {
+                # Already set for triples by hand. Then there is nothing of yours for one screen yet.
+                $store.Single = [ordered]@{}
+                foreach ($key in $now.Values.Keys) { $store.Single[$key] = $now.Values[$key] }
+                $one = Get-OneScreenValues $view
+                foreach ($key in $one.Keys) { $store.Single[$key] = $one[$key] }
+                Write-Log "LMU triples: LMU was already set for triples. In your other modes it gets one screen, $($view.One) x $($view.Height) borderless. Change that in LMU if you like, and Race Mode keeps it."
+            }
+        }
+        if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
+        elseif ($was -and $good) { $store.Triples = $now.Values }                                       # fine-tuned in LMU
+        if ($store.Triples -and (Test-TriplesIn $store.Triples $view)) { $want = $store.Triples }
+        $store.For = $for
+        $store.File = $file
+        $store.InPlace = 'triples'
+        $next = Set-LmuScreen $now.Text $want
+        if ($next -ceq $now.Text) {
+            Save-TriplesStore $store
+            Write-Log "LMU triples: already set, $($view.Width) x $($view.Height)"
+        } else {
+            [void](Read-LmuScreen $next)
+            Save-LmuOriginal $file $now.Bytes
+            Backup-LmuFile $file
+            Save-TriplesStore $store         # first, so that what you had is never lost
+            try { Write-LmuIni $file $now.Encoding.GetBytes($next) } catch { Save-TriplesStore $before; throw }
+            if ($was -and -not $good) { Write-Log 'LMU triples: LMU had changed it to another resolution or turned Multiview off, so it is set again. The ? in Setup, Options, Set up triples has the steps to do in LMU.' }
+            Write-Log "LMU triples: LMU is set for three screens, $($view.Width) x $($view.Height)"
+        }
+        if (-not $view.Even) { Write-Log 'LMU triples: your screens are not at the same height in Windows, so the picture can be cut off at the top or bottom of one. Line them up in Settings > System > Display.' }
+        if (-not $view.Middle) { Write-Log 'LMU triples: your main screen in Windows is not the middle one of the three.' }
+        if ((@($set.Sides) -join '|') -cne ($view.Sides -join '|')) { $set.Sides = $view.Sides; Save-Triples $set }
+    } catch { Write-Problem "LMU triples: LMU was not changed. $(Get-PlainReason $_)" }
+}
+
+# Puts the lines back that you had before triples. $true when they are in.
+function Exit-LmuTriples {
+    try {
+        $store = Read-TriplesStore
+        if ($store.InPlace -ne 'triples') { return $true }
+        $file = $store.File
+        if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            # LMU was moved or removed. A new copy of it starts with its own settings.
+            $store.InPlace = ''
+            Save-TriplesStore $store
+            return $true
+        }
+        if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Options, Set up triples, press Put my original back." }
+        $now = Read-LmuIni $file
+        # Keep what was fine-tuned in LMU for next time.
+        $size = "$($store.For)".Split('|')
+        if ($size.Count -gt 1 -and (Test-TriplesIn $now.Values @{ Width = $size[0]; Height = $size[1] })) { $store.Triples = $now.Values }
+        $next = Set-LmuScreen $now.Text $store.Single
+        if ($next -cne $now.Text) {
+            [void](Read-LmuScreen $next)
+            Backup-LmuFile $file
+            Write-LmuIni $file $now.Encoding.GetBytes($next)
+        }
+        $store.InPlace = ''
+        Save-TriplesStore $store
+        Write-Log 'LMU triples: LMU is back on the screen settings you had before'
+        return $true
+    } catch { Write-Problem "LMU triples: LMU was not set back. $(Get-PlainReason $_)"; return $false }
+}
+
+# "Put my original back": the whole file as it was before Race Mode first changed it. After this
+# Race Mode leaves the file alone until you tick the box again. Stops with a reason if it cannot.
+function Restore-LmuOriginal([string]$File) {
+    $old = Get-LmuOriginal $File
+    $bytes = [System.IO.File]::ReadAllBytes($old)
+    if (-not $bytes.Length) { throw 'The saved original is empty.' }
+    if (Test-Path -LiteralPath $File -PathType Leaf) { Backup-LmuFile $File; Write-LmuIni $File $bytes }
+    else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
+    $store = Read-TriplesStore
+    $store.InPlace = ''
+    $store.Single = $null
+    Save-TriplesStore $store
+    # It is the real file again. The next time Race Mode changes something, it saves a new original.
+    if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($File))) -ceq (Get-SimGfxSum $bytes)) { Remove-Item -LiteralPath $old -Force }
+    $script:Triples.Allow = $false
+    Save-Triples $script:Triples
+    Write-Log 'LMU triples: your original file is back, and Race Mode leaves it alone now'
+}
+
+# What there is to know when it does not work, for Check apps and Report a problem. Changes nothing.
+function Get-TriplesFacts {
+    $set = $script:Triples
+    $modes = @($ModeNames | Where-Object { $Screens[$_].Triples -and -not $Screens[$_].Headset } | ForEach-Object { $Screens[$_].Name })
+    if (-not $set.Allow -and -not $modes.Count) { return }
+    "LMU triples: $(if ($set.Allow) { 'on' } else { 'off' }), for $(if ($modes.Count) { $modes -join ', ' } else { 'no mode' })"
+    $view = Get-TripleView
+    if ($view.Why) { "  Screens: $($view.Why)" }
+    else { "  Screens: three in a row, $($view.Width) x $($view.Height)$(if (-not $view.Middle) { ', main is not the middle one' })$(if (-not $view.Even) { ', not at the same height' })" }
+    foreach ($screen in @(Get-ScreenList | Where-Object { $_.Active })) { "  Screen $($screen.Number)$(if ($screen.Main) { ' (main)' }): $($screen.Width) x $($screen.Height) at $($screen.X), $($screen.Y)" }
+    if (Test-TriplesFilled $set) { "  Yours: $(Format-Plain $set.Size) in, $(Format-Plain $set.Distance) cm away, $(Format-Plain $set.Angle) degrees, $(Format-Plain $set.Gap) cm gap" }
+    $file = Find-LmuIni
+    if (-not $file) { "  LMU's settings file: NOT FOUND"; return }
+    "  LMU's settings file: $file"
+    try { "  In it now: $(@((Read-LmuIni $file).Values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; ')" } catch { "  $(Get-PlainReason $_)" }
+    foreach ($game in @(Get-Process -Name 'Le Mans Ultimate' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })) {
+        "  LMU's window: $([RaceScreens]::Place([long]$game.MainWindowHandle))"
+    }
 }
 
 # ===================== GRAPHICS OF THE OTHER SIMS =====================
@@ -4621,6 +5049,7 @@ $BackupParts = [ordered]@{
     'settings.json'     = 'ConvertTo-CleanSettings'
     'quiet-apps.json'   = 'ConvertTo-CleanPicks'
     'lmu-graphics.json' = 'ConvertTo-CleanLmu'
+    'triples.json'      = 'ConvertTo-CleanTriples'
     'graphics-AC.json'  = 'ConvertTo-CleanGfx'
     'graphics-AC-copy.json'  = 'ConvertTo-CleanGfx'
     'graphics-ACC.json' = 'ConvertTo-CleanGfx'
@@ -4632,7 +5061,7 @@ $BackupParts = [ordered]@{
 }
 # The same in words, for when a part is damaged.
 $BackupWords = @{
-    'quiet-apps.json' = 'the Quiet PC picks'; 'lmu-graphics.json' = 'the Le Mans Ultimate graphics'
+    'quiet-apps.json' = 'the Quiet PC picks'; 'lmu-graphics.json' = 'the Le Mans Ultimate graphics'; 'triples.json' = 'the triples for Le Mans Ultimate'
     'graphics-AC.json' = 'the Assetto Corsa graphics'; 'graphics-ACC.json' = 'the Assetto Corsa Competizione graphics'; 'graphics-R3E.json' = 'the RaceRoom graphics'
     'style.txt' = 'the style'; 'x-quits.txt' = 'which apps close when their X is clicked'
 }
@@ -5137,6 +5566,12 @@ function ConvertTo-CleanPicks($Data) {
     return (Format-ShareJson ([ordered]@{ notify = ($Data.notify -ne $false); picks = $picks; own = $own }))
 }
 
+# Where the file is differs per PC. If it is not there on this one, Race Mode looks for it again.
+function ConvertTo-CleanTriples($Data) {
+    if (-not (Test-JsonObject $Data)) { return '' }
+    return (Format-ShareJson (Format-Triples (ConvertTo-Triples $Data)))
+}
+
 # Both sets of graphics. Which one is in the game now is not known on this PC, and starting from now keeps
 # what LMU did before from being saved over them.
 function ConvertTo-CleanLmu($Data) {
@@ -5233,6 +5668,7 @@ function Restore-Backup($Files) {
         Import-Settings
         if (-not $script:Configured) { throw 'Race Mode could not read the settings in it.' }
         Import-QuietPicks
+        Import-Triples
     } catch {
         $why = Get-PlainReason $_
         $stuck = @()
@@ -5243,7 +5679,7 @@ function Restore-Backup($Files) {
                 elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
             } catch { $stuck += $name }
         }
-        if ($moved.Count) { try { Import-Settings; Import-QuietPicks } catch { } }
+        if ($moved.Count) { try { Import-Settings; Import-QuietPicks; Import-Triples } catch { } }
         if ($stuck.Count) { throw "The backup could not be loaded, and not everything could be put back. Your earlier settings are in $kept ($why)" }
         throw "The backup could not be loaded, so everything was left as it was. $why"
     } finally {
@@ -5642,6 +6078,7 @@ function New-ProblemReport {
     try { $info += "Memory: $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB" } catch { }
     try { $info += "Main screen: $(Format-Screen (Get-CurrentScreen)), scaling $(Get-CurrentScale)%" } catch { }
     $info += "Last mode: $(Get-ModeName (Get-LastMode))"
+    try { $info += @(Get-TriplesFacts) } catch { }
     $where = $script:ReportFolder
     if (-not $where) { $where = [Environment]::GetFolderPath('Desktop') }
     $work = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "RaceModeReport-$([guid]::NewGuid().ToString('N'))")
@@ -5701,6 +6138,7 @@ function Invoke-RigMode([string]$ModeName) {
         Switch-LmuGraphics $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
+        Switch-LmuScreens $ModeName
         Switch-SimGraphics $ModeName
         Switch-ModeSound $ModeName
         if ($want.Quiet) { Start-ModeQuiet }
@@ -5716,6 +6154,7 @@ function Invoke-RigMode([string]$ModeName) {
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
     if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
+        Switch-LmuScreens $ModeName
         Switch-SimGraphics $ModeName
         Switch-ModeSound $ModeName
         if ($want.Quiet) { Start-ModeQuiet }
@@ -5745,6 +6184,7 @@ function Invoke-RigMode([string]$ModeName) {
     Switch-LmuGraphics $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
+    Switch-LmuScreens $ModeName
     Switch-SimGraphics $ModeName
     Switch-ModeSound $ModeName
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
@@ -5775,6 +6215,7 @@ function Invoke-SwitchScreen {
     Switch-LmuGraphics $id
     $sidesOk = Set-RigScreens $id
     if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. Your racing apps were left alone." }
+    Switch-LmuScreens $id
     Switch-SimGraphics $id
     Restore-ModeSound
     Stop-Quiet
@@ -5949,6 +6390,7 @@ function Invoke-Check {
             if ($in) { Write-Log "LMU graphics: found. The $in settings are in." } else { Write-Log 'LMU graphics: found. They are saved on your next mode switch.' }
         } else { Write-Log 'LMU graphics: Le Mans Ultimate was NOT FOUND.' }
     }
+    foreach ($line in @(Get-TriplesFacts)) { Write-Log $line }
     Write-SimGraphicsCheck
     $left = @(Get-LeftAdmin)
     foreach ($key in $script:AppOrder) {
@@ -6706,7 +7148,7 @@ foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsBut
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
-        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','OptionsDoneButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','TriplesButton','OptionsDoneButton',
         'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
         'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
         'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
@@ -7139,7 +7581,8 @@ function Get-ModeDetail([string]$Id) {
         $parts += "$w x $h", "$hz Hz"
     } elseif ($want.Scale) { $parts += "Scaling $($want.Scale)%" }
     else { $parts += 'Screen stays as it is' }
-    if ($want.Sim -and $Sims.Contains($want.Sim)) { $parts += $Sims[$want.Sim].Name }
+    if ($script:Triples.Allow -and $want.Triples -and -not $want.Headset) { $parts += 'LMU triples' }
+    elseif ($want.Sim -and $Sims.Contains($want.Sim)) { $parts += $Sims[$want.Sim].Name }
     return $parts -join ' | '
 }
 
@@ -7484,7 +7927,7 @@ $script:Loading = $false        # $true while the boxes are being filled in
 
 function Copy-Mode($Mode) {
     $copy = New-Mode $Mode.Name $Mode.Icon
-    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim', 'Quiet', 'SimStart', 'SoundOut', 'SoundIn') { $copy[$part] = $Mode[$part] }
+    foreach ($part in 'Headset', 'Screen', 'Scale', 'Sim', 'Quiet', 'SimStart', 'SoundOut', 'SoundIn', 'Triples') { $copy[$part] = $Mode[$part] }
     foreach ($id in @($Mode.Profiles.Keys)) { $copy.Profiles[$id] = $Mode.Profiles[$id] }
     $copy.Off = @($Mode.Off | Where-Object { $_ })
     foreach ($part in 'Chips', 'ChipStart') {
@@ -7517,7 +7960,7 @@ function Open-ScreenChoices {
     $show = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
     foreach ($name in 'ModeScreens', 'ScreensLabel', 'NumbersButton', 'OpensHead') { $script:Ui[$name].Visibility = $show }
     if ($script:MultiScreen) {
-        $script:Ui.ScreenNoteText.Text = 'NVIDIA Surround and AMD Eyefinity count as one screen.'
+        $script:Ui.ScreenNoteText.Text = $(if ($script:ScreenList.Count -gt 2) { 'LMU on three screens without Surround? Press Options.' } else { 'NVIDIA Surround and AMD Eyefinity count as one screen.' })
         $script:Ui.ScreenNoteText.ToolTip = "Windows sees screens joined by NVIDIA Surround or AMD Eyefinity as one,`nso Race Mode can't switch them off separately. Your main screen always stays on."
     } elseif ($shared) {
         $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so they stay as they are.'
@@ -7925,7 +8368,7 @@ function Get-SimStartText {
 
 # Setup's other screens take its place until you go back.
 function Show-SetupPart([string]$Name) {
-    foreach ($page in 'SetupPage', 'ProfilePage', 'OptionsPage', 'QuietPage', 'FindPage') {
+    foreach ($page in 'SetupPage', 'ProfilePage', 'OptionsPage', 'TriplesPage', 'QuietPage', 'FindPage') {
         $script:Ui[$page].Visibility = $(if ($page -eq $Name) { 'Visible' } else { 'Collapsed' })
     }
 }
@@ -8004,17 +8447,465 @@ function Set-VrKeyPress([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
 
 function Open-OptionsPage {
     Save-ModeDraft
+    Update-OptionsModes
+    Show-SetupPart 'OptionsPage'
+}
+
+# The modes to choose from, as they are in Setup now.
+function Update-OptionsModes {
     $values = @('') + @($script:DraftOrder)
     $labels = @('Choose for me') + @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
     if ($values -notcontains $script:NormalDraft) { $script:NormalDraft = '' }
     Set-Choices $script:Ui.NormalPick $labels $values $script:NormalDraft ''
-    Show-SetupPart 'OptionsPage'
 }
 
 function Close-OptionsPage {
     Show-VrKeys
     $script:NormalDraft = Get-Choice $script:Ui.NormalPick
     Show-SetupPart 'SetupPage'
+}
+
+# ---------------- Triples screen ----------------
+
+# LMU on three screens without Surround. Opened from Options, and kept with Save like the rest of Setup.
+$script:TriplesSaved = New-Triples         # as Setup will save it
+$script:TriplesDraft = New-Triples         # as it is on this screen
+$script:TriplesFile = $null         # the file that would be edited, or $null
+$script:TriplesView = @{ Why = '' }
+$script:TriplesShown = @{}          # what each box said when it was filled in, and the exact number that was for,
+$script:TriplesExact = @{}          # so that a number you leave alone stays as it was
+$script:TriplesSidesWas = $false
+$script:TriplesLoading = $false
+
+# The screen itself is the same in every style. It takes its shapes, colors and letters from the style's Options screen.
+$TriplesXaml = @'
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Visibility="Collapsed">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="10,0,2,12" LastChildFill="False">
+    <TextBlock x:Name="TriplesTitle" Text="Triples for Le Mans Ultimate" VerticalAlignment="Center"/>
+    <Button x:Name="TriplesHelpButton" Style="{DynamicResource Pill}" Content="?" FontSize="15" Width="34" MinWidth="0" Height="34" Padding="0" Margin="12,0,0,0" VerticalAlignment="Center"/>
+    <TextBlock Text="Three screens without Surround" Foreground="{DynamicResource Soft}" FontSize="13" VerticalAlignment="Center" Margin="14,3,0,0"/>
+  </DockPanel>
+  <Grid Grid.Row="1" VerticalAlignment="Top">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border x:Name="TriplesLeft" Padding="20,14,16,14">
+      <StackPanel>
+        <TextBlock x:Name="TriplesHead1" Text="LMU's settings file"/>
+        <TextBlock x:Name="TriplesPath" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,8"/>
+        <Button x:Name="TriplesBrowse" Style="{DynamicResource Pill}" Content="Show where it is" Height="32" Padding="16,0" HorizontalAlignment="Left"/>
+        <CheckBox x:Name="TriplesAllow" Style="{DynamicResource Tick}" Content="Let Race Mode edit this file" Margin="0,16,0,0"/>
+        <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,18"/>
+        <TextBlock x:Name="TriplesHead2" Text="Use three screens in"/>
+        <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="138" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
+          <StackPanel x:Name="TriplesModes"/>
+        </ScrollViewer>
+        <TextBlock Text="Every other mode gets back what LMU had before." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0"/>
+      </StackPanel>
+    </Border>
+    <Border x:Name="TriplesRight" Grid.Column="2" Padding="20,14">
+      <StackPanel>
+        <DockPanel LastChildFill="False">
+          <TextBlock x:Name="TriplesHead3" Text="Your screens" VerticalAlignment="Center"/>
+          <Button x:Name="TriplesCm" Style="{DynamicResource Tab}" Content="cm" DockPanel.Dock="Right" Height="28" MinWidth="0" Width="48" Padding="0" FontSize="12.5"/>
+          <Button x:Name="TriplesInch" Style="{DynamicResource Tab}" Content="inch" DockPanel.Dock="Right" Height="28" MinWidth="0" Width="52" Padding="0" FontSize="12.5" Margin="0,0,6,0"/>
+        </DockPanel>
+        <Canvas Width="320" Height="104" Margin="0,8,0,4" HorizontalAlignment="Center">
+          <Path Data="M112,10 H208" Stroke="{DynamicResource Lime}" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+          <Path Data="M103,14 L62,84 M217,14 L258,84" Stroke="{DynamicResource Soft}" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+          <Path Data="M160,18 V74" Stroke="{DynamicResource Soft}" StrokeThickness="1.5" StrokeDashArray="4 3"/>
+          <Path Data="M208,10 H252 M239,10 A31,31 0 0 1 224,37" Stroke="{DynamicResource Soft}" StrokeThickness="1.5" StrokeDashArray="4 3"/>
+          <Ellipse Canvas.Left="150" Canvas.Top="78" Width="20" Height="20" Fill="{DynamicResource Text}"/>
+          <TextBlock Canvas.Left="100" Canvas.Top="38" Text="distance" FontSize="12" Foreground="{DynamicResource Text}"/>
+          <TextBlock Canvas.Left="246" Canvas.Top="14" Text="angle" FontSize="12" Foreground="{DynamicResource Text}"/>
+        </Canvas>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Monitor size, inches" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <Border x:Name="TriplesFrame1"><TextBox x:Name="TriplesSize" MaxLength="6"/></Border>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock x:Name="TriplesDistanceLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <Border x:Name="TriplesFrame2"><TextBox x:Name="TriplesDistance" MaxLength="6"/></Border>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Margin="0,8,0,0">
+            <TextBlock Text="Side screen angle, degrees" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <Border x:Name="TriplesFrame3"><TextBox x:Name="TriplesAngle" MaxLength="6"/></Border>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0">
+            <TextBlock x:Name="TriplesGapLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <Border x:Name="TriplesFrame4"><TextBox x:Name="TriplesGap" MaxLength="6"/></Border>
+          </StackPanel>
+        </Grid>
+        <TextBlock x:Name="TriplesHint" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,10,0,0"/>
+        <CheckBox x:Name="TriplesSidesOff" Style="{DynamicResource Tick}" Content="Turn the side screens off in other modes" Margin="0,14,0,0"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+  <Grid Grid.Row="2" Margin="0,12,0,0">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <TextBlock x:Name="TriplesNote" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,14,0"/>
+    <Button x:Name="TriplesOriginal" Grid.Column="1" Style="{DynamicResource Pill}" Content="Put my original back" Height="42" Margin="0,0,8,0"/>
+    <Button x:Name="TriplesBackButton" Grid.Column="2" Style="{DynamicResource Pill}" Content="Cancel" Height="42" Margin="0,0,8,0"/>
+    <Button x:Name="TriplesDoneButton" Grid.Column="3" Style="{DynamicResource Primary}" Content="Done" Width="130"/>
+  </Grid>
+</Grid>
+'@
+
+$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
+    'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
+    'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
+$TriplesButtons = 'TriplesHelpButton', 'TriplesBrowse', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
+
+# Gives $To the look $From has in this style, colors that follow light and dark included.
+function Copy-Look($From, $To, $Properties) {
+    foreach ($property in $Properties) {
+        $value = $From.ReadLocalValue($property)
+        if ([System.Windows.DependencyProperty]::UnsetValue -eq $value) { continue }
+        if ($value -is [System.Windows.Expression]) { $To.SetResourceReference($property, $value.ResourceKey) }
+        else { $To.SetValue($property, $value) }
+    }
+}
+
+# Run once, before the style shapes the buttons of the window.
+function Add-TriplesPage {
+    $page = [System.Windows.Markup.XamlReader]::Parse($TriplesXaml)
+    [System.Windows.Controls.Grid]::SetRow($page, 1)
+    [void]$script:Ui.OptionsPage.Parent.Children.Add($page)
+    $script:Ui['TriplesPage'] = $page
+    foreach ($name in $TriplesParts) { $script:Ui[$name] = $page.FindName($name) }
+
+    $text = [System.Windows.Controls.TextBlock]
+    $letters = $text::FontFamilyProperty, $text::FontSizeProperty, $text::FontStyleProperty, $text::FontWeightProperty, $text::ForegroundProperty, $text::EffectProperty
+    Copy-Look $script:Ui.OptionsPage.Children[0] $script:Ui.TriplesTitle $letters
+    $head = $script:Ui.OptionsPanel.Child.Children[0].Children[0]
+    foreach ($name in 'TriplesHead1', 'TriplesHead2', 'TriplesHead3') { Copy-Look $head $script:Ui[$name] $letters }
+    $border = [System.Windows.Controls.Border]
+    $shape = $border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty
+    foreach ($name in 'TriplesLeft', 'TriplesRight') { Copy-Look $script:Ui.OptionsPanel $script:Ui[$name] $shape }
+    $frame = $script:Ui.ModeNameBox.Parent
+    $box = [System.Windows.Controls.TextBox]
+    foreach ($pair in @(1, 'TriplesSize'), @(2, 'TriplesDistance'), @(3, 'TriplesAngle'), @(4, 'TriplesGap')) {
+        Copy-Look $frame $script:Ui["TriplesFrame$($pair[0])"] ($shape + $border::HeightProperty + $border::PaddingProperty)
+        Copy-Look $script:Ui.ModeNameBox $script:Ui[$pair[1]] ($box::BackgroundProperty, $box::BorderThicknessProperty, $box::ForegroundProperty, $box::CaretBrushProperty, $box::VerticalAlignmentProperty)
+    }
+    Copy-Look $script:Ui.BackupButton $script:Ui.TriplesBrowse @([System.Windows.Controls.Control]::BackgroundProperty)
+}
+
+# Asks where the file is. '' if it was cancelled.
+function Read-LmuIniPlace {
+    $pick = New-Object Microsoft.Win32.OpenFileDialog
+    $pick.Title = "Pick $LmuIniName in Le Mans Ultimate's UserData folder"
+    $pick.Filter = "LMU's screen settings|$LmuIniName"
+    if ($script:TriplesFile) { $pick.InitialDirectory = Split-Path -Parent $script:TriplesFile }
+    else {
+        $folder = @(Get-LmuFolders | Where-Object { Test-Path -LiteralPath $_ })[0]
+        if ($folder) { $pick.InitialDirectory = $folder }
+    }
+    if ($pick.ShowDialog($script:Window) -ne $true) { return '' }
+    return $pick.FileName
+}
+
+# The size Windows says your main screen has, in whole inches, or $null.
+function Get-MonitorInches {
+    try {
+        $sizes = @(Get-CimInstance -Namespace 'root\wmi' -ClassName WmiMonitorBasicDisplayParams -ErrorAction Stop | Where-Object { $_.Active -and $_.MaxHorizontalImageSize -and $_.MaxVerticalImageSize } |
+            ForEach-Object { [int][math]::Round([math]::Sqrt([math]::Pow($_.MaxHorizontalImageSize, 2) + [math]::Pow($_.MaxVerticalImageSize, 2)) / 2.54) })
+        # Three of the same are a set of triples. A single other screen says nothing about them.
+        $most = $sizes | Group-Object | Sort-Object -Property Count -Descending | Select-Object -First 1
+        if ($most -and $most.Count -ge 3) { return (Read-TriplesNumber ([int]$most.Name) 'Size') }
+    } catch { }
+    return $null
+}
+
+# ---- the boxes with numbers ----
+
+$TriplesBoxes = [ordered]@{ Size = 'TriplesSize'; Distance = 'TriplesDistance'; Angle = 'TriplesAngle'; Gap = 'TriplesGap' }
+
+# How much one of what you see is, in what is kept (cm).
+function Get-TriplesUnit([string]$Part) { if (($Part -eq 'Distance' -or $Part -eq 'Gap') -and -not $script:TriplesDraft.Cm) { return 2.54 } else { return 1.0 } }
+
+function Show-TriplesNumbers {
+    $script:TriplesLoading = $true
+    try {
+        foreach ($part in $TriplesBoxes.Keys) {
+            $value = $script:TriplesDraft[$part]
+            $text = $(if ($null -eq $value) { '' } else { ([math]::Round($value / (Get-TriplesUnit $part), $(if ($part -eq 'Gap') { 2 } else { 1 }))).ToString('0.##') })
+            $script:TriplesShown[$part] = $text
+            $script:TriplesExact[$part] = $value
+            $script:Ui[$TriplesBoxes[$part]].Text = $text
+        }
+        $unit = $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inches' })
+        $script:Ui.TriplesDistanceLabel.Text = "Eyes to center screen, $unit"
+        $script:Ui.TriplesGapLabel.Text = "Bezel gap, $unit"
+        $script:Ui.TriplesCm.Tag = $(if ($script:TriplesDraft.Cm) { 'On' } else { '' })
+        $script:Ui.TriplesInch.Tag = $(if ($script:TriplesDraft.Cm) { '' } else { 'On' })
+    } finally { $script:TriplesLoading = $false }
+}
+
+# Takes over what was typed. Returns the first part that is not right, or ''.
+function Read-TriplesBoxes {
+    $wrong = ''
+    foreach ($part in $TriplesBoxes.Keys) {
+        $text = $script:Ui[$TriplesBoxes[$part]].Text.Trim()
+        if ($text -ceq $script:TriplesShown[$part] -and $null -ne $script:TriplesExact[$part]) { $script:TriplesDraft[$part] = $script:TriplesExact[$part]; continue }
+        # A comma or a point, whichever you are used to.
+        $number = 0.0
+        $value = $null
+        if ($text -match '^\d{1,4}([.,]\d{1,3})?\z' -and [double]::TryParse($text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
+            $value = Read-TriplesNumber ($number * (Get-TriplesUnit $part)) $part
+        }
+        $script:TriplesDraft[$part] = $value
+        if ($null -eq $value -and -not $wrong) { $wrong = $part }
+    }
+    return $wrong
+}
+
+function Get-TriplesWrong([string]$Part) {
+    $unit = Get-TriplesUnit $Part
+    $least, $most = $TriplesLimits[$Part] | ForEach-Object { [math]::Floor($_ / $unit).ToString('0') }
+    if ($Part -eq 'Distance') { $least = [math]::Ceiling($TriplesLimits.Distance[0] / $unit).ToString('0') }
+    $name = @{ Size = 'the size of one monitor'; Distance = 'how far your eyes are from the center screen'; Angle = 'the angle of your side screens'; Gap = 'the bezel gap (0 if there is none)' }[$Part]
+    return "Fill in $name first, from $least to $most."
+}
+
+function Set-TriplesUnit([bool]$Cm) {
+    [void](Read-TriplesBoxes)
+    $script:TriplesDraft.Cm = $Cm
+    Show-TriplesNumbers
+    Update-TriplesHint
+}
+
+# What Windows says about the screens, and the angle that would point them at you.
+function Update-TriplesHint {
+    $view = $script:TriplesView
+    $line = $(if (-not $view.Why) { "Windows has them at $($view.Width) x $($view.Height) together." }
+        elseif ($script:MultiScreen -and $script:ScreenList.Count -gt 2 -and @($script:ScreenList | Where-Object { $_.Active }).Count -lt 3) { 'Your side screens are off now. Race Mode turns them on for triples.' }
+        else { $view.Why })
+    [void](Read-TriplesBoxes)
+    $set = $script:TriplesDraft
+    if ($null -ne $set.Size -and $null -ne $set.Distance) {
+        $wide, $high = $(if ($view.Why) { 16, 9 } else { $view.One, $view.Height })
+        $angle = Get-SquareAngle $set $wide $high
+        if ($angle -le 90) { $line += " About $angle degrees points the sides straight at you. Fill in the angle they really have." }
+    }
+    $script:Ui.TriplesHint.Text = $line
+}
+
+# ---- opening, showing and closing ----
+
+function Show-TriplesFile {
+    $file = $script:TriplesFile
+    $script:Ui.TriplesPath.Text = $(if ($file) { $file } else { "Not found. Is LMU installed? Start it once, so that it makes the file. Then press the button and pick $LmuIniName in Le Mans Ultimate's UserData folder." })
+    $script:Ui.TriplesPath.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($file) { 'Text' } else { 'Lime' }))
+    $script:Ui.TriplesBrowse.Content = $(if ($file) { 'Pick another one' } else { 'Show where it is' })
+    $old = $file -and (Test-Path -LiteralPath (Get-LmuOriginal $file))
+    $script:Ui.TriplesKept.Text = $(if ($old) { "Your original is saved next to it as ${LmuIniName}_old." } else { "Your original is saved first, next to it, as ${LmuIniName}_old. Nothing is edited without this tick." })
+    $script:Ui.TriplesOriginal.Visibility = $(if ($old) { 'Visible' } else { 'Collapsed' })
+}
+
+function Show-TriplesNote([string]$Text) { $script:Ui.TriplesNote.Text = $(if ($Text) { $Text } else { 'Press Done, then Done again and Save.' }) }
+
+# The two side screens, by their IDs, as far as they are known. While they are off Windows does not say where they are.
+function Get-TriplesSides {
+    $list = @($script:ScreenList | Select-Object -First 4)
+    if (-not $script:MultiScreen) { return }
+    foreach ($known in @($script:TriplesView.Sides), @($script:TriplesDraft.Sides)) {
+        $found = @($known | Where-Object { $_ -and @($list | Where-Object { $_.Id -and -not $_.Main } | ForEach-Object { $_.Id }) -contains $_ })
+        if ($found.Count -eq 2) { return $found }
+    }
+    if ($list.Count -eq 3) { return @($list | Where-Object { -not $_.Main } | ForEach-Object { $_.Id }) }
+}
+
+function New-TriplesTick([string]$Id, [string]$Text, [bool]$On) {
+    $tick = New-Object System.Windows.Controls.CheckBox
+    $tick.Style = $script:Window.FindResource('Tick')
+    $tick.Uid = $Id
+    # In a TextBlock of its own, because a tick box takes _ for the mark of a shortcut key.
+    $label = New-Object System.Windows.Controls.TextBlock
+    $label.Text = $Text
+    $tick.Content = $label
+    $tick.IsChecked = $On
+    $tick.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    [void]$script:Ui.TriplesModes.Children.Add($tick)
+}
+
+function Open-TriplesPage {
+    # The modes as they are in Setup now, saved or not.
+    $script:NormalDraft = Get-Choice $script:Ui.NormalPick
+    $script:TriplesDraft = Copy-Triples $script:TriplesSaved
+    $script:TriplesView = Get-TripleView @($script:ScreenList)
+    $script:TriplesFile = Find-LmuIni $script:TriplesDraft.File
+    if ($null -eq $script:TriplesDraft.Size) { $script:TriplesDraft.Size = Get-MonitorInches }
+    $script:Ui.TriplesAllow.IsChecked = [bool]$script:TriplesDraft.Allow
+    Show-TriplesFile
+    Show-TriplesNumbers
+    Update-TriplesHint
+    Show-TriplesNote ''
+
+    $script:Ui.TriplesModes.Children.Clear()
+    $flat = @($script:DraftOrder | Where-Object { -not $script:Drafts[$_].Headset })
+    $any = [bool]@($flat | Where-Object { $script:Drafts[$_].Triples }).Count
+    # The first time a mode of its own is suggested: one click for triples, one for your usual screen.
+    if ($script:DraftOrder.Count -lt $MaxModes) { New-TriplesTick '+' 'A new mode called Triples' (-not $any -and -not $script:TriplesDraft.Allow) }
+    foreach ($id in $flat) { New-TriplesTick $id (Get-TabText $script:Drafts[$id].Name) ([bool]$script:Drafts[$id].Triples) }
+    $script:Ui.TriplesModeScroll.ScrollToTop()
+
+    $sides = @(Get-TriplesSides)
+    $others = @($flat | Where-Object { -not $script:Drafts[$_].Triples })
+    $script:Ui.TriplesSidesOff.Visibility = $(if ($sides.Count) { 'Visible' } else { 'Collapsed' })
+    $script:TriplesSidesWas = [bool]($sides.Count -and $others.Count -and -not @($others | Where-Object { $draft = $script:Drafts[$_]; @($sides | Where-Object { $draft.Chips[$_] }).Count }).Count)
+    $script:Ui.TriplesSidesOff.IsChecked = $script:TriplesSidesWas
+    Show-SetupPart 'TriplesPage'
+}
+
+function Select-LmuIni {
+    $path = Read-LmuIniPlace
+    if (-not $path) { return }
+    $problem = Get-LmuIniProblem $path
+    if ($problem) { Show-TriplesNote $problem; return }
+    $script:TriplesDraft.File = $path
+    $script:TriplesFile = $path
+    Show-TriplesFile
+    Show-TriplesNote ''
+}
+
+# "Done": everything is kept in Setup, for Save. With the permission ticked it all has to be there.
+function Close-TriplesPage {
+    $allow = [bool]$script:Ui.TriplesAllow.IsChecked
+    $wrong = Read-TriplesBoxes
+    $picked = @($script:Ui.TriplesModes.Children | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
+    if ($allow) {
+        if (-not $script:TriplesFile) { Show-TriplesNote "Race Mode needs LMU's settings file. Press `"Show where it is`"."; return }
+        if ($wrong) { Show-TriplesNote (Get-TriplesWrong $wrong); [void]$script:Ui[$TriplesBoxes[$wrong]].Focus(); return }
+        $problem = Get-LmuIniProblem $script:TriplesFile
+        if ($problem) { Show-TriplesNote $problem; return }
+        if (-not $picked.Count) { Show-TriplesNote 'Tick the mode you want three screens in, or the new one.'; return }
+    }
+    $draft = $script:TriplesDraft
+    $draft.Allow = $allow
+    if ($script:TriplesView.Sides) { $draft.Sides = @($script:TriplesView.Sides) }
+    $script:TriplesSaved = $draft
+    foreach ($id in $script:DraftOrder) { if (-not $script:Drafts[$id].Headset) { $script:Drafts[$id].Triples = ($picked -contains $id) } }
+    $new = ''
+    if ($allow -and $picked -contains '+') { $new = Add-TriplesMode }
+
+    # Triples need all three screens on. In the other modes the side screens follow the tick.
+    $sides = @(Get-TriplesSides)
+    $off = [bool]$script:Ui.TriplesSidesOff.IsChecked
+    if ($allow -and $sides.Count) {
+        foreach ($id in $script:DraftOrder) {
+            $mode = $script:Drafts[$id]
+            if ($mode.Headset) { continue }
+            if ($mode.Triples) { foreach ($side in $sides) { $mode.Chips[$side] = $true } }
+            elseif ($off -ne $script:TriplesSidesWas) { foreach ($side in $sides) { $mode.Chips[$side] = -not $off } }
+        }
+    }
+    Build-ModeTabs
+    Show-ModeDraft $(if ($new) { $new } else { $script:SetupMode })
+    Show-SetupPart 'OptionsPage'
+    Update-OptionsModes
+}
+
+# A mode for triples, starting from the one you use for LMU on the monitor, or from your normal one.
+function Add-TriplesMode {
+    $flat = @($script:DraftOrder | Where-Object { -not $script:Drafts[$_].Headset })
+    $from = @(@($flat | Where-Object { $script:Drafts[$_].Sim -eq 'LMU' }) + @($flat | Where-Object { $_ -eq (Get-NormalMode) }) + $flat | Where-Object { $_ })[0]
+    Add-ModeDraft "$from"
+    $id = $script:SetupMode
+    $mode = $script:Drafts[$id]
+    $mode.Name = Get-FreeName 'Triples' @($script:DraftOrder | Where-Object { $_ -ne $id } | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
+    $mode.Icon = 'wheel'
+    $mode.Sim = 'LMU'
+    $mode.Triples = $true
+    return $id
+}
+
+# "Put my original back". At once, not on Save, and Race Mode leaves the file alone from then on.
+function Undo-LmuTriples {
+    if (-not $script:TriplesFile) { return }
+    $game = Get-RunningGame
+    if ($game) { Show-TriplesNote "A game is running ($($game.ProcessName)). Close it first."; return }
+    $when = (Get-Item -LiteralPath (Get-LmuOriginal $script:TriplesFile)).LastWriteTime.ToString('d')
+    if (-not (Read-YesNo "Put back LMU's screen settings file from before Race Mode changed it ($when)?`n`nWhat you changed in LMU's screen settings since then goes with it. A copy of the file as it is now is kept in Settings, $LmuBackups.`n`nRace Mode leaves the file alone after this, until you tick the box again.")) { return }
+    try { Restore-LmuOriginal $script:TriplesFile } catch { Show-TriplesNote "Your original was not put back. $(Get-PlainReason $_)"; return }
+    $script:TriplesDraft.Allow = $false
+    $script:TriplesSaved.Allow = $false
+    $script:Ui.TriplesAllow.IsChecked = $false
+    Show-TriplesFile
+    Show-TriplesNote 'Your original file is back. Race Mode leaves it alone now.'
+}
+
+# ---- what to do in LMU ----
+
+function Get-TriplesHelp {
+    $view = $script:TriplesView
+    $size = $(if ($view.Width) { "$($view.Width) x $($view.Height)" } else { 'three screens wide, such as 7680 x 1440' })
+    return @(
+        'Race Mode fills in LMU''s settings. If LMU does not open across all three screens, do this once in LMU:'
+        '1.  Open Settings, then Graphics.'
+        "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture across three screens."
+        "3.  Pick the resolution for your triples: $size.`n     Press Apply. Not in the list? Restart LMU."
+        '4.  Turn Multiview on and press Apply. Side screens that look stretched mean it is off.'
+        'To fine-tune on track, press Ctrl + = or Ctrl + Shift + =. The key is Triple Screen Config, in LMU''s Controls. Race Mode remembers what you set there.'
+    )
+}
+
+$TriplesHelpXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Triples in Le Mans Ultimate" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
+    <StackPanel Width="440">
+      <TextBlock Text="First time in LMU" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
+      <StackPanel x:Name="Lines"/>
+      <Button x:Name="OkButton" Style="{DynamicResource Primary}" Height="44" Margin="0,18,0,0" Content="Got it" IsCancel="True" IsDefault="True"/>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+function New-TriplesHelpBox {
+    $box = [System.Windows.Markup.XamlReader]::Parse($TriplesHelpXaml)
+    $box.Resources.MergedDictionaries.Add($script:Window.Resources)
+    $box.FontFamily = $script:Window.FontFamily
+    foreach ($line in @(Get-TriplesHelp)) {
+        $text = New-Object System.Windows.Controls.TextBlock
+        $text.Text = $line
+        $text.FontSize = 14
+        $text.TextWrapping = 'Wrap'
+        $text.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+        $text.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'Text')
+        [void]$box.FindName('Lines').Children.Add($text)
+    }
+    $box.FindName('OkButton').Add_Click({ $box.Close() }.GetNewClosure())
+    Initialize-Dialog @($box.FindName('OkButton'))
+    return $box
+}
+
+function Show-TriplesHelp {
+    $box = New-TriplesHelpBox
+    $box.Owner = $script:Window
+    [void]$box.ShowDialog()
+}
+
+# After Save. The steps for LMU show once. Without the permission, LMU can go back to what you had.
+function Complete-Triples($Before) {
+    if (-not $script:Triples.Allow) {
+        if ($Before.Allow -and (Read-TriplesStore).InPlace -eq 'triples') {
+            if (Get-RunningGame) { Show-Note 'LMU is still set for three screens. Close the game, tick the box again and start another mode to set it back.' }
+            elseif (Read-YesNo 'LMU is still set for three screens. Put back what it had before?') { [void](Exit-LmuTriples) }
+        }
+        return
+    }
+    if ($script:Triples.Told -or -not @($ModeNames | Where-Object { $Screens[$_].Triples }).Count) { return }
+    $script:TriplesView = Get-TripleView
+    $script:Triples.Told = $true
+    Save-Triples $script:Triples
+    Show-TriplesHelp
 }
 
 # ---------------- Quiet PC screen ----------------
@@ -8168,6 +9059,7 @@ function Open-Setup {
     foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
     $script:NormalDraft = $script:NormalMode
     $script:VrKeyDraft = $script:VrKey
+    $script:TriplesSaved = Copy-Triples $script:Triples
     Show-VrKeys
     # The mode you used last shows first.
     $script:SetupMode = $ModeNames[0]
@@ -8377,7 +9269,7 @@ function Save-Setup {
             screen = $draft.Screen; scale = $draft.Scale; sim = $draft.Sim
             profiles = [ordered]@{}
             screensOff = @($screenSet.Off[$id])
-            quiet = [bool]$draft.Quiet; simStart = ([bool]$draft.SimStart -and [bool]$draft.Sim)
+            quiet = [bool]$draft.Quiet; simStart = ([bool]$draft.SimStart -and [bool]$draft.Sim); triples = ([bool]$draft.Triples -and -not $draft.Headset)
             soundOut = (Format-SoundChoice $draft.SoundOut); soundIn = (Format-SoundChoice $draft.SoundIn)
         }
         foreach ($field in $ProfileFields.Keys) {
@@ -8392,7 +9284,7 @@ function Save-Setup {
     elseif ($ModeNames -contains $last) {
         $old = $Screens[$last]
         $new = $modes[$last]
-        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or $old.Headset -ne $new.headset -or
+        $changed = ($old.Screen -ne $new.screen -or $old.Scale -ne $new.scale -or $old.Sim -ne $new.sim -or $old.Headset -ne $new.headset -or $old.Triples -ne $new.triples -or
             (Format-ProfileSet $old.Profiles) -ne (Format-ProfileSet $new.profiles) -or
             (@($old.Off | Where-Object { $_ }) -join '|') -ne (@($new.screensOff) -join '|'))
     }
@@ -8413,6 +9305,9 @@ function Save-Setup {
     foreach ($sim in @($SimGfx.Keys)) { if (-not $script:Ui[$SimGfx[$sim].Setting].IsChecked) { Reset-SimGraphics $sim } }
     if ($changed) { Set-LastMode '' }
     $newKeys = ($script:VrKeyDraft -cne $script:VrKey)
+    $triplesBefore = $script:Triples
+    $script:TriplesSaved.Told = [bool]$triplesBefore.Told
+    Save-Triples (Copy-Triples $script:TriplesSaved)
     Import-Settings
     Close-Setup
     $script:Ui.StatusText.Text = 'Setup saved. Pick a mode'
@@ -8424,6 +9319,7 @@ function Save-Setup {
         $script:UpdateDownload = $null
         $script:Ui.UpdateButton.Visibility = 'Collapsed'
     } elseif (-not $NoShow) { Start-UpdateCheck }
+    Complete-Triples $triplesBefore
 }
 
 # A mode you made gets its own desktop icon. The icons you have follow a new name or picture, and the
@@ -8531,7 +9427,10 @@ function Select-Style([string]$Name) {
 Read-Look
 Reset-Look
 
+Add-TriplesPage
 Initialize-StyleWindow
+# Those the styles do not know by name.
+foreach ($name in $TriplesButtons) { Initialize-Button $script:Ui[$name] }
 
 foreach ($name in 'LightBox', 'MatchBox') {
     $script:Ui[$name].Add_Click({ Invoke-Safely {
@@ -8589,6 +9488,16 @@ $Tips = @{
     BackupButton    = "One file with all your modes, apps and options, as you last saved them.`nHandy before a new PC. Keep it for yourself."
     RestoreButton   = "Opens a backup, or a mode a friend shared.`nA backup asks before it replaces anything. A shared mode is added next to yours."
     ShareButton     = "One mode in a file for a friend.`nYour name and folders are left out."
+    TriplesButton   = "One click sets LMU for three screens, one click sets it back.`nFor three screens side by side, without NVIDIA Surround or AMD Eyefinity."
+    TriplesHelpButton = "What to do in LMU the first time: Windowed, your resolution, and Multiview on"
+    TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
+    TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
+    TriplesSize     = "The size it is sold as, corner to corner. All three have to be the same."
+    TriplesDistance = "From your eyes to the middle of the center screen, sitting the way you race"
+    TriplesAngle    = "0 = flat, in line with the center screen. 90 = square to it.`nLay an angle gauge on top of the screens to measure it."
+    TriplesGap      = "The frame of one monitor, from its outer edge to where the picture starts.`n0 if you have a bezel free kit."
+    TriplesSidesOff = "One click back to a single screen. The same as the Screens buttons in Setup."
+    TriplesOriginal = "The whole file as it was before Race Mode first changed it"
     ModeScreen      = "The resolution and refresh rate your main screen gets in this mode"
     ModeScale       = "How large Windows draws text and windows in this mode"
     NumbersButton   = "Puts a big number on every screen, so you know which is which"
@@ -8692,6 +9601,15 @@ $script:Ui.VrKeyButton.Add_PreviewKeyDown({ param($source, $evt) try {
     $held = [System.Windows.Input.Keyboard]::Modifiers
     Set-VrKeyPress "$key" (($held -band 2) -ne 0) (($held -band 1) -ne 0) (($held -band 4) -ne 0)
 } catch { } })
+$script:Ui.TriplesButton.Add_Click({ Invoke-Safely { Open-TriplesPage } })
+$script:Ui.TriplesBrowse.Add_Click({ Invoke-Safely { Select-LmuIni } })
+$script:Ui.TriplesInch.Add_Click({ Invoke-Safely { Set-TriplesUnit $false } })
+$script:Ui.TriplesCm.Add_Click({ Invoke-Safely { Set-TriplesUnit $true } })
+$script:Ui.TriplesHelpButton.Add_Click({ Invoke-Safely { Show-TriplesHelp } })
+$script:Ui.TriplesOriginal.Add_Click({ Invoke-Safely { Undo-LmuTriples } })
+$script:Ui.TriplesBackButton.Add_Click({ Invoke-Safely { Show-SetupPart 'OptionsPage' } })
+$script:Ui.TriplesDoneButton.Add_Click({ Invoke-Safely { Close-TriplesPage } })
+foreach ($name in $TriplesBoxes.Values) { $script:Ui[$name].Add_TextChanged({ Invoke-Safely { if (-not $script:TriplesLoading) { Update-TriplesHint } } }) }
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
 # Ticked for the first time: see what it would close.
 $script:Ui.QuietAuto.Add_Click({ Invoke-Safely { if ($script:Ui.QuietAuto.IsChecked -and -not $script:QuietChosen) { Open-QuietPage } } })
@@ -8727,6 +9645,7 @@ $script:Window.Add_ContentRendered({
             try { Initialize-SettingsFolder } finally { Start-Log }
             Import-Settings
             Import-QuietPicks
+            Import-Triples
             Repair-Quiet
             Repair-ModeSound
         }

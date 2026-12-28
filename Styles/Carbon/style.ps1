@@ -1,7 +1,7 @@
 # Race Mode style "Carbon": cut corners, carbon weave and italic lettering (the 3.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Carbon 5.1.1'        # ends the names of this style's desktop icons
+$IconTag = 'Carbon 5.2'        # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -551,7 +551,7 @@ $MainXaml = @'
           <TextBlock FontSize="31" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center">
             <Run Text="RACE "/><Run Text="MODE" Foreground="{DynamicResource Accent}"/>
           </TextBlock>
-          <TextBlock Text="5.1.1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
+          <TextBlock Text="5.2" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,3,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontSize="31" FontWeight="Bold" FontStyle="Italic" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
@@ -816,6 +816,9 @@ $MainXaml = @'
                 <CheckBox x:Name="GfxR3e" Style="{StaticResource Tick}" Content="RaceRoom" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
               </UniformGrid>
               <TextBlock Text="iRacing and Automobilista 2 already keep them apart themselves." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
+              <TextBlock Text="Le Mans Ultimate triples" FontSize="18" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}"/>
+              <Button x:Name="TriplesButton" Style="{StaticResource Pill}" Content="Set up triples" Height="34" Padding="16,0" Margin="0,8,0,0" HorizontalAlignment="Left"/>
+              <TextBlock Text="Three screens without Surround. One click there, one click back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
               <TextBlock Text="Backup and share" FontSize="18" FontStyle="Italic" FontWeight="Bold" Foreground="{DynamicResource Lime}"/>
               <WrapPanel Margin="0,8,0,0">
                 <Button x:Name="BackupButton" Style="{StaticResource Pill}" Content="Save a backup" Height="34" Padding="16,0" Margin="0,0,8,6"/>
@@ -1111,8 +1114,8 @@ function Initialize-StyleWindow {
             'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsDoneButton', 'QuietAddButton', 'QuietBackButton',
             'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
-    foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'VrKeyButton', 'BackupButton', 'RestoreButton', 'ShareButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
-    foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
+    foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'VrKeyButton', 'TriplesButton', 'BackupButton', 'RestoreButton', 'ShareButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
+    foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'TriplesLeft', 'TriplesRight', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
 }
 
 # ---------------- modes on the main screen ----------------
@@ -1124,6 +1127,9 @@ function Initialize-Mode($card, [int]$Index) { Enable-Angle $card 14 }
 function Set-ModeLook($card, [string]$Id, [bool]$On) { }
 
 function Set-HomeLook([string]$Id) { }
+
+# Buttons that are not in this file.
+function Initialize-Button($button) { Enable-Angle $button 8 }
 
 # The mode tabs and pictures in Setup.
 function Initialize-Tab($Tab) { Enable-Angle $Tab 7 }

@@ -14,10 +14,13 @@ $lkCuts = New-Object System.Collections.Generic.List[string]
 
 # The helpers of the self-test that are of use here too.
 $lkTree = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'SelfTest.ps1'), [ref]$null, [ref]$null)
-foreach ($lkName in 'Get-CutText', 'New-FakeScreens') {
+foreach ($lkName in 'Get-CutText', 'New-FakeScreens', 'New-FakeRow') {
     $lkFound = $lkTree.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $lkName }, $true)
     . ([scriptblock]::Create($lkFound.Extent.Text))
 }
+
+$lkIni = @('[COMPONENTS]', 'VideoResW=2560', 'VideoResH=1440', 'VideoRefreshRate=0', 'VideoMode=42', 'WindowedMode=0', 'Borderless=1', 'SubViews=0', 'UseSubViewParams=1',
+    'ViewParams=(0.540, 0.340, 0.600, 15.000, 0.037) // screen width (m)', 'LeftView=(0.540, 0.340, 0.600, 15.000, 0.037)', 'RightView=(0.540, 0.340, 0.600, 15.000, 0.037)', 'CustomVidRes=(0, 0)')
 
 function Save-Look([string]$Name) {
     $script:Window.UpdateLayout()
@@ -124,6 +127,47 @@ try {
         Add-ModeDraft
         Save-Look '7 setup, four screens, a new mode'
         Close-Setup
+    }
+    & {
+        # Three screens in a row, with LMU's file there and then not there.
+        function Get-ScreenList { New-FakeRow }
+        function Get-MonitorInches { return 27.0 }
+        $script:LmuFolderOverride = Join-Path $lkTemp 'SteamLibrary\steamapps\common\Le Mans Ultimate'
+        Open-Setup
+        Open-OptionsPage
+        Open-TriplesPage
+        Save-Look '7 triples, no file'
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $script:LmuFolderOverride 'UserData'))
+        Set-Content -LiteralPath (Join-Path $script:LmuFolderOverride 'UserData\Config_DX11.ini') -Value $lkIni
+        Set-Content -LiteralPath (Join-Path $script:LmuFolderOverride 'UserData\Config_DX11.ini_old') -Value $lkIni
+        Open-TriplesPage
+        $script:Ui.TriplesAllow.IsChecked = $true
+        $script:Ui.TriplesDistance.Text = '24'
+        $script:Ui.TriplesAngle.Text = '55'
+        Invoke-Safely { Close-TriplesPage }
+        Save-Look '7 triples, a number missing'
+        $script:Ui.TriplesGap.Text = '0.4'
+        Show-TriplesNote ''
+        Save-Look '7 triples'
+        $script:Look = @{ Light = $true; Match = $false }
+        Reset-Look
+        Save-Look '9 triples, light'
+        $script:Look = @{ Light = $false; Match = $false }
+        Reset-Look
+        $lkHelp = New-TriplesHelpBox
+        $lkHelp.Left = -4000
+        $lkHelp.WindowStartupLocation = 'Manual'
+        $lkHelp.Show()
+        $lkHelp.UpdateLayout()
+        $lkWindow = $script:Window
+        try { $script:Window = $lkHelp; Save-Look '7 triples, first time in LMU' } finally { $script:Window = $lkWindow }
+        $lkHelp.Close()
+        Close-TriplesPage
+        Save-Look '7 triples, back in options'
+        Close-OptionsPage
+        Save-Look '7 triples, the new mode in setup'
+        Close-Setup
+        $script:LmuFolderOverride = ''
     }
     $script:Look = @{ Light = $true; Match = $false }
     Reset-Look

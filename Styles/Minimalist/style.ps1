@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 5.1.1'        # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 5.2'        # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -545,7 +545,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="5.1.1" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="5.2" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed">
           <TextBlock Text="Setup" FontSize="38" FontWeight="Light" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
@@ -810,6 +810,9 @@ $MainXaml = @'
                 <CheckBox x:Name="GfxR3e" Style="{StaticResource Tick}" Content="RaceRoom" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
               </UniformGrid>
               <TextBlock Text="iRacing and Automobilista 2 already keep them apart themselves." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
+              <TextBlock Text="Le Mans Ultimate triples" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <Button x:Name="TriplesButton" Style="{StaticResource Pill}" Background="{DynamicResource Field}" Content="Set up triples" Height="34" Padding="16,0" Margin="0,8,0,0" HorizontalAlignment="Left"/>
+              <TextBlock Text="Three screens without Surround. One click there, one click back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
               <TextBlock Text="Backup and share" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               <WrapPanel Margin="0,8,0,0">
                 <Button x:Name="BackupButton" Style="{StaticResource Pill}" Background="{DynamicResource Field}" Content="Save a backup" Height="34" Padding="16,0" Margin="0,0,8,6"/>
@@ -1074,7 +1077,7 @@ function Initialize-StyleWindow {
         }
     } catch { }
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'ReportButton', 'SaveButton', 'CancelButton', 'AddButton',
-            'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsButton', 'OptionsDoneButton', 'BackupButton',
+            'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsButton', 'OptionsDoneButton', 'TriplesButton', 'BackupButton',
             'RestoreButton', 'ShareButton', 'VrKeyButton', 'QuietButton', 'QuietAddButton', 'QuietBackButton', 'QuietDoneButton',
             'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'NumbersButton', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StylePick', 'StyleBackButton',
@@ -1090,6 +1093,9 @@ function Initialize-Mode($card, [int]$Index) { }
 function Set-ModeLook($card, [string]$Id, [bool]$On) { }
 
 function Set-HomeLook([string]$Id) { }
+
+# Buttons that are not in this file.
+function Initialize-Button($button) { Enable-Round $button }
 
 # The mode tabs and pictures in Setup.
 function Initialize-Tab($Tab) { Enable-Round $Tab }

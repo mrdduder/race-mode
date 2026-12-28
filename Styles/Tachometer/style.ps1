@@ -1,7 +1,7 @@
 # Race Mode style "Tachometer": three big rev counters on carbon weave.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Tachometer 5.1.1'   # ends the names of this style's desktop icons
+$IconTag = 'Tachometer 5.2'   # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -672,7 +672,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="64" Margin="0">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="5.1.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.2" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,4,0,0"><Rectangle Width="36" Height="8" Fill="#FF2EE66B"/><Rectangle Width="27" Height="8" Fill="#FFFFCF1F"/><Rectangle Width="27" Height="8" Fill="#FFFF2A1F"/></StackPanel>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
@@ -940,6 +940,9 @@ $MainXaml = @'
                 <CheckBox x:Name="GfxR3e" Style="{StaticResource Tick}" Content="RaceRoom" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
               </UniformGrid>
               <TextBlock Text="iRacing and Automobilista 2 already keep them apart themselves." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
+              <TextBlock Text="Le Mans Ultimate triples" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <Button x:Name="TriplesButton" Style="{StaticResource Pill}" Content="Set up triples" Height="34" Padding="16,0" Margin="0,8,0,0" HorizontalAlignment="Left"/>
+              <TextBlock Text="Three screens without Surround. One click there, one click back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
               <TextBlock Text="Backup and share" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               <WrapPanel Margin="0,8,0,0">
                 <Button x:Name="BackupButton" Style="{StaticResource Pill}" Content="Save a backup" Height="34" Padding="16,0" Margin="0,0,8,6"/>
@@ -1220,6 +1223,9 @@ function Set-ModeLook($card, [string]$Id, [bool]$On) {
 }
 
 function Set-HomeLook([string]$Id) { }
+
+# Buttons that are not in this file.
+function Initialize-Button($button) { }
 
 # The mode tabs and pictures in Setup.
 function Initialize-Tab($Tab) { }

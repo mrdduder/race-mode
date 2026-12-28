@@ -1,10 +1,10 @@
-RACE MODE 5.1.1
+RACE MODE 5.2
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.1.1.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.2.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -73,6 +73,25 @@ These choices appear in Setup when Windows sees two or more screens.
     Windows, so Race Mode cannot switch those off separately.
   - Close All Apps leaves your screens as they are. If a screen stays off,
     press a mode that has it on, or press Windows key + P and choose Extend.
+
+
+TRIPLES IN LE MANS ULTIMATE (optional)
+Three screens side by side, without NVIDIA Surround or AMD Eyefinity. It is off
+until you set it up: Setup > Options > Set up triples.
+  - Tick "Let Race Mode edit this file". That is LMU's Config_DX11.ini. Your original
+    is saved first, next to it, as Config_DX11.ini_old.
+  - Not found? Press "Show where it is" and pick it. In Steam: right-click Le Mans
+    Ultimate > Manage > Browse local files > UserData.
+  - Fill in the size of one monitor, how far your eyes are from the center screen,
+    the angle of the side screens and the bezel gap (0 with a bezel free kit).
+  - Pick the mode for triples, or let it make one called Triples. Press Done, Done, Save.
+  - That mode sets LMU for three screens. Every other mode puts back what LMU had.
+  - The three screens need the same resolution, and have to be in a row in Windows
+    Settings > System > Display. Turn Surround or Eyefinity off.
+  - LMU has to be Windowed, not Borderless, with Multiview on. Race Mode fills that in.
+    If LMU does not open across all three, the ? on that screen has the steps.
+  - Fine-tune in LMU with Ctrl + = or Ctrl + Shift + =. Race Mode remembers it.
+  - "Put my original back" restores your own file, and Race Mode leaves it alone.
 
 
 SOUND PER MODE (optional)

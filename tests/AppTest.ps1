@@ -321,7 +321,7 @@ Step 'Uninstalling removes the app and keeps your settings' {
     Check (-not (Get-App)) 'Its window is still open'
     Check (-not (Test-Path -LiteralPath (Join-Path $desk 'VR Gaming.lnk'))) 'Its desktop icons were left behind'
     $left = @(Get-ChildItem -LiteralPath $home1 -Recurse -File | ForEach-Object { $_.FullName.Substring($home1.Length + 1) })
-    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.1*' }).Count) "Left behind: $($left -join ', ')"
+    Check (-not @($left | Where-Object { $_ -notlike 'Settings\*' -and $_ -notlike 'Styles\*5.*' }).Count) "Left behind: $($left -join ', ')"
     foreach ($name in $mine.Keys) { Check (Test-Path -LiteralPath (Join-Path $home1 "Settings\$name")) "$name was deleted" }
 }
 # What people really do: the released version is open, its button says there is a new one, and they press it.
