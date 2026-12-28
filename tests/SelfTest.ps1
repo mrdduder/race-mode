@@ -298,6 +298,10 @@ if ($stLoaded) {
                 Remove-Item -LiteralPath $file, $folder -Recurse -Force -ErrorAction SilentlyContinue
                 Start-Log
                 Assert-That (@(Get-Content -LiteralPath $file).Count -eq 1) 'A new log has more than its first line'
+                # Said at every start while an update waits, or without a settings folder of its own.
+                Show-Update @{ Version = '99.0'; Link = "https://github.com/$AppRepo/releases/latest"; Setup = $null }
+                Write-Log 'Race Mode cannot save inside its own folder, so settings are kept in C:\Somewhere'
+                Assert-That (@(Get-Content -LiteralPath $file).Count -eq 3) "The log: $(Get-Content -LiteralPath $file -Raw)"
                 Start-Log
                 Assert-That (-not (Test-Path -LiteralPath $folder)) 'A log in which nothing was done was kept'
                 foreach ($number in 1..13) {
@@ -330,6 +334,8 @@ if ($stLoaded) {
                 Assert-That ($now -like '*other window*Race Mode*') "With the log open elsewhere: $now"
             } finally {
                 $script:LogHeld = $null
+                $script:Update = $null
+                $script:Ui.UpdateButton.Visibility = 'Collapsed'
                 Remove-Item -LiteralPath $file, $folder -Recurse -Force -ErrorAction SilentlyContinue
             }
         }

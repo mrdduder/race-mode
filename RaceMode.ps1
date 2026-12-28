@@ -916,13 +916,24 @@ function Update-Ui {
 # The date and time the way they are written in the log, the same in every country.
 function Get-LogTime([datetime]$When = (Get-Date), [string]$Format = 'yyyy-MM-dd HH:mm:ss') { return $When.ToString($Format, [System.Globalization.CultureInfo]::InvariantCulture) }
 
+# Adds lines to the log. Another window, or a virus scanner, can have it open for a moment, so it tries again.
+function Add-LogLines([string[]]$Lines) {
+    $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
+    for ($i = 0; $i -lt 5; $i++) {
+        try { [System.IO.File]::AppendAllText($file, (($Lines -join "`r`n") + "`r`n"), [System.Text.Encoding]::UTF8); return }
+        catch [System.IO.DirectoryNotFoundException] { return }
+        catch [System.IO.IOException] { Start-Sleep -Milliseconds 20 }
+        catch { return }
+    }
+}
+
 $script:LogHeld = $null       # lines from before the log of this run has been started
 
 function Write-Log([string]$Text) {
     # Also kept in a file, because the window closes by itself when a shortcut has finished.
     $line = "$(Get-LogTime)  $Text"
     if ($null -ne $script:LogHeld) { $script:LogHeld += $line }
-    else { try { Add-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value $line -Encoding UTF8 } catch { } }
+    else { Add-LogLines $line }
     if ($script:Ui) {
         if ($script:Ui.PinHelp.Visibility -eq 'Visible') { Set-PinHelp $false }
         $script:Ui.LogBox.AppendText($Text + [Environment]::NewLine)
@@ -930,6 +941,9 @@ function Write-Log([string]$Text) {
         Update-Ui
     }
 }
+
+# Said at every start while it is true, so a log with nothing else in it is not worth keeping.
+$LogIdle = '^\s*$|  Race Mode \S+ is available\.|  Race Mode cannot save inside its own folder'
 
 # Starts the log of this run. The one from before is kept, named after when it was last written
 # to, unless nothing was done in it. The ten newest are kept.
@@ -939,7 +953,7 @@ function Start-Log {
     $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
     $lines = @("Race Mode $AppVersion, $(Get-LogTime)") + $held
     try {
-        if ((Test-Path -LiteralPath $file) -and @(Get-Content -LiteralPath $file -Encoding UTF8 | Where-Object { $_.Trim() }).Count -gt 1) {
+        if ((Test-Path -LiteralPath $file) -and @(Get-Content -LiteralPath $file -Encoding UTF8 | Where-Object { $_ -notmatch $LogIdle }).Count -gt 1) {
             $folder = [System.IO.Path]::Combine($SettingsDir, $EarlierLogs)
             [void][System.IO.Directory]::CreateDirectory($folder)
             $name = "$(Get-LogTime (Get-Item -LiteralPath $file).LastWriteTime 'yyyy-MM-dd HH-mm-ss').txt"
@@ -949,7 +963,7 @@ function Start-Log {
         Set-Content -LiteralPath $file -Value $lines -Encoding UTF8 -ErrorAction Stop
     } catch {
         # Another Race Mode window is writing in it just now: go on in the same file, so nothing is lost.
-        try { Add-Content -LiteralPath $file -Value $lines -Encoding UTF8 } catch { }
+        Add-LogLines $lines
     }
 }
 

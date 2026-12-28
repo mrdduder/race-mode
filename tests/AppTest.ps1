@@ -256,7 +256,7 @@ Step 'A real screen change: the Start menu is restarted and comes back, and both
     $kept = [System.IO.File]::ReadAllText($settings)
     # Which screen settings this PC has, asked of the app itself.
     $ask = Join-Path $base 'ask.ps1'
-    Set-Content -LiteralPath $ask -Encoding UTF8 -Value "param([string]`$App) . `$App -NoShow; 'now ' + [RaceDisplay]::Current(); [RaceDisplay]::Modes() | ForEach-Object { 'mode ' + `$_ }"
+    Set-Content -LiteralPath $ask -Encoding UTF8 -Value "param([string]`$App) . `$App -NoShow; 'now ' + (Get-CurrentScreen); [RaceDisplay]::Modes() | ForEach-Object { 'mode ' + `$_ }"
     $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -STA -File $ask -App (Join-Path $home1 'RaceMode.ps1'))
     $now = @($said | Where-Object { $_ -like 'now *' })[0] -replace '^now ', ''
     $modes = @($said | Where-Object { $_ -like 'mode *' } | ForEach-Object { $_ -replace '^mode ', '' })
@@ -402,7 +402,7 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Check (-not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) 'The old version is still running'
         Check ([System.IO.File]::ReadAllText((Join-Path $home1 'RaceMode.ps1')).Contains("AppVersion = '$version'")) 'The new version was not installed'
         Check ([System.IO.File]::ReadAllText($settings) -ceq $text) 'The settings changed'
-        $old = @(Get-ChildItem -LiteralPath (Join-Path $home1 'Styles') -Recurse -File | Where-Object { $_.Name -like "* $was.*" })
+        $old = @(Get-ChildItem -LiteralPath (Join-Path $home1 'Styles') -Recurse -File | Where-Object { $_.Name -match " $([regex]::Escape($was))\.(ico|png)$" })
         Check (-not $old.Count) "Icons of $was were left: $($old.Name -join ', ')"
         $icon = ($shell.CreateShortcut((Join-Path $desk 'League Night.lnk')).IconLocation -split ',')[0]
         Check ($icon -like "* $version.ico" -and (Test-Path -LiteralPath $icon)) "The desktop icon has the picture $icon"

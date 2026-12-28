@@ -351,8 +351,8 @@ YOUR SETTINGS
 Saved in Documents > RaceMode > Settings, so everything stays together. That
 folder appears the first time you open Race Mode.
 What Race Mode did last time is kept in last-run-log.txt in that folder, in case the
-window closed before you could read it. Every line has its date and time. The ten
-logs before it are in the "Earlier logs" folder next to it.
+window closed before you could read it. It has the date and time of each step. The
+ten logs before it are in the "Earlier logs" folder next to it.
 
 To start fresh and see the first-time setup again: close Race Mode, delete the
 "Settings" folder, and open Race Mode.
