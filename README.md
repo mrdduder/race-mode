@@ -12,7 +12,7 @@ Windows may say "Windows protected your PC", because the installer is not signed
 Choose **More info**, then **Run anyway**.
 
 **Updating from an older version?** Run the installer. It replaces the old files in
-**Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). After this one, Race Mode updates itself with one click.
+**Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). From 5.0 on you do not need it: press the update button at the top of Race Mode.
 
 Rather have no installer? **RaceMode-5.1.zip** is there too. Extract it, put the **RaceMode** folder in
 **Documents** and open **Race Mode.bat**.
@@ -23,6 +23,10 @@ Rather have no installer? **RaceMode-5.1.zip** is there too. Extract it, put the
   apps, screen settings and sim, and gets its own desktop icon
 - **Quiet PC**: closes background programs such as OneDrive and game launchers, and turns pop-ups off, while you race.
   Turn it on yourself or with a mode. Everything comes back with Close All Apps
+- **Sound per mode**: its own speakers and microphone, or the Windows default. Close All Apps puts back what you had
+- **Start the sim too**: opens the mode's sim last, once your apps are up (off until you tick it)
+- **Separate graphics for VR and monitor** in Le Mans Ultimate, Assetto Corsa, Assetto Corsa Competizione and RaceRoom
+- **Backup and share**: all your settings in one file, or one mode in a file for a friend, without your name and folders
 - **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V or keys you pick, also from a button box or Stream Deck, and quits when you are done
 - **Back to normal screen**: puts your normal screen settings back without opening or closing any apps
 - **Close All Apps** for the end of a session; in VR it asks whether to put your monitor screen settings back too

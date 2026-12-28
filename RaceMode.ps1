@@ -1372,6 +1372,7 @@ function Clear-Settings {
     $script:CloseAi = $true
     $script:CloseVr = $true
     $script:LmuSwap = $false
+    Read-SimGfxChoice $null
     $script:VrKey = $VrKeyFirst
     $script:ScreenControl = $false      # on once you have turned a screen off for a mode
     $script:ScreenOrder = @()           # keeps each screen's number the same
@@ -1516,7 +1517,11 @@ function Import-Settings {
                 $path = "$($row.path)"
                 if (-not $key) { continue }
                 if ($row.custom) {
-                    if (-not $path -or (Get-PickProblem $path)) { continue }
+                    if (-not $path) { continue }
+                    if (Get-PickProblem $path) {
+                        if ($GameProcesses -contains (Get-ExeName $path)) { Write-Log "$($row.label) is a sim, so it is no longer in the app list. Pick it under Sim in Setup, and tick `"Start the sim too`"." }
+                        continue
+                    }
                     $entry = New-CustomEntry "$($row.label)" $path
                 } elseif ($Catalog.Contains($key)) {
                     if (-not $Catalog[$key].Url -and -not (Resolve-AppPath $path)) {
@@ -2789,6 +2794,13 @@ function Update-ModeSound([switch]$Last) {
         $lock.Dispose()
     }
     foreach ($line in $say) { Write-Log $line }
+}
+
+# After a mode is set up, which can take a while, a headset still gets a fair chance.
+function Add-SoundTime {
+    if (-not $script:SoundWait) { return }
+    $least = (Get-Date).AddSeconds(20)
+    foreach ($part in @($script:SoundWait.Parts.Keys)) { if ($script:SoundWait.Parts[$part].Until -lt $least) { $script:SoundWait.Parts[$part].Until = $least } }
 }
 
 # Run after the window has closed: waits for a headset that is still starting, out of sight, then Race Mode exits.
@@ -4173,6 +4185,8 @@ function Add-SimGfxLive([string]$Sim, $Store, [string]$Live, [string]$Sum, [stri
         return $own
     }
     if ($Live -ceq $Store[$Kind] -or $Live -ceq $Store[$other]) { return '' }
+    # From a backup that was loaded: neither set may be written over by what happens to be in the sim now.
+    if ($Store.Doubt -ceq 'loaded' -and ($Store[$says] -or ($Store.VR -and $Store.Monitor))) { return '' }
     if ($says) {
         if ($Store[$says]) { Backup-SimGfxFile $Sim ([Convert]::FromBase64String($Store[$says])) }
         $Store[$says] = $Live
@@ -4237,7 +4251,7 @@ function Switch-OneSimGraphics([string]$Sim, [string]$Kind) {
 
     # Until the new file is in, the old set counts as the one in place.
     $store.InPlace = $own
-    $store.Doubt = $(if ($own) { $sum } else { '' })
+    $store.Doubt = $(if ($own) { $sum } elseif ($store.Doubt -ceq 'loaded') { 'loaded' } else { '' })
     $why = ''
     if (Test-SimGfxRunning $Sim) { $why = "$name is open, so nothing was changed. Close it and press the mode again." }
     elseif ($bytes -and (Get-Item -LiteralPath $file -Force).IsReadOnly) { $why = 'its settings file is set to read-only, so nothing was changed.' }
@@ -4447,6 +4461,7 @@ function Wait-SimApps([string]$Id) {
         $busy = @($script:MinWatch.Values | Where-Object { $i -lt 10 -and -not $_.Handled })
         if (-not $missing.Count -and -not $busy.Count) { return }
         Wait-Seconds 1
+        Update-ModeSound          # SteamVR's headset may be there by now
     }
 }
 
@@ -4482,6 +4497,7 @@ function Start-ModeSim([string]$Id) {
         if ($open.Count) { Write-SimOpen $name $open[0].ProcessName; return }
         $game = Get-RunningGame
         if ($game) { Write-Log "${name} was not started, because a game is running ($($game.ProcessName))."; return }
+        Update-ModeSound          # a headset that came on meanwhile
         Open-SimTarget $how.Target
         $script:SimAsked = @{ Id = $mode.Sim; At = (Get-Date) }
         if ($how.Choice) { Write-Log "Starting $name. If Steam asks, pick the one $(if ($mode.Headset) { 'for VR' } else { 'without VR' })." }
@@ -4530,6 +4546,13 @@ $BackupParts = [ordered]@{
     'style.txt'         = 'ConvertTo-CleanStyle'
     'x-quits.txt'       = 'ConvertTo-CleanKeys'
 }
+# The same in words, for when a part is damaged.
+$BackupWords = @{
+    'quiet-apps.json' = 'the Quiet PC picks'; 'lmu-graphics.json' = 'the Le Mans Ultimate graphics'
+    'graphics-AC.json' = 'the Assetto Corsa graphics'; 'graphics-ACC.json' = 'the Assetto Corsa Competizione graphics'; 'graphics-R3E.json' = 'the RaceRoom graphics'
+    'style.txt' = 'the style'; 'x-quits.txt' = 'which apps close when their X is clicked'
+}
+$script:BackupSkipped = @()         # what the file being read has that cannot be used
 $BackupKept = 'Before loading'      # the folder with what was there before a backup was loaded
 
 # ---------------- text and values ----------------
@@ -4584,6 +4607,9 @@ function Format-ShareName($Value, [int]$Max) {
     $text = $text -replace '[\\/:*?"<>|`$%{}\[\];=~^@]', ' '
     $text = $text -replace '[\p{C}-[\p{Cs}]]', ' '
     $text = $text -replace '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]', ' '
+    # Letters that show as nothing, and hidden ones made of two halves.
+    $text = $text -replace '[\u3164\u2800\u115F\u1160\uFFA0]|\uDB40[\uDC00-\uDFFF]', ' '
+    if ($text -notmatch '[\p{L}\p{N}\p{P}\p{S}\p{Cs}]') { return '' }
     $text = ($text -replace '\s+', ' ').Trim()
     if ($text.Length -gt $Max) { $text = ($text.Substring(0, $Max) -replace '[\uD800-\uDBFF]$', '').Trim() }
     return $text
@@ -4597,29 +4623,112 @@ function Format-BackupText($Value, [int]$Max) {
     return $text
 }
 
-# Your Windows user name, the name of your folder and your PC's name.
-function Get-OwnNames {
-    $list = @($env:USERNAME, $env:COMPUTERNAME)
-    if ($env:USERPROFILE) { $list += $env:USERPROFILE.TrimEnd('\').Split('\')[-1] }
-    if ($env:USERNAME) { $list += @($env:USERNAME -split '[ ._-]+' | Where-Object { $_.Length -ge 3 }) }
-    return @($list | Where-Object { $_ -and $_.Length -ge 2 } | Select-Object -Unique | Sort-Object -Property Length -Descending)
+# Words many PC names are made of. They say nothing about you, so a mode may keep them.
+$ShareCommon = @('PC', 'DESKTOP', 'LAPTOP', 'NOTEBOOK', 'COMPUTER', 'WORKSTATION', 'TOWER', 'GAMING', 'GAME', 'GAMER', 'RIG', 'SIM', 'RACE', 'RACING', 'RACER', 'VR',
+    'WIN', 'WINDOWS', 'HOME', 'OFFICE', 'STUDIO', 'MAIN', 'USER', 'ADMIN', 'OWNER', 'THE', 'MSI', 'ASUS', 'ROG', 'DELL', 'ACER', 'LENOVO')
+
+# The letters of a text without accents and signs you cannot see, and where in the text each one came from.
+function Get-PlainLetters([string]$Text) {
+    $letters = New-Object System.Text.StringBuilder
+    $from = New-Object System.Collections.Generic.List[int]
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $one = [string]$Text[$i]
+        if ([char]::IsSurrogate($Text[$i])) { $plain = $one }
+        else { $plain = $one.Normalize([System.Text.NormalizationForm]::FormKD) -creplace '[\p{M}\p{Cf}]', '' }
+        # Letters with a stroke, and the Turkish i without a dot, have no accent to take off.
+        $plain = $plain.Replace([char]0x131, [char]'i').Replace([char]0xF8, [char]'o').Replace([char]0xD8, [char]'O').Replace([char]0x142, [char]'l').Replace([char]0x141, [char]'L')
+        foreach ($letter in $plain.ToCharArray()) { [void]$letters.Append($letter); $from.Add($i) }
+    }
+    return @{ Text = $letters.ToString(); From = $from }
 }
 
-# Takes those out of a name. Short ones only where they stand on their own, so "Ian" leaves "Meridian" alone.
-function Hide-OwnNames([string]$Text) {
+# Your Windows user name, the name of your folder and your PC's name, whole and in parts, without accents.
+function Get-OwnNames {
+    $whole = @($env:USERNAME, $env:COMPUTERNAME)
+    if ($env:USERPROFILE) { $whole += $env:USERPROFILE.TrimEnd('\').Split('\')[-1] }
+    $list = @()
+    foreach ($name in $whole) {
+        $plain = (Get-PlainLetters "$name").Text.Trim()
+        if (-not $plain) { continue }
+        $foreign = [regex]::IsMatch($plain, '[\p{L}-[A-Za-z]]')
+        if ($foreign -or $plain.Length -ge 2) { $list += $plain }
+        foreach ($part in @($plain -csplit '[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})')) {
+            if (-not $part -or $part -match '^\p{N}+\z' -or $ShareCommon -contains $part) { continue }
+            if ($part.Length -ge 3 -or [regex]::IsMatch($part, '[\p{L}-[A-Za-z]]')) { $list += $part }
+        }
+    }
+    return @($list | Select-Object -Unique | Sort-Object -Property Length -Descending)
+}
+
+# Whether what was found from $Start up to $End is the name, and not a piece of another word: "Ian" is in "Ian",
+# "MyIan", "IanTool" and "VRIan", but not in "Guardian". Scripts without capitals have no such marks.
+function Test-OwnNameAt([string]$Text, [int]$Start, [int]$End, [switch]$Loose) {
+    $first = $Text[$Start]
+    $last = $Text[$End - 1]
+    $capital = [char]::IsUpper($first)
+    if (-not $capital -and -not [char]::IsLower($first)) { return $true }
+    if ($Start -gt 0) {
+        $before = $Text[$Start - 1]
+        $second = $(if ($End - $Start -gt 1) { $Text[$Start + 1] } else { ' ' })
+        if ([char]::IsLetter($before) -and -not ($capital -and ([char]::IsLower($before) -or [char]::IsLower($second)))) { return $false }
+    }
+    if ($Loose -or $End -ge $Text.Length -or -not [char]::IsLetter($Text[$End])) { return $true }
+    return ([char]::IsUpper($Text[$End]) -and [char]::IsLower($last))
+}
+
+# Takes those out of a name. Short ones only where they stand on their own. -Loose also takes a short one that
+# another word was written right behind, for file names, where too much taken out does no harm.
+function Hide-OwnNames([string]$Text, [switch]$Loose) {
+    $options = [System.Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
     foreach ($name in @(Get-OwnNames)) {
-        $safe = [regex]::Escape($name)
-        if ($name.Length -ge 5) { $Text = $Text -ireplace $safe, ' ' }
-        else { $Text = $Text -creplace "(?<![A-Za-z])(?i:$safe)(?![a-z])", ' ' }
+        $plain = Get-PlainLetters $Text
+        $latin = -not [regex]::IsMatch($name, '[\p{L}-[A-Za-z]]')
+        $long = ($name.Length -ge 5)
+        $look = [regex]::Escape($name)
+        # "SimDad" is in "Sim Dad" and "sim_dad" too.
+        if ($long) { $look = @($name.ToCharArray() | ForEach-Object { [regex]::Escape([string]$_) }) -join '[ ._-]?' }
+        $mark = New-Object bool[] $Text.Length
+        $any = $false
+        for ($at = 0; $at -lt $plain.Text.Length; ) {
+            $hit = (New-Object System.Text.RegularExpressions.Regex($look, $options)).Match($plain.Text, $at)
+            if (-not $hit.Success) { break }
+            $start = $hit.Index
+            $end = $start + $hit.Length
+            $at = $start + 1
+            # "Ians" and "Ian's", and the endings names get in Russian and languages like it.
+            $tail = [regex]::Match($plain.Text.Substring($end), $(if ($latin) { "^['\u2019]?[sS](?!\p{L})" } else { '^\p{Ll}{1,2}(?!\p{L})' })).Length
+            # "ianrig" and "ianpc": a word of that kind right behind it.
+            $joined = ($latin -and $name.Length -ge 3 -and (New-Object System.Text.RegularExpressions.Regex("^s?($($ShareCommon -join '|'))(?!\p{L})", $options)).IsMatch($plain.Text.Substring($end)))
+            if (-not $long -and -not (Test-OwnNameAt $plain.Text $start ($end + $tail) -Loose:($Loose -or $joined))) { continue }
+            $end += $tail
+            for ($i = $plain.From[$start]; $i -le $plain.From[$end - 1]; $i++) { $mark[$i] = $true }
+            $any = $true
+            $at = $end
+        }
+        if (-not $any) { continue }
+        $new = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt $Text.Length; $i++) {
+            # The accent goes with its letter.
+            if (-not $mark[$i] -and $i -gt 0 -and $mark[$i - 1] -and [regex]::IsMatch([string]$Text[$i], '\p{M}')) { $mark[$i] = $true }
+            [void]$new.Append($(if ($mark[$i]) { ' ' } else { $Text[$i] }))
+        }
+        $Text = $new.ToString()
     }
     return $Text
+}
+
+# Cleaned first and looked at again after, because cleaning can bring the parts of a name together.
+function Format-OwnShareName([string]$Value, [int]$Max) {
+    return (Format-ShareName (Hide-OwnNames (Format-ShareName (Hide-OwnNames $Value) 200)) $Max)
 }
 
 # The file name of a program and nothing more, or ''. Only ever used to look for it on this PC.
 function Format-ShareExe($Value) {
     if ($Value -isnot [string] -or $Value.Length -gt 80) { return '' }
     if ($Value -notmatch '^[\p{L}\p{N}][\p{L}\p{N} ._()+&''!,#-]*\.exe\z' -or $Value.Contains('..')) { return '' }
-    if ($Value -match '^(CON|PRN|AUX|NUL|COM\d|LPT\d)\s*\.' -or $Value -match $HelperNames -or $Value -match $GenericNames) { return '' }
+    # In small letters first: in Turkish, I and i are not the same letter.
+    $small = $Value.ToLowerInvariant()
+    if ($small -cmatch '^(con|prn|aux|nul|com\d|lpt\d)\s*\.' -or $small -cmatch $HelperNames -or $small -cmatch $GenericNames) { return '' }
     $name = $Value.Substring(0, $Value.Length - 4)
     if ($BlockedNames -contains $name -or $GameProcesses -contains $name) { return '' }
     return $Value
@@ -4660,6 +4769,7 @@ function Join-ShareNames($Names, [int]$Most = 10) {
 function New-BackupText {
     if (-not (Test-Path -LiteralPath $SettingsFile)) { throw 'There is nothing to back up yet. Press Save in Setup first.' }
     $files = [ordered]@{}
+    $damaged = @()
     foreach ($name in $BackupParts.Keys) {
         $from = [System.IO.Path]::Combine($SettingsDir, $name)
         if (-not (Test-Path -LiteralPath $from)) { $files[$name] = $null; continue }
@@ -4669,14 +4779,17 @@ function New-BackupText {
                 $data = ConvertFrom-Json -InputObject $text
                 if (-not (Test-JsonObject $data)) { throw 'It is empty.' }
                 $files[$name] = $data
-            } else { $files[$name] = [string[]]@($text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+            } else {
+                $lines = @($text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                $files[$name] = $(if ($lines.Count) { $lines } else { $null })
+            }
         } catch {
             if ($name -eq 'settings.json') { throw "Your saved settings cannot be read. $(Get-PlainReason $_)" }
-            Write-Log "Left out of the backup, because it is damaged: $name"
+            $damaged += $name
         }
     }
     $made = (Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
-    return (Format-ShareJson ([ordered]@{ raceMode = 'backup'; format = $ShareFormat; version = $AppVersion; made = $made; files = $files }))
+    return (Format-ShareJson ([ordered]@{ raceMode = 'backup'; format = $ShareFormat; version = $AppVersion; made = $made; damaged = $damaged; files = $files }))
 }
 
 # One mode as text for a friend. $Items = the apps that open in it: Key, Label, Path, Custom and Min.
@@ -4688,13 +4801,13 @@ function New-ShareText($Mode, $Items) {
         if (-not $item.Custom -and $Catalog.Contains("$($item.Key)")) { $list += [ordered]@{ app = (Select-Known "$($item.Key)" $Catalog.Keys); minimized = $min }; continue }
         $file = "$($item.Path)".Split('\')[-1]
         # With your name in it, the name of the file stays here too.
-        if ((Hide-OwnNames $file) -cne $file) { $file = '' }
-        $label = Format-ShareName (Hide-OwnNames "$($item.Label)") 40
+        if ((Hide-OwnNames $file -Loose) -cne $file) { $file = '' }
+        $label = Format-OwnShareName "$($item.Label)" 40
         $exe = Format-ShareExe $file
         if (-not $label -and $exe) { $label = Format-ShareName $exe.Substring(0, $exe.Length - 4) 40 }
         if ($label) { $list += [ordered]@{ name = $label; exe = $exe; minimized = $min } }
     }
-    $name = Format-ShareName (Hide-OwnNames "$($Mode.Name)") $MaxModeName
+    $name = Format-OwnShareName "$($Mode.Name)" $MaxModeName
     if (-not $name) { $name = 'Shared mode' }
     $sim = Select-Known "$($Mode.Sim)" $Sims.Keys
     $text = Format-ShareJson ([ordered]@{
@@ -4724,7 +4837,7 @@ function Write-ShareFile([string]$Path, [string]$Text) {
     }
 }
 
-function Get-ShareFileName([string]$Name) { return "$(Get-FileTitle (Hide-OwnNames $Name) @()).racemode" }
+function Get-ShareFileName([string]$Name) { return "$(Get-FileTitle (Format-OwnShareName $Name $MaxModeName) @()).racemode" }
 function Get-BackupFileName { return "Race Mode backup $((Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)).racemode" }
 
 # ---------------- reading a file ----------------
@@ -4749,19 +4862,29 @@ function Read-ShareFile([string]$Path) {
     return [System.Text.Encoding]::UTF8.GetString($bytes, 0, $have).TrimStart([char]0xFEFF)
 }
 
-# Looks at the outline of the text only, before anything reads it: how deep it goes and how much is in it.
+# Looks at the outline of the text only, before anything reads it: that it is JSON to the letter, how deep it
+# goes and how much is in it. Windows itself is less strict and could see something else in the same text.
 function Test-ShareShape([string]$Text, $Limit) {
     if ($Text.Length -gt $Limit.Size) { return $false }
-    $marks = [regex]::Replace($Text, '"(?>[^"\\]*(?:\\.[^"\\]*)*)(?:"|\\?\z)', '', [System.Text.RegularExpressions.RegexOptions]::Singleline) -replace '[^\[\]{},]', ''
+    # A whole text in quotes becomes "", one that is not whole becomes ".
+    $rest = [regex]::Replace($Text, '"(?>(?:[^"\\\x00-\x1F]+|\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4}))*)("?)', '"$1')
+    $rest = [regex]::Replace($rest, '(?<![\w.+-])(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![\w.+-])', '0')
+    if ([regex]::IsMatch($rest, '[^0"{}\[\],: \t\r\n]')) { return $false }
+    $rest = [regex]::Replace($rest.Replace('""', 's'), '[ \t\r\n]+(?![0s])|(?<![0s])[ \t\r\n]+', '')
+    $marks = [regex]::Replace($rest, '[^\[\]{},]', '')
     if ($marks.Length -gt 3 * $Limit.Values) { return $false }
     $depth = 0
     $values = 0
+    $deepest = 0
     foreach ($mark in $marks.ToCharArray()) {
         if ($mark -eq ',') { $values++ }
-        elseif ($mark -eq '{' -or $mark -eq '[') { $depth++; $values++; if ($depth -gt $Limit.Depth) { return $false } }
+        elseif ($mark -eq '{' -or $mark -eq '[') { $depth++; $values++; if ($depth -gt $deepest) { $deepest = $depth; if ($depth -gt $Limit.Depth) { return $false } } }
         else { $depth-- }
     }
-    return ($values -le $Limit.Values)
+    if ($values -gt $Limit.Values) { return $false }
+    # From the inside out, everything that is right becomes one value. One is left if all of it is.
+    for ($i = 0; $i -lt $deepest; $i++) { $rest = [regex]::Replace($rest, '\[(?>(?:[0s](?:,[0s])*)?)\]|\{(?>(?:s:[0s](?:,s:[0s])*)?)\}', '0') }
+    return ($rest -ceq '0')
 }
 
 # What a file holds: Kind 'mode' with Mode, or Kind 'backup' with Files (the checked text of each part,
@@ -4784,6 +4907,9 @@ function Read-ShareText([string]$Text) {
     }
     if (-not (Test-JsonObject $data.files)) { throw $ShareDamaged }
     $files = [ordered]@{}
+    $script:BackupSkipped = @()
+    # What was damaged already when the backup was made.
+    $bad = @($data.damaged | Where-Object { $_ -is [string] -and $BackupParts.Contains($_) })
     # Only the names in this list are ever written, whatever the file says.
     foreach ($name in $BackupParts.Keys) {
         $part = $data.files.PSObject.Properties[$name]
@@ -4791,18 +4917,21 @@ function Read-ShareText([string]$Text) {
         if ($null -eq $part.Value) { $files[$name] = $null; continue }
         $clean = ''
         try { $clean = & $BackupParts[$name] $part.Value $name } catch { if ($name -eq 'settings.json') { throw } }
-        if ($clean) { $files[$name] = "$clean" }
+        if ($clean) { $files[$name] = "$clean" } elseif ($bad -notcontains $name) { $bad += $name }
     }
     # The graphics of a sim are kept twice. An old one left next to a loaded one could win.
     foreach ($sim in @($SimGfx.Keys)) {
         $both = "graphics-$sim.json", "graphics-$sim-copy.json"
         $good = @($both | Where-Object { $files[$_] })
+        if ($good.Count) { $bad = @($bad | Where-Object { $both -notcontains $_ }) }          # the other one is whole
         if ($good.Count -eq 1) { foreach ($name in $both) { $files[$name] = $files[$good[0]] } }
         elseif (-not $good.Count -and ($files.Contains($both[0]) -ne $files.Contains($both[1]))) { foreach ($name in $both) { $files.Remove($name) } }
     }
     if (-not $files['settings.json']) { throw 'That backup has no settings in it, so nothing was changed.' }
+    foreach ($name in $bad) { $script:BackupSkipped += $BackupWords[$name.Replace('-copy', '')] }
     $settings = ConvertFrom-Json -InputObject $files['settings.json']
     return @{
+        Skipped = @($script:BackupSkipped | Where-Object { $_ } | Select-Object -Unique)
         Kind = 'backup'; Files = $files; Made = "$(@($data.made | Where-Object { $_ -is [string] -and $_ -match '^\d{4}-\d\d-\d\d\z' }) -join '')"
         Modes = @($settings.modes.PSObject.Properties).Count; Apps = @($settings.apps | Where-Object { $_ }).Count
     }
@@ -4843,9 +4972,12 @@ function Read-SharedMode($Data) {
 # Your own file, but it can be damaged or somebody else's. Each of these gives the text to save, or ''
 # to leave what you have alone. What is right is kept exactly as it was.
 
-function Set-JsonPart($Object, [string]$Name, $Value) {
+# $What = what to call it when something was there that cannot be used.
+function Set-JsonPart($Object, [string]$Name, $Value, [string]$What = '') {
     $part = $Object.PSObject.Properties[$Name]
-    if ($part) { $part.Value = $Value }
+    if (-not $part) { return }
+    if ($What -and $part.Value -and -not $Value) { $script:BackupSkipped += $What }
+    $part.Value = $Value
 }
 
 # Where a program is: an .exe with its whole path, or the Start menu's ID of a Store app. Else ''.
@@ -4862,34 +4994,41 @@ function ConvertTo-CleanSettings($Data) {
     $usable = 0
     foreach ($part in @($Data.modes.PSObject.Properties)) {
         $mode = $part.Value
-        if (-not (Test-JsonObject $mode)) { $Data.modes.PSObject.Properties.Remove($part.Name); continue }
-        if ($part.Name -match '^\w{2,12}\z') { $usable++ }
+        $listed = (-not $Data.modeOrder -or @($Data.modeOrder) -contains $part.Name)
+        if (-not (Test-JsonObject $mode)) { $Data.modes.PSObject.Properties.Remove($part.Name); if ($listed) { $script:BackupSkipped += 'a mode' }; continue }
+        if ($listed -and $part.Name -match '^\w{2,12}\z') { $usable++ }
         $name = Format-BackupText $mode.name 200
         if ($name.Trim()) { $name = Get-FreeName $name $names; $names += $name }
-        Set-JsonPart $mode 'name' $name
-        if ("$($mode.screen)" -notmatch '^[0-9]{1,5},[0-9]{1,5},[0-9]{1,4}\z') { Set-JsonPart $mode 'screen' '' }
-        if (-not (Format-ShareScale $mode.scale)) { Set-JsonPart $mode 'scale' '' }
-        Set-JsonPart $mode 'sim' (Select-Known $mode.sim $Sims.Keys)
-        if (-not (Test-JsonObject $mode.profiles)) { Set-JsonPart $mode 'profiles' ([ordered]@{}) }
+        $show = $(if ($name) { "`"$name`"" } else { 'a mode' })
+        Set-JsonPart $mode 'name' $name 'the name of a mode'
+        if ("$($mode.screen)" -notmatch '^[0-9]{1,5},[0-9]{1,5},[0-9]{1,4}\z') { Set-JsonPart $mode 'screen' '' "the screen of $show" }
+        if (-not (Format-ShareScale $mode.scale)) { Set-JsonPart $mode 'scale' '' "the scaling of $show" }
+        Set-JsonPart $mode 'sim' (Select-Known $mode.sim $Sims.Keys) "the sim of $show"
+        if (-not (Test-JsonObject $mode.profiles)) { if ($mode.profiles) { $script:BackupSkipped += "the app profiles of $show" }; Set-JsonPart $mode 'profiles' ([ordered]@{}) }
         else { foreach ($one in @($mode.profiles.PSObject.Properties)) { $one.Value = Format-BackupText "$($one.Value)" 200 } }
         foreach ($device in 'soundOut', 'soundIn') {
             $value = $mode.$device
             if (-not $value) { continue }
-            if (-not (Test-JsonObject $value) -or @($value.Id, $value.Name | Where-Object { $null -ne $_ -and ($_ -isnot [string] -or $_.Length -gt 300) }).Count) { Set-JsonPart $mode $device $null }
+            if (-not (Test-JsonObject $value) -or @($value.Id, $value.Name | Where-Object { $null -ne $_ -and ($_ -isnot [string] -or $_.Length -gt 300) }).Count) { Set-JsonPart $mode $device $null "the sound of $show" }
         }
     }
     if (-not $usable) { throw 'That backup has no modes in it, so nothing was changed.' }
     $rows = @()
     $seen = @{}
-    foreach ($row in @($Data.apps | Where-Object { Test-JsonObject $_ } | Select-Object -First 500)) {
-        $key = "$($row.key)"
-        if ($key -notmatch '^\w{1,40}\z' -or $seen[$key]) { continue }
+    $lost = 0
+    foreach ($row in @($Data.apps | Select-Object -First 500)) {
+        $key = $(if (Test-JsonObject $row) { "$($row.key)" } else { '' })
+        if ($seen[$key]) { continue }
+        if ($key -notmatch '^\w{1,40}\z') { $lost++; continue }
         $seen[$key] = $true
-        Set-JsonPart $row 'path' (Format-BackupPath $row.path)          # a known app without one is looked for again
         Set-JsonPart $row 'label' (Format-BackupText $row.label 200)
+        $path = Format-BackupPath $row.path          # a known app without one is looked for again
+        if (-not $path -and $row.custom) { $lost++; continue }
+        Set-JsonPart $row 'path' $path "where $(if ($row.label) { $row.label } else { $key }) is"
         Set-JsonPart $row 'opensOn' (Format-BackupText $row.opensOn 1000)
         $rows += $row
     }
+    if ($lost) { $script:BackupSkipped += $(if ($lost -eq 1) { 'an app' } else { "$lost apps" }) }
     Set-JsonPart $Data 'apps' ([object[]]$rows)
     return (Format-ShareJson $Data)
 }
@@ -4897,10 +5036,12 @@ function ConvertTo-CleanSettings($Data) {
 function ConvertTo-CleanPicks($Data) {
     if (-not (Test-JsonObject $Data)) { return '' }
     $picks = [ordered]@{}
+    if ($Data.picks -and -not (Test-JsonObject $Data.picks)) { $script:BackupSkipped += 'some of the Quiet PC picks' }
     if (Test-JsonObject $Data.picks) { foreach ($one in $Data.picks.PSObject.Properties) { if ($one.Name -match '^\w{1,40}\z') { $picks[$one.Name] = ($one.Value -eq $true) } } }
     $own = @(foreach ($one in @($Data.own | Where-Object { Test-JsonObject $_ } | Select-Object -First 200)) {
         $path = Format-BackupPath $one.path
-        if ("$($one.key)" -match '^\w{1,40}\z' -and $path -like '*.exe') { [ordered]@{ key = "$($one.key)"; label = (Format-BackupText $one.label 200); path = $path } }
+        if ("$($one.key)" -notmatch '^\w{1,40}\z' -or $path -notlike '*.exe') { $script:BackupSkipped += 'a program you added to Quiet PC' }
+        else { [ordered]@{ key = "$($one.key)"; label = (Format-BackupText $one.label 200); path = $path } }
     })
     return (Format-ShareJson ([ordered]@{ notify = ($Data.notify -ne $false); picks = $picks; own = $own }))
 }
@@ -4911,9 +5052,9 @@ function ConvertTo-CleanLmu($Data) {
     if (-not (Test-JsonObject $Data)) { return '' }
     $new = [ordered]@{ inPlace = ''; switched = "$([datetime]::UtcNow.Ticks)"; VR = $null; Monitor = $null }
     foreach ($name in 'VR', 'Monitor') {
-        if (-not (Test-JsonObject $Data.$name)) { continue }
+        if (-not (Test-JsonObject $Data.$name)) { if ($Data.$name) { $script:BackupSkipped += 'part of the Le Mans Ultimate graphics' }; continue }
         $values = [ordered]@{}
-        foreach ($one in $Data.$name.PSObject.Properties) { if ($LmuKeys -contains $one.Name -and "$($one.Value)" -cmatch "^($LmuValue)\z") { $values[$one.Name] = "$($one.Value)" } }
+        foreach ($one in $Data.$name.PSObject.Properties) { if ($LmuKeys -contains $one.Name -and "$($one.Value)" -cmatch "^($LmuValue)\z") { $values[$one.Name] = "$($one.Value)" } else { $script:BackupSkipped += 'part of the Le Mans Ultimate graphics' } }
         if ($values.Count) { $new[$name] = $values }
     }
     return (Format-ShareJson $new)
@@ -4927,12 +5068,13 @@ function ConvertTo-CleanGfx($Data, [string]$Name) {
     if ("$($Data.turn)" -match '^[0-9]{1,9}\z') { $store.Turn = [long]"$($Data.turn)" }
     foreach ($kind in 'VR', 'Monitor') {
         $set = $Data.$kind
-        if ($set -isnot [string] -or -not $set) { continue }
+        if (-not $set) { continue }
         try {
             $bytes = [Convert]::FromBase64String($set)
             if ($sim -eq 'ACC') { $bytes = [System.Text.Encoding]::Unicode.GetBytes("{`"graphicOptions`": $([System.Text.Encoding]::UTF8.GetString($bytes))}") }
             if ((Get-SimGfxSet $sim $bytes) -ceq $set) { $store[$kind] = $set }
         } catch { }
+        if (-not $store[$kind]) { return '' }          # half of it is as good as damaged: the other copy may be whole
     }
     if (-not $store.VR -and -not $store.Monitor) { return '' }
     $store.Doubt = 'loaded'         # tells that what is in the game now was not saved for a mode yet
@@ -4954,21 +5096,24 @@ function Save-KeptCopy {
     $file = [System.IO.Path]::Combine($folder, "$title.racemode")
     try {
         $text = New-BackupText
-        [void](Read-ShareText $text)
+        $whole = -not (Read-ShareText $text).Skipped.Count
         Write-ShareFile $file $text
-    } catch {
-        # Settings that cannot be read are kept as the files they are.
-        $file = [System.IO.Path]::Combine($folder, $title)
-        [void][System.IO.Directory]::CreateDirectory($file)
+    } catch { $file = ''; $whole = $false }
+    if (-not $whole) {
+        # What is damaged cannot go in a backup, so the files are kept as they are too, in a folder with the same name.
+        $raw = [System.IO.Path]::Combine($folder, $title)
+        if (-not $file) { $file = $raw }
+        [void][System.IO.Directory]::CreateDirectory($raw)
         foreach ($name in $BackupParts.Keys) {
             $from = [System.IO.Path]::Combine($SettingsDir, $name)
-            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination ([System.IO.Path]::Combine($file, $name)) -ErrorAction Stop }
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination ([System.IO.Path]::Combine($raw, $name)) -ErrorAction Stop }
         }
     }
     # The ten newest are kept.
     try {
-        Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -like 'Before 2*' } | Sort-Object Name -Descending | Select-Object -Skip 10 |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        $all = @(Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -like 'Before 2*' })
+        $keep = @($all | ForEach-Object { $_.Name -replace '\.racemode$', '' } | Select-Object -Unique | Sort-Object -Descending | Select-Object -First 10)
+        $all | Where-Object { $keep -notcontains ($_.Name -replace '\.racemode$', '') } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     } catch { }
     return $file
 }
@@ -5018,20 +5163,33 @@ function Restore-Backup($Files) {
 
 # ---------------- adding a shared mode ----------------
 
-# Looks on this PC for a program somebody added, by its file name. Only among installed programs and
-# shortcuts, never in loose downloads.
-function Find-SharedExe([string]$Exe) {
-    if (-not $Exe) { return $null }
-    $paths = @(Get-ShortcutList | ForEach-Object { "$($_.Target)" })
-    foreach ($record in @(Get-InstallRecords)) {
-        $paths += "$($record.Icon)"
-        if ("$($record.Folder)".TrimEnd('\').Length -gt 3) { $paths += "$($record.Folder)".TrimEnd('\') + "\$Exe" }
+# The programs right in a folder, or nothing if it cannot be read.
+function Get-FolderPrograms([string]$Folder) {
+    try { return [System.IO.Directory]::GetFiles($Folder, '*.exe') } catch { return @() }
+}
+
+# Where installed programs and shortcuts are, by the name of the file. Read once for all the apps of a shared
+# mode. Never loose downloads, and never another computer.
+function Get-SharedPlaces {
+    $records = @(Get-InstallRecords)
+    $paths = @(Get-ShortcutList | ForEach-Object { "$($_.Target)" }) + @($records | ForEach-Object { "$($_.Icon)" })
+    foreach ($folder in @($records | ForEach-Object { "$($_.Folder)".TrimEnd('\') } | Select-Object -Unique)) {
+        if ($folder.Length -gt 3 -and $folder -match '^[A-Za-z]:\\') { $paths += @(Get-FolderPrograms $folder) }
     }
+    $places = @{}
     foreach ($path in $paths) {
-        try {
-            if ($path.Split('\')[-1] -ne $Exe -or $path -notmatch '^[A-Za-z]:\\' -or $path -like '*\Downloads\*' -or (Get-PickProblem $path)) { continue }
-            if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
-        } catch { }
+        if ($path -notmatch '^[A-Za-z]:\\' -or $path -like '*\Downloads\*') { continue }
+        $leaf = $path.Split('\')[-1]
+        $places[$leaf] = @($places[$leaf] | Where-Object { $_ }) + $path
+    }
+    return $places
+}
+
+# Looks there for a program somebody added, by its file name.
+function Find-SharedExe([string]$Exe, $Places = (Get-SharedPlaces)) {
+    if (-not $Exe) { return $null }
+    foreach ($path in @($Places[$Exe] | Where-Object { $_ })) {
+        try { if ((Test-Path -LiteralPath $path -PathType Leaf) -and -not (Get-PickProblem $path)) { return $path } } catch { }
     }
     return $null
 }
@@ -5056,7 +5214,7 @@ function Merge-SharedMode($Shared, $Order, $Names, $Listed, $Screen) {
     $mode.Headset = [bool]$Shared.Headset
     $mode.Scale = $Shared.Scale
     $mode.Sim = $Shared.Sim
-    $plan = @{ Id = $id; Mode = $mode; On = @{}; Min = @{}; New = @(); Missing = @($Shared.Strange); Waiting = @(); Notes = @() }
+    $plan = @{ Id = $id; Mode = $mode; On = @{}; Min = @{}; New = @(); Missing = @($Shared.Strange); Waiting = @(); Added = @(); Closes = @(); Notes = @() }
     if ($Shared.Screen) {
         if (-not @($Screen).Count -or @($Screen) -contains $Shared.Screen) { $mode.Screen = $Shared.Screen }
         else {
@@ -5089,7 +5247,10 @@ function Merge-SharedMode($Shared, $Order, $Names, $Listed, $Screen) {
         $entry.On[$id] = $true
         $entry.Min = @{ $id = $app.Min }
         $plan.New += @{ Key = $key; Entry = $entry }
+        $plan.Added += $entry.Label
+        if ($entry.CloseSwitch -or $entry.CloseAll) { $plan.Closes += $entry.Label }
     }
+    $places = $null
     foreach ($app in @($Shared.Own)) {
         if (-not $app.Exe) { $plan.Missing += $app.Label; continue }
         $name = $app.Exe.Substring(0, $app.Exe.Length - 4)
@@ -5099,12 +5260,16 @@ function Merge-SharedMode($Shared, $Order, $Names, $Listed, $Screen) {
             if (-not $plan.On[$key] -and -not @($plan.New | Where-Object { $_.Key -eq $key }).Count) { $plan.Min[$key] = $app.Min; $plan.Waiting += $have[0].Label }
             continue
         }
-        $path = Find-SharedExe $app.Exe
+        if (-not $places) { $places = Get-SharedPlaces }
+        $path = Find-SharedExe $app.Exe $places
         Update-Ui
         if (-not $path) { $plan.Missing += $app.Label; continue }
         $entry = New-CustomEntry (Get-ProgramLabel $path) $path
         $entry.On = $none.Clone()
         $entry.On[$id] = $false
+        # It may be the program somebody works in, so nothing closes it until you tick that.
+        $entry.CloseSwitch = $false
+        $entry.CloseAll = $false
         $entry.Min = @{ $id = $app.Min }
         $plan.New += @{ Key = 'my_' + [guid]::NewGuid().ToString('N').Substring(0, 8); Entry = $entry }
         $plan.Waiting += $entry.Label
@@ -5117,8 +5282,11 @@ function Merge-SharedMode($Shared, $Order, $Names, $Listed, $Screen) {
 # What to tell you about it.
 function Get-SharedNote($Plan) {
     $lines = @("$($Plan.Mode.Name) is added. Look it over, then press Save.")
+    if ($Plan.Added.Count) { $lines += "New in your list of apps: $(Join-ShareNames $Plan.Added)." }
+    # They get the usual ticks, as when you add them yourself.
+    if ($Plan.Closes.Count) { $lines += "Race Mode now also closes $(Join-ShareNames $Plan.Closes), with Close All Apps or when you change mode. Untick that in the list if you do not want it." }
     if ($Plan.Missing.Count) { $lines += "Not found on this PC, so left out: $(Join-ShareNames $Plan.Missing)." }
-    if ($Plan.Waiting.Count) { $lines += "Not one of the apps Race Mode knows, so not ticked: $(Join-ShareNames $Plan.Waiting). Tick it in the list only if you know it." }
+    if ($Plan.Waiting.Count) { $lines += "Not one of the apps Race Mode knows, so nothing is ticked for them: $(Join-ShareNames $Plan.Waiting). Tick only what you know." }
     return ((@($lines) + @($Plan.Notes)) -join "`n`n")
 }
 
@@ -5249,6 +5417,7 @@ function New-ShareBox {
         $buttons += $button
     }
     $box.FindName('NoButton').Add_Click({ $box.Close() }.GetNewClosure())
+    # Last, because some styles change the buttons as they are in the box.
     Initialize-Dialog @($buttons + $box.FindName('NoButton'))
     return @{ Window = $box; Pick = $pick }
 }
@@ -5265,13 +5434,13 @@ function Read-ShareChoice {
 function Save-Backup {
     try {
         $text = New-BackupText
-        [void](Read-ShareText $text)            # a backup that cannot be loaded is no backup
+        $check = Read-ShareText $text            # a backup that cannot be loaded is no backup
     } catch { Show-Note "No backup was made. $(Get-PlainReason $_)"; return }
     $file = Read-SavePlace 'Save a backup of Race Mode' (Get-BackupFileName)
     if (-not $file) { return }
     try { Write-ShareFile $file $text } catch { Show-Note (Get-PlainReason $_); return }
     Write-Log "Backup saved: $($file.Split('\')[-1])"
-    Show-Note "Backup saved in $file`n`nIt has all your modes, apps and options as you last saved them. Keep it for yourself, because it shows where your programs are. For a friend, use Share a mode."
+    Show-Note "Backup saved in $file`n`nIt has all your modes, apps and options as you last saved them. Keep it for yourself, because it shows where your programs are. For a friend, use Share a mode.$(if ($check.Skipped.Count) { "`n`nDamaged on this PC, so not in it: $(Join-ShareNames $check.Skipped)." })"
 }
 
 # "Share a mode": as it is in Setup now, saved or not.
@@ -5309,9 +5478,12 @@ function Open-ShareFile {
 function Open-Backup($Got) {
     $what = "$($Got.Modes) $(if ($Got.Modes -eq 1) { 'mode' } else { 'modes' }) and $($Got.Apps) $(if ($Got.Apps -eq 1) { 'app' } else { 'apps' })"
     if ($Got.Made) { $what += ", saved on $($Got.Made)" }
-    $text = "Load this backup? It has $what.`n`nIt replaces all your modes, apps and options. What you have now is kept first, in`n$([System.IO.Path]::Combine($SettingsDir, $BackupKept))`n`nA backup decides which programs Race Mode starts, so only load one you made yourself."
+    $skip = ''
+    if ($Got.Skipped.Count) { $skip = "`n`nPart of it is damaged and cannot be loaded: $(Join-ShareNames $Got.Skipped)." }
+    $text = "Load this backup? It has $what.$skip`n`nIt replaces all your modes, apps and options. What you have now is kept first, in`n$([System.IO.Path]::Combine($SettingsDir, $BackupKept))`n`nA backup decides which programs Race Mode starts, so only load one you made yourself."
     if (-not (Read-YesNo $text)) { return }
     $keys = $script:VrKey
+    $had = @($ModeNames)
     $script:Window.Cursor = [System.Windows.Input.Cursors]::Wait
     $script:Ui.OptionsPage.IsEnabled = $false
     try { $kept = Restore-Backup $Got.Files }
@@ -5326,7 +5498,7 @@ function Open-Backup($Got) {
     Close-Setup
     $script:Ui.StatusText.Text = 'Backup loaded. Pick a mode'
     Write-Log 'Backup loaded.'
-    Update-ModeShortcuts @()
+    Update-ModeShortcuts @($ModeNames | Where-Object { $had -notcontains $_ })       # modes that are new here get their desktop icon
     if ($keys -cne $script:VrKey) { Update-VrKeys }
     if (-not $script:CheckUpdates) {
         $script:Update = $null
@@ -5359,6 +5531,19 @@ function Hide-Personal([string]$Text) {
 }
 
 # Puts a zip on the Desktop with what is needed to help: nothing is sent anywhere.
+# The names of your speakers and microphones can have your own name in them ("Ian's AirPods").
+function Hide-SoundNames([string]$Text) {
+    $names = @()
+    foreach ($id in $ModeNames) { foreach ($part in 'SoundOut', 'SoundIn') { if ($Screens[$id][$part]) { $names += $Screens[$id][$part].Name } } }
+    try { foreach ($slot in (Read-SoundNote).Slots) { $names += $slot.Name; if ($slot.Want) { $names += $slot.Want.Name } } } catch { }
+    foreach ($name in @($names | Where-Object { $_ } | Sort-Object -Property Length -Descending -Unique)) {
+        # As it is, and as it is written in the settings file.
+        foreach ($way in $name, (ConvertTo-Json -InputObject $name).Trim('"')) { $Text = $Text.Replace($way, '(sound device)') }
+    }
+    return ($Text -creplace '((Sound|Microphone|(sound|microphone) is back): )[^
+]+', '$1(sound device)')
+}
+
 function New-ProblemReport {
     $info = @("Race Mode $AppVersion, $StyleName style, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "Windows $([Environment]::OSVersion.Version)")
     try { $info += "Processor: $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)" } catch { }
@@ -5376,7 +5561,7 @@ function New-ProblemReport {
         foreach ($name in 'last-run-log.txt', 'settings.json') {
             $from = [System.IO.Path]::Combine($SettingsDir, $name)
             if (-not (Test-Path -LiteralPath $from)) { continue }
-            Set-Content -LiteralPath ([System.IO.Path]::Combine($work, $name)) -Value (Hide-Personal (Get-Content -LiteralPath $from -Raw -Encoding UTF8)) -Encoding UTF8
+            Set-Content -LiteralPath ([System.IO.Path]::Combine($work, $name)) -Value (Hide-Personal (Hide-SoundNames (Get-Content -LiteralPath $from -Raw -Encoding UTF8))) -Encoding UTF8
         }
         Compress-Archive -Path ([System.IO.Path]::Combine($work, '*')) -DestinationPath $zip -Force
     } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
@@ -5422,10 +5607,10 @@ function Invoke-RigMode([string]$ModeName) {
     # Back from "Back to normal screen": the apps are still this mode's. Set the screen, close nothing.
     if ((Test-ScreenOnly) -and (Get-LastMode) -eq $ModeName) {
         Switch-LmuGraphics $ModeName
-        Switch-SimGraphics $ModeName
-        Switch-ModeSound $ModeName
         $sidesOk = Set-RigScreens $ModeName
         if ((Set-RigDisplay $want) -and $sidesOk) { Set-LastMode $ModeName }
+        Switch-SimGraphics $ModeName
+        Switch-ModeSound $ModeName
         if ($want.Quiet) { Start-ModeQuiet }
         $missing = @($keys | Where-Object { -not (Test-AppRunning $Apps[$_] $targets[$_]) })
         if ($missing.Count) {
@@ -5466,10 +5651,10 @@ function Invoke-RigMode([string]$ModeName) {
     # Headset software has no use on the monitor. Apps that Monitor mode opens are left alone.
     if (-not $want.Headset) { Stop-VrApps 'CloseSwitch' $keys }
     Switch-LmuGraphics $ModeName
-    Switch-SimGraphics $ModeName
-    Switch-ModeSound $ModeName
     $sidesOk = Set-RigScreens $ModeName
     $screenOk = (Set-RigDisplay $want) -and $sidesOk
+    Switch-SimGraphics $ModeName
+    Switch-ModeSound $ModeName
     if (-not $screenOk) { Write-Log 'Opening your apps anyway.' }
 
     if ($keys.Count) { Write-Log 'Opening apps:' }
@@ -5496,10 +5681,10 @@ function Invoke-SwitchScreen {
     $want = $Screens[$id]
     Set-ScreenOnly
     Switch-LmuGraphics $id
-    Switch-SimGraphics $id
-    Restore-ModeSound
     $sidesOk = Set-RigScreens $id
     if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. Your racing apps were left alone." }
+    Switch-SimGraphics $id
+    Restore-ModeSound
     Stop-Quiet
 }
 
@@ -5672,6 +5857,7 @@ function Invoke-Check {
             if ($in) { Write-Log "LMU graphics: found. The $in settings are in." } else { Write-Log 'LMU graphics: found. They are saved on your next mode switch.' }
         } else { Write-Log 'LMU graphics: Le Mans Ultimate was NOT FOUND.' }
     }
+    Write-SimGraphicsCheck
     $left = @(Get-LeftAdmin)
     foreach ($key in $script:AppOrder) {
         $app = $Apps[$key]
@@ -6455,7 +6641,7 @@ $script:Extra = 0.0          # how much taller than the design it is now, before
 $script:Page = 'Home'        # 'Setup' while Setup, or a screen opened from it, shows
 $script:UserExtra = @{ Home = $null; Setup = $null }     # the extra height you dragged each one to
 $script:SetupExtra = 0.0     # what Setup needs to show $SetupRows apps
-$MinExtra = @{ Home = 0; Setup = -50 }
+$MinExtra = @{ Home = 0; Setup = 0 }
 $SetupRows = 8
 $script:AreaOverride = $null      # used by the self-test
 $script:Drag = $null
@@ -7055,8 +7241,9 @@ function Invoke-Locked($Action, [string]$Doing) {
     $lock = New-Object System.Threading.Mutex($false, 'RaceModeBusy')
     $owned = $false
     try {
-        try { $owned = $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
-        if ($owned) { & $Action } else { Write-Problem 'Race Mode is already working in another window. Nothing was changed.' }
+        # A second, because another window that waits for a headset's sound looks for it every now and then.
+        try { $owned = $lock.WaitOne(1000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        if ($owned) { & $Action; Add-SoundTime } else { Write-Problem 'Race Mode is already working in another window. Nothing was changed.' }
     } catch {
         Write-Problem "ERROR: $($_.Exception.Message)"
     } finally {
@@ -7412,10 +7599,7 @@ function Show-ModeDraft([string]$Id) {
         Select-Choice $script:Ui.ModeScale $draft.Scale "$($draft.Scale)%"
         Select-Choice $script:Ui.ModeSim $draft.Sim $draft.Sim
         $script:Ui.SimStart.IsChecked = [bool]$draft.SimStart
-        foreach ($part in 'Out', 'In') {
-            $set = Get-SoundChoices $part $draft["Sound$part"] $script:SoundList
-            Set-Choices $script:Ui["Sound$part"] $set.Labels $set.Values $set.Selected $set.Unknown
-        }
+        Show-SoundPicks $draft
         $script:Ui.ModeScreens.Children.Clear()
         if ($script:MultiScreen) {
             foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
@@ -7627,6 +7811,22 @@ function Update-SetupHints {
     $script:Ui.ProfilesButton.Visibility = $(if (@(Get-ListedFields).Count) { 'Visible' } else { 'Collapsed' })
 }
 
+function Show-SoundPicks($Draft) {
+    foreach ($part in 'Out', 'In') {
+        $set = Get-SoundChoices $part $Draft["Sound$part"] $script:SoundList
+        Set-Choices $script:Ui["Sound$part"] $set.Labels $set.Values $set.Selected $set.Unknown
+    }
+}
+
+function Update-SoundPicks {
+    $now = @(Get-SoundList)
+    $text = { param($List) @($List | ForEach-Object { "$($_.Part)|$($_.Id)|$($_.Name)" }) -join "`n" }
+    if ((& $text $now) -ceq (& $text $script:SoundList)) { return }
+    Save-ModeDraft
+    $script:SoundList = $now
+    Show-SoundPicks $script:Drafts[$script:SetupMode]
+}
+
 function Get-SimStartText {
     return "Opens the sim last, once your apps are up.`n$(Get-SimStartTip (Get-Choice $script:Ui.ModeSim) ([bool]$script:Ui.HeadsetBox.IsChecked))."
 }
@@ -7835,6 +8035,7 @@ function Add-QuietApp {
 
 function Add-QuietFile([string]$Path) {
     $problem = Get-PickProblem $Path
+    if ($GameProcesses -contains (Get-ExeName $Path)) { $problem = 'That is a sim. Quiet PC never closes one.' }
     if ($problem) { Show-Note $problem; return }
     $name = Get-ExeName $Path
     $rig = @($script:AppOrder | Where-Object { Test-NameMatch $name (@($Apps[$_].Processes) + @($Apps[$_].CloseAlso) | Where-Object { $_ }) })
@@ -8366,6 +8567,8 @@ $script:Ui.AdminShowButton.Add_Click({ Invoke-Safely {
 } })
 $script:Ui.ProfileDoneButton.Add_Click({ Invoke-Safely { Close-ProfilePage } })
 $script:Ui.ModeSim.Add_SelectionChanged({ Invoke-Safely { Update-SetupHints } })
+# A headset switched on while Setup is open shows up in the lists too.
+foreach ($name in 'SoundOut', 'SoundIn') { $script:Ui[$name].Add_DropDownOpened({ Invoke-Safely { Update-SoundPicks } }) }
 # What will happen for this sim is looked up when you point at the tick, because it searches your drives.
 $script:Ui.SimStart.Add_ToolTipOpening({ try { $script:Ui.SimStart.ToolTip = Get-SimStartText } catch { } })
 $script:Ui.SimStart.Add_Click({ Invoke-Safely {

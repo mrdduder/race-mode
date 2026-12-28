@@ -75,16 +75,52 @@ These choices appear in Setup when Windows sees two or more screens.
     press a mode that has it on, or press Windows key + P and choose Extend.
 
 
-LE MANS ULTIMATE GRAPHICS (optional)
-LMU uses one set of graphics settings for VR and monitor. Tick "Separate Le
-Mans Ultimate graphics for VR and monitor" in Setup > Options and press Save, and each mode keeps its own.
+SOUND PER MODE (optional)
+In Setup, pick the speakers and the microphone for each mode.
+  - "Windows default" is where every mode starts: Race Mode leaves your sound as
+    Windows has it.
+  - Close All Apps, "Back to normal screen" and modes on "Windows default" put back
+    what you had before.
+  - A headset that is still starting: Race Mode keeps looking for its sound for a little
+    over a minute, then leaves things as they are.
+  - Most programs follow at once. One where you picked a device yourself keeps that one.
+
+
+START THE SIM TOO (optional)
+Tick "Start the sim too, after your apps" under Sim in Setup. It is off until you do.
+  - The sim opens last, once the apps of that mode are up.
+  - Most sims open through Steam. If Steam asks how to start one, pick VR or not. Use the
+    sim both ways? Then do not let Steam remember the answer.
+  - iRacing opens its own window, where you pick your session. Assetto Corsa opens its
+    launcher.
+  - Richard Burns Rally is not on Steam, so you start that one yourself.
+  - A sim that is already open is left as it is.
+
+
+SEPARATE GRAPHICS FOR VR AND MONITOR (optional)
+Le Mans Ultimate, Assetto Corsa, Assetto Corsa Competizione and RaceRoom use one set of
+graphics settings for both. Tick a sim in Setup > Options and press Save, and your VR
+modes and your other modes each keep their own.
   - Your first switch saves what you have now for both. Nothing changes yet.
-  - Then tune each mode in the game as usual. Race Mode keeps the changes.
-  - It swaps only graphics such as shadows, reflections, visible cars, textures
-    and the frame cap. HUD, FOV and controls are never touched.
-  - Close LMU before switching. A copy of the file is kept each time in
-    Settings > LMU backups (the newest ten).
-  - If another app also swaps LMU's graphics, use only one of them.
+  - Then tune each in the sim as usual. Race Mode keeps the changes.
+  - In Le Mans Ultimate only graphics such as shadows, reflections, visible cars, textures
+    and the frame cap are swapped. HUD, FOV and controls are never touched.
+  - Close the sim before switching. A copy of the file is kept each time in Settings >
+    LMU backups or Sim graphics backups (the newest ten).
+  - If another app also swaps a sim's graphics, use only one of them.
+  - iRacing and Automobilista 2 already keep them apart themselves.
+
+
+BACKUP AND SHARE
+In Setup > Options:
+  - Save a backup: one file with all your modes, apps and options, as you last saved them.
+    Keep it for yourself, because it shows where your programs are.
+  - Share a mode: one mode in a file for a friend. It has the mode's name, screen, sim and
+    the names of its apps. Your user name, your PC's name, folders and sound devices are left out.
+  - Load a file: opens either one. A backup asks first, then replaces what you have, and
+    keeps a copy of that in Settings > Before loading. A shared mode is added next to yours,
+    and Race Mode looks for its apps on your PC. Look it over, then press Save.
+  - Apps that a friend added by hand are never ticked for you.
 
 
 REPORT A PROBLEM

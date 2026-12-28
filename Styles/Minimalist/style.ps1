@@ -1121,7 +1121,7 @@ function Set-TileLook($tile, [bool]$running) {
 function Initialize-Row($row) { }
 
 # The two looks of a screen button: on ($yes) and off ($no).
-function Initialize-Dialog($buttons) { }
+function Initialize-Dialog($buttons) { foreach ($button in $buttons) { Enable-Round $button } }
 
 function Initialize-Chip($yes, $no) {
     $no.SetResourceReference([System.Windows.Controls.Control]::BackgroundProperty, 'Field')

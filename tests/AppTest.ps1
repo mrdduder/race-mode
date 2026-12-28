@@ -282,6 +282,7 @@ Step 'Uninstalling removes the app and keeps your settings' {
 # On this PC only, github.com is a small web server of our own, which has the new installer as the latest release.
 if ($OldSetup) { Step 'The released version sees the update, and its button installs it' {
     Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $note -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $home1 -Recurse -Force -ErrorAction SilentlyContinue
     $new = $script:setup
     $version = (Split-Path -Leaf $new) -replace '^RaceMode-Setup-|\.exe$', ''

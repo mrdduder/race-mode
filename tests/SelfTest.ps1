@@ -108,7 +108,7 @@ if ($stLoaded) {
     $QuietRunOnce = "HKCU:\Software\RaceModeTest-$PID"
 
     # Nor are your speakers, your sims and their files.
-    $stSoundAll = @(@{ Part = 'Out'; Id = 'spk'; Name = 'Desk speakers' }, @{ Part = 'Out'; Id = 'hmd'; Name = 'Headset speakers' }, @{ Part = 'In'; Id = 'mic'; Name = 'Desk microphone' }, @{ Part = 'In'; Id = 'hmdmic'; Name = 'Headset microphone' })
+    $stSoundAll = @(@{ Part = 'Out'; Id = 'spk'; Name = 'Desk speakers' }, @{ Part = 'Out'; Id = 'spk2'; Name = 'Other speakers' }, @{ Part = 'Out'; Id = 'hmd'; Name = 'Headset speakers' }, @{ Part = 'In'; Id = 'mic'; Name = 'Desk microphone' }, @{ Part = 'In'; Id = 'hmdmic'; Name = 'Headset microphone' })
     $script:stSoundList = $stSoundAll
     $script:stSoundNow = @{ Out = @('spk', 'spk', 'spk'); In = @('mic', 'mic', 'mic') }
     $script:stSoundSet = New-Object System.Collections.Generic.List[string]
@@ -1621,7 +1621,7 @@ public static class RaceTestSize {
             $script:stSoundNow = @{ Out = @('spk', 'spk', 'spk'); In = @('mic', 'mic', 'mic') }
             Open-Setup
             Invoke-Click $script:Ui.ModeTabs.Children[0]
-            Assert-That ($script:Ui.SoundOut.Items.Count -eq 3) "Speakers in the list: $($script:Ui.SoundOut.Items -join ', ')"
+            Assert-That ($script:Ui.SoundOut.Items.Count -eq 4) "Speakers in the list: $($script:Ui.SoundOut.Items -join ', ')"
             $script:Ui.SoundOut.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.SoundOut.Tag), 'hmd')
             $script:Ui.SoundIn.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.SoundIn.Tag), 'hmdmic')
             Invoke-Click $script:Ui.ModeTabs.Children[1]
@@ -1656,9 +1656,12 @@ public static class RaceTestSize {
             $script:SoundWait.Next = Get-Date
             Update-ModeSound
             Assert-That (-not $script:SoundWait -and "$($script:stSoundNow.Out)" -ceq 'hmd hmd hmd') 'The headset that came on later was not used'
+            # Your name can be in the name of a device, so the problem report leaves those out.
+            $log = Hide-SoundNames "Sound: Headset speakers`r`nWindows default microphone is back: Ians AirPods`r`nHeadset speakers isn't connected"
+            Assert-That ($log -notlike '*Headset speakers*' -and $log -notlike '*AirPods*') "In the report: $log"
             Restore-ModeSound
-            $Screens['VR'].SoundOut = $null
-            $Screens['VR'].SoundIn = $null
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            Reset-Screens
         }
 
         Invoke-Case 'Start the sim too: off by default, after the apps, and only one that is there' {
@@ -1699,7 +1702,8 @@ public static class RaceTestSize {
                 Assert-That ($SimStarts.ContainsKey($id) -and ($SimStarts[$id].Steam -or $SimStarts[$id].No)) "$id has no way to start"
                 foreach ($vr in $true, $false) { $tip = Get-SimStartTip $id $vr; Assert-That ($tip -and $tip.Length -lt 90) "${id}: '$tip'" }
             }
-            $Screens['VR'].SimStart = $false
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            Reset-Screens
         }
 
         Invoke-Case 'Graphics of the other sims: each kind of mode keeps its own, on pretend files' {
@@ -1710,7 +1714,7 @@ public static class RaceTestSize {
             $made = @{
                 AC  = { param($n) "[VIDEO]`r`nWIDTH=2560`r`nHEIGHT=1440`r`nSHADOW_MAP_SIZE=$n`r`n[CAMERA]`r`nMODE=DEFAULT`r`n" }
                 ACC = { param($n) "{`r`n`t`"other`": 5,`r`n`t`"graphicOptions`": {`r`n`t`t`"shadows`": $n,`r`n`t`t`"mirrors`": { `"quality`": 1 }`r`n`t},`r`n`t`"last`": true`r`n}" }
-                R3E = { param($n) "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<graphicsOptions>`r`n  <shadows type=`"int32`">$n</shadows>`r`n</graphicsOptions>`r`n" }
+                R3E = { param($n) "<game__GraphicsOptions ID=`"/options/graphics`">`r`n  <shadows type=`"int32`">$n</shadows>`r`n</game__GraphicsOptions>`r`n" }
             }
             try {
                 foreach ($sim in @($files.Keys)) { [System.IO.File]::WriteAllText($files[$sim], (& $made[$sim] 100)) }
@@ -1740,6 +1744,8 @@ public static class RaceTestSize {
             Select-NoScreenChange
             Invoke-Click $script:Ui.SaveButton
             Assert-That (-not $script:SimGfxOn.ACC) 'It could not be switched off'
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            Reset-Screens
         }
 
         Invoke-Case 'Backup and share: saved, changed, loaded again, and a shared mode comes in as a new one' {
@@ -1796,6 +1802,10 @@ public static class RaceTestSize {
                 $stNotes.Clear()
             }
             $script:CloseAi = $true
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
+            Reset-Screens
+            $Apps.Clear()
+            $script:AppOrder = @()
         }
 
         Invoke-Case 'Which mode to share: the box with the most modes, in this style' {
@@ -1820,8 +1830,7 @@ public static class RaceTestSize {
                 try { $png.Save($stream) } finally { $stream.Dispose() }
                 Invoke-Click $buttons[2]
                 Assert-That ($ask.Pick.Value -ceq $script:DraftOrder[2]) "Answered '$($ask.Pick.Value)'"
-            } finally { $ask.Window.Close() }
-            Invoke-Click $script:Ui.CancelButton
+            } finally { $ask.Window.Close(); Close-Setup }
         }
 
         Invoke-Case 'A problem report holds no user name' {
