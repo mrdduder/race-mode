@@ -1826,8 +1826,21 @@ public static class RaceTestSize {
                 Switch-LmuScreens 'Monitor'
                 Assert-That ($script:Problems -eq $before) 'A copy that is gone is no problem'
                 Assert-That (@(Get-TriplesFacts) -join "`n" -match 'NOT FOUND') 'Check apps does not say it is gone'
-                # A real switch, through the mode itself.
+                # Another copy of LMU, pointed to while triples are in: the first one is set back.
                 Move-Item -LiteralPath "$file.gone" -Destination $file
+                Set-Text $stIni
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                Switch-LmuScreens 'm1'
+                $second = Join-Path $stTemp 'second lmu\UserData\Config_DX11.ini'
+                [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $second))
+                [System.IO.File]::WriteAllText($second, $stIni)
+                $script:Triples.File = $second
+                Switch-LmuScreens 'm1'
+                Assert-That ((Get-Text) -ceq $stIni -and [System.IO.File]::ReadAllText($second) -match 'VideoResW=7680') 'The first copy was left as it was'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ([System.IO.File]::ReadAllText($second) -ceq $stIni) 'The second copy was not set back'
+                $script:Triples.File = ''
+                # A real switch, through the mode itself.
                 Set-Text $stIni
                 $script:Configured = $true
                 Set-LastMode 'Monitor'
@@ -1992,7 +2005,7 @@ public static class RaceTestSize {
                 $files = (Read-ShareText (New-BackupText)).Files
                 $back = ConvertTo-Triples (ConvertFrom-Json $files['triples.json'])
                 Assert-That ($back.Allow -and $back.Angle -eq 50 -and $back.File -eq $elsewhere -and (ConvertFrom-Json $files['settings.json']).modes.($made[0]).triples) 'The backup does not have it'
-                Assert-That ((New-ShareText $Screens[$made[0]] @()) -notmatch 'triples"') 'A shared mode says something about triples'
+                Assert-That ((New-ShareText $Screens[$made[0]] @()) -cnotmatch '"triples"\s*:') 'A shared mode says something about triples'
                 foreach ($bad in '{ "allow": true }', '{ "allow": true, "size": "27", "distance": 60, "angle": 55, "gap": 1 }', '{ "allow": true, "size": 27, "distance": 60, "angle": 555, "gap": 1 }', '[]', '3') {
                     Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json $bad)).Allow) "On without what it needs: $bad"
                 }

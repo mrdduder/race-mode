@@ -4336,7 +4336,13 @@ function Enter-LmuTriples {
         $now = Read-LmuIni $file
         $store = Read-TriplesStore
         $before = Read-TriplesStore
-        if ($store.File -and $store.File -ne $file) { $store.InPlace = ''; $store.Triples = $null }        # another copy of LMU
+        if ($store.File -and $store.File -ne $file) {
+            # Another copy of LMU. The one from before gets back what it had first.
+            if ($store.InPlace -eq 'triples') { [void](Exit-LmuTriples); $store = Read-TriplesStore }
+            $store.InPlace = ''
+            $store.Triples = $null
+            $before = $store
+        }
         $was = ($store.InPlace -eq 'triples')
         $good = Test-TriplesIn $now.Values $view
         $for = "$($view.Width)|$($view.Height)|$(if ($view.Surround) { 'joined' } else { 'apart' })|" + (@('Size', 'Distance', 'Angle', 'Gap' | ForEach-Object { Format-Plain $set[$_] }) -join '|')
