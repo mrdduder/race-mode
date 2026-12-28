@@ -27,7 +27,9 @@ function Write-Report([string]$Line, [string]$Color = 'Gray') {
 
 # On GitHub two PCs share one style: 'clicks' does the random clicks only, with what they need.
 $stPart = "$env:RACEMODE_PART"
+$stOnly = "$env:RACEMODE_ONLY"        # only the cases whose title matches this, to look into one of them quickly
 function Invoke-Case([string]$Title, $Body) {
+    if ($stOnly -and $Title -notmatch $stOnly) { return }
     if ($stPart -eq 'clicks' -and $Title -notmatch '^(No syntax|The app loads|Every control|Dummy program|Window opens|Random clicks)') { return }
     $stNotes.Clear()
     $script:stCrashes = @()
@@ -1777,7 +1779,10 @@ public static class RaceTestSize {
             Assert-That ([System.IO.File]::ReadAllText($SettingsFile) -ceq $before) 'It was saved before Save was pressed'
             Invoke-Click $script:Ui.CancelButton
             Assert-That ($ModeNames.Count -eq 2) 'Cancel kept the shared mode'
-            # Everything changes, and the backup brings it back.
+            # Everything changes, and the backup brings it back. Another style would close this window.
+            $realStyle = ${function:Switch-Style}
+            $script:stStyleAsked = ''
+            function script:Switch-Style([string]$Name) { $script:stStyleAsked = $Name }
             Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR"], "modes": { "VR": { "name": "Something else" } }, "apps": [] }'
             Import-Settings
             $script:stPlace = Join-Path $stTemp 'mine.racemode'
@@ -1792,6 +1797,8 @@ public static class RaceTestSize {
             Assert-That ($stNotes.Count -eq 1 -and $stNotes[0] -like 'Backup loaded.*') "Loading: $($stNotes -join ' | ')"
             $stNotes.Clear()
             Assert-That ($ModeNames.Count -eq 2 -and $Screens['VR'].Name -ceq 'Endurance' -and $Screens['VR'].SimStart -and $Screens['VR'].SoundOut.Id -ceq 'hmd' -and -not $script:CloseAi -and $Apps.ContainsKey('SimHub')) 'The backup did not bring everything back'
+            Set-Item function:script:Switch-Style $realStyle
+            Assert-That $script:stStyleAsked 'The style of the backup was not used'
             Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible') 'The main screen does not show'
             Assert-That (@(Get-ChildItem -LiteralPath (Join-Path $SettingsDir $BackupKept)).Count -ge 1) 'What there was before is not kept'
             # Files that are something else.
@@ -3094,7 +3101,7 @@ public static class RaceTestSize {
                     $script:Window.UpdateLayout()
                     Update-Ui
                     Assert-Inside $setupParts "$screen Setup"
-                    Assert-That ($script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : Setup is taller than the screen has room for"
+                    Assert-That ($script:Window.Height -le ($areaHeight * 0.9 + 0.01)) "$screen : Setup is taller than the screen has room for ($($script:Window.Height) of $($areaHeight * 0.9), extra $($script:Extra), wanted $($script:SetupExtra), yours $($script:UserExtra.Setup), scale $($script:Scale))"
                     Assert-That ($script:Ui.AppScroll.ActualHeight -ge 100) "$screen : little room for the app list ($($script:Ui.AppScroll.ActualHeight))"
                     if ($picture) { Save-Picture (Join-Path $stResults "fit-$screen-setup.png") }
                     $rows = [math]::Floor(($script:Ui.AppScroll.ViewportHeight + 5) / 38)
