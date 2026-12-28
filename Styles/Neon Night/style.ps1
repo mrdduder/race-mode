@@ -819,7 +819,8 @@ $MainXaml = @'
               <UniformGrid x:Name="IconList" Grid.Row="2" Grid.Column="1" Rows="1" Margin="0,3,-4,3"/>
               <TextBlock Text="Sim" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <ComboBox x:Name="ModeSim" Grid.Row="3" Grid.Column="1"/>
-              <TextBlock x:Name="ModeSimHint" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="12,1,0,0"/>
+              <CheckBox x:Name="SimStart" Style="{StaticResource Tick}" Grid.Row="4" Grid.Column="1" Content="Start the sim too, after your apps" HorizontalAlignment="Left" Margin="2,5,0,2"/>
+              <TextBlock x:Name="ModeSimHint" Visibility="Collapsed"/>
             </Grid>
           </Border>
           <Border x:Name="ScreenPanel" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="12" Padding="18,9,18,8">
@@ -843,7 +844,18 @@ $MainXaml = @'
           </Border>
         </Grid>
 
-        <Border x:Name="QuietPanel" Grid.Row="3" Margin="0,10,0,0" Background="{DynamicResource Panel}" CornerRadius="12" Padding="18,7,12,7">
+        <StackPanel Grid.Row="3">
+        <Border x:Name="SoundPanel" Margin="0,8,0,0" Background="{DynamicResource Panel}" CornerRadius="12" Padding="18,6,12,6">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Sound" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" VerticalAlignment="Center" Margin="0,0,20,0"/>
+            <TextBlock Text="Speakers" Grid.Column="1" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ComboBox x:Name="SoundOut" Grid.Column="2"/>
+            <TextBlock Text="Microphone" Grid.Column="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="18,0,10,0"/>
+            <ComboBox x:Name="SoundIn" Grid.Column="4"/>
+          </Grid>
+        </Border>
+        <Border x:Name="QuietPanel" Margin="0,8,0,0" Background="{DynamicResource Panel}" CornerRadius="12" Padding="18,7,12,7">
           <DockPanel LastChildFill="False">
             <TextBlock Text="Quiet PC" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
             <CheckBox x:Name="QuietAuto" Style="{StaticResource Tick}" Content="Turn on Quiet PC with this mode" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="20,1,0,0"
@@ -852,6 +864,7 @@ $MainXaml = @'
                     ToolTip="See what was found on this PC, and pick what Quiet PC may close"/>
           </DockPanel>
         </Border>
+        </StackPanel>
 
         <DockPanel Grid.Row="4" Margin="0,10,0,6" LastChildFill="False">
           <TextBlock Text="Your apps" FontSize="20" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="10,0,0,0"/>
@@ -894,33 +907,45 @@ $MainXaml = @'
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock Text="Options for every mode" FontSize="24" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="10,0,10,12"/>
         <Border x:Name="OptionsPanel" Grid.Row="1" VerticalAlignment="Top" Background="{DynamicResource Panel}" CornerRadius="12" Padding="20,14">
-          <StackPanel>
-            <TextBlock Text="Colors" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <WrapPanel Margin="0,7,0,16">
-              <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode" Margin="0,0,26,0"/>
-              <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
-            </WrapPanel>
-            <TextBlock Text="Your normal screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <DockPanel Margin="0,5,0,16">
-              <ComboBox x:Name="NormalPick" DockPanel.Dock="Left" Width="230" VerticalAlignment="Center"/>
-              <TextBlock Text="Back to normal screen and Close All Apps put this mode's screen back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
-            </DockPanel>
-            <TextBlock Text="Closing and switching" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps when you change mode, and on Close All" Margin="0,7,0,0"
-                      ToolTip="Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan"/>
-            <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps in modes without a headset, and on Close All" Margin="0,8,0,0"
-                      ToolTip="Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR"/>
-            <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Separate Le Mans Ultimate graphics for VR and monitor" Margin="0,8,0,0"
-                      ToolTip="Keeps LMU's own graphics settings for both and swaps them when you switch. A backup is made each time."/>
-            <TextBlock Text="Closed apps are force closed. Save your work first." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="0,9,0,16"/>
-            <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <DockPanel Margin="0,6,0,14">
-              <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" DockPanel.Dock="Left" Width="190" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
-              <TextBlock x:Name="VrKeyNote" ToolTip="Your button box, wheel, dash or Stream Deck:&#x0a;1. Pick keys here. F13 to F24 are on no keyboard, so nothing else uses them.&#x0a;2. In its own software, or with SimHub's keyboard emulator, let a button send the same keys.&#x0a;3. On a Stream Deck you can also open the Race Mode in VR desktop icon instead.&#x0a;4. Press Done, then Save. SteamVR has to be running when you press the button." ToolTipService.ShowDuration="60000" Background="Transparent" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,0,0,0"/>
-            </DockPanel>
-            <TextBlock Text="Updates" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
-            <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" Margin="0,7,0,2" ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
-          </StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Colors" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <WrapPanel Margin="0,7,0,20">
+                <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode" Margin="0,0,26,0"/>
+                <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
+              </WrapPanel>
+              <TextBlock Text="Your normal screen and sound" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <ComboBox x:Name="NormalPick" Margin="0,7,0,0"/>
+              <TextBlock Text="Back to normal screen and Close All Apps put this mode's screen and sound back." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,20"/>
+              <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,7"/>
+              <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" MinWidth="190" HorizontalAlignment="Left" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
+              <TextBlock x:Name="VrKeyNote" ToolTip="Your button box, wheel, dash or Stream Deck:&#x0a;1. Pick keys here. F13 to F24 are on no keyboard, so nothing else uses them.&#x0a;2. In its own software, or with SimHub's keyboard emulator, let a button send the same keys.&#x0a;3. On a Stream Deck you can also open the Race Mode in VR desktop icon instead.&#x0a;4. Press Done, then Save. SteamVR has to be running when you press the button." ToolTipService.ShowDuration="60000" Background="Transparent" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,0"/>
+              <TextBlock Text="Updates" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,20,0,0"/>
+              <CheckBox x:Name="UpdateBox" Style="{StaticResource Tick}" Content="Check for new versions" Margin="0,7,0,2" ToolTip="Asks GitHub for the newest Race Mode release each time it opens"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Closing and switching" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <CheckBox x:Name="AiBox" Style="{StaticResource Tick}" Content="Close AI apps" Margin="0,7,0,0" ToolTip="When you change mode, and on Close All. Closes Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama, LM Studio and Jan"/>
+              <CheckBox x:Name="VrBox" Style="{StaticResource Tick}" Content="Close VR apps in modes without a headset" Margin="0,8,0,0" ToolTip="Also on Close All. Closes Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual Desktop, PICO Connect, VIVE, Varjo and ALVR"/>
+              <TextBlock Text="Closed apps are force closed. Save your work first." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
+              <TextBlock Text="Separate graphics for VR and monitor" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <UniformGrid Columns="2" Margin="0,1,0,0">
+                <CheckBox x:Name="LmuBox" Style="{StaticResource Tick}" Content="Le Mans Ultimate" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
+                <CheckBox x:Name="GfxAc" Style="{StaticResource Tick}" Content="Assetto Corsa" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
+                <CheckBox x:Name="GfxAcc" Style="{StaticResource Tick}" Content="AC Competizione" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
+                <CheckBox x:Name="GfxR3e" Style="{StaticResource Tick}" Content="RaceRoom" Margin="0,6,0,0" ToolTip="Keeps this sim's graphics for your VR modes and for your other modes, and swaps them when you switch. A backup is made each time."/>
+              </UniformGrid>
+              <TextBlock Text="iRacing and Automobilista 2 already keep them apart themselves." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,20"/>
+              <TextBlock Text="Backup and share" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <WrapPanel Margin="0,8,0,0">
+                <Button x:Name="BackupButton" Style="{StaticResource Pill}" Content="Save a backup" Height="34" Padding="16,0" Margin="0,0,8,6"/>
+                <Button x:Name="RestoreButton" Style="{StaticResource Pill}" Content="Load a file" Height="34" Padding="16,0" Margin="0,0,8,6"/>
+                <Button x:Name="ShareButton" Style="{StaticResource Pill}" Content="Share a mode" Height="34" Padding="16,0" Margin="0,0,0,6"/>
+              </WrapPanel>
+              <TextBlock Text="A shared mode leaves out your name and folders. The other PC finds its own apps." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,2,0,0"/>
+            </StackPanel>
+          </Grid>
         </Border>
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
           <TextBlock Text="Press Done, then Save." Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,0,0,0"/>

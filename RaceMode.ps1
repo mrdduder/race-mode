@@ -4378,7 +4378,7 @@ $script:Ui = @{}
 foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsButton','MinButton','CloseButton','UpdateButton','StyleLabel','StylePick','Surface',
         'HomePage','Cards','ModeScroll','ModeList','NewCard','QuietCard','QuietState','QuietNote','SwitchCard','CloseCard','LogPanel','StatusText','StatusDetail','Progress','AppsTab','LogTab','StatusScroll','StatusList','StatusEmpty','LogCard','LogRow','LogBox','PinHelp',
         'Tools','SetupButton','ShortcutButton','CheckButton','ReportButton',
-        'SetupPage','SetupWelcome','ScreenTitle','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint',
+        'SetupPage','SetupWelcome','ScreenTitle','TabScroll','ModeTabs','ModePanel','ModeNameBox','HeadsetBox','IconList','ModeSim','ModeSimHint','SimStart','SoundPanel','SoundOut','SoundIn','GfxAc','GfxAcc','GfxR3e','BackupButton','RestoreButton','ShareButton',
         'ScreenPanel','ModeScreen','ModeScale','ScreensLabel','ModeScreens','NumbersButton','UseNowButton','ScreenNoteText',
         'QuietPanel','QuietAuto','QuietButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',

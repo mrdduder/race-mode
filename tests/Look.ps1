@@ -101,6 +101,12 @@ try {
     Set-PinHelp $false
     Set-HomeView 'Apps'
     Open-Setup
+    if ($script:Ui.SoundOut) {
+        Set-Choices $script:Ui.SoundOut @('Leave as it is', 'Headphones (Bigscreen Beyond)', 'Speakers (Realtek Audio)') @('', 'a', 'b') 'a' ''
+        Set-Choices $script:Ui.SoundIn @('Leave as it is', 'Microphone (Bigscreen Beyond)') @('', 'a') 'a' ''
+        $script:Ui.SimStart.IsChecked = $true
+        $script:Ui.GfxAc.IsChecked = $true
+    }
     $lkRoom = $script:Ui.AppScroll.ViewportHeight
     Save-Look '3 setup'
     Write-Host "      Setup: extra $($script:SetupExtra), list $lkRoom then $($script:Ui.AppScroll.ViewportHeight), window $($script:Window.Height), parts $(@($script:Ui.SetupPage.RowDefinitions | ForEach-Object { [math]::Round($_.ActualHeight, 1) }) -join ' ')"
