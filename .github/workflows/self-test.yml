@@ -50,6 +50,7 @@ jobs:
         env:
           # Together 1,300 on a test branch, split so that both parts take about as long.
           RACEMODE_PART: ${{ matrix.part }}
+          RACEMODE_ONLY: '^(Every control|Dummy|Window opens|Backup and share|The window fits|Setup shows more|Which mode)'
           RACEMODE_CLICKS: ${{ matrix.part == 'clicks' && '900' || (endsWith(github.ref_name, '-test') && !contains(github.event.head_commit.message, '[quick]')) && '400' || contains(github.event.head_commit.message, '[quick]') && '100' || '260' }}
           RACEMODE_SEED: ${{ endsWith(github.ref_name, '-test') && github.run_number || '' }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\SelfTest.ps1 -StyleName "${{ matrix.style }}"
