@@ -125,8 +125,9 @@ In Setup > Options:
 
 REPORT A PROBLEM
 The button on the main screen puts a zip on your Desktop with your PC's main
-parts, your last activity log and your Race Mode settings, with your user name
-and PC name taken out. Nothing is sent. Look through it, then attach it in Discord.
+parts, your last activity log and your Race Mode settings, with your user name,
+PC name and the names of your sound devices taken out. Nothing is sent. Look
+through it, then attach it in Discord.
 
 
 VR HEADSET APPS

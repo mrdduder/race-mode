@@ -1613,6 +1613,12 @@ function Initialize-SettingsFolder {
                     Move-Item -LiteralPath $from -Destination $to -Force
                 }
             }
+            foreach ($kept in @(Get-ChildItem -LiteralPath (Join-Path $old $BackupKept) -Directory -ErrorAction SilentlyContinue)) {
+                $to = [System.IO.Path]::Combine($SettingsDir, $BackupKept)
+                [void][System.IO.Directory]::CreateDirectory($to)
+                if (-not (Test-Path -LiteralPath (Join-Path $to $kept.Name))) { Copy-Item -LiteralPath $kept.FullName -Destination $to -Recurse -ErrorAction Stop }
+                Remove-Item -LiteralPath $kept.FullName -Recurse -Force
+            }
             foreach ($folder in @($folders | ForEach-Object { Join-Path $old $_ }) + $old) {
                 if ((Test-Path -LiteralPath $folder) -and -not @(Get-ChildItem -LiteralPath $folder -Force).Count) { Remove-Item -LiteralPath $folder -Force }
             }
@@ -4651,6 +4657,8 @@ function Get-OwnNames {
         $plain = (Get-PlainLetters "$name").Text.Trim()
         if (-not $plain) { continue }
         $foreign = [regex]::IsMatch($plain, '[\p{L}-[A-Za-z]]')
+        # A PC that is simply called GAMING says nothing about you.
+        if ($ShareCommon -contains $plain -and $plain -ne "$env:USERNAME") { continue }
         if ($foreign -or $plain.Length -ge 2) { $list += $plain }
         foreach ($part in @($plain -csplit '[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})')) {
             if (-not $part -or $part -match '^\p{N}+\z' -or $ShareCommon -contains $part) { continue }
@@ -4695,6 +4703,9 @@ function Hide-OwnNames([string]$Text, [switch]$Loose) {
             $start = $hit.Index
             $end = $start + $hit.Length
             $at = $start + 1
+            # "Small engine" is not Allen.
+            if ($hit.Value -match '[ ._-]' -and $name -notmatch '[ ._-]' -and
+                (($start -gt 0 -and [char]::IsLetter($plain.Text[$start - 1])) -or ($end -lt $plain.Text.Length -and [char]::IsLetter($plain.Text[$end]) -and $plain.Text.Substring($end) -notmatch '^[sS](?!\p{L})'))) { continue }
             # "Ians" and "Ian's", and the endings names get in Russian and languages like it.
             $tail = [regex]::Match($plain.Text.Substring($end), $(if ($latin) { "^['\u2019]?[sS](?!\p{L})" } else { '^\p{Ll}{1,2}(?!\p{L})' })).Length
             # "ianrig" and "ianpc": a word of that kind right behind it.
@@ -5023,6 +5034,8 @@ function ConvertTo-CleanSettings($Data) {
         $seen[$key] = $true
         Set-JsonPart $row 'label' (Format-BackupText $row.label 200)
         $path = Format-BackupPath $row.path          # a known app without one is looked for again
+        # A sim is no app any more. That is no damage.
+        if (-not $path -and $row.custom -and $GameProcesses -contains (Get-ExeName "$($row.path)")) { continue }
         if (-not $path -and $row.custom) { $lost++; continue }
         Set-JsonPart $row 'path' $path "where $(if ($row.label) { $row.label } else { $key }) is"
         Set-JsonPart $row 'opensOn' (Format-BackupText $row.opensOn 1000)
@@ -5536,12 +5549,12 @@ function Hide-SoundNames([string]$Text) {
     $names = @()
     foreach ($id in $ModeNames) { foreach ($part in 'SoundOut', 'SoundIn') { if ($Screens[$id][$part]) { $names += $Screens[$id][$part].Name } } }
     try { foreach ($slot in (Read-SoundNote).Slots) { $names += $slot.Name; if ($slot.Want) { $names += $slot.Want.Name } } } catch { }
-    foreach ($name in @($names | Where-Object { $_ } | Sort-Object -Property Length -Descending -Unique)) {
+    foreach ($name in @($names | Where-Object { $_ } | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
         # As it is, and as it is written in the settings file.
         foreach ($way in $name, (ConvertTo-Json -InputObject $name).Trim('"')) { $Text = $Text.Replace($way, '(sound device)') }
     }
-    return ($Text -creplace '((Sound|Microphone|(sound|microphone) is back): )[^
-]+', '$1(sound device)')
+    return ($Text -creplace '((Sound|Microphone|(sound|microphone) is back): )[^\r\n]+', '$1(sound device)' `
+        -creplace "(?m)^.+(?= isn't connected)", '(sound device)' -creplace '(?m)(did not change the (sound|microphone) to ).+?(?=, so it was left)', '$1(sound device)')
 }
 
 function New-ProblemReport {
