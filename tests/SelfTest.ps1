@@ -1769,6 +1769,7 @@ public static class RaceTestSize {
                 $script:stRow[0].Width = 7680
                 Test-Problem 'Surround' 'Surround is on'
                 # With Surround: one wide screen, borderless, and the bezels already behind the picture or not.
+                Set-Text $stIni
                 $script:Triples.Surround = $true
                 $script:Triples.Angle = 55.5
                 Switch-LmuScreens 'm1'
@@ -1935,7 +1936,7 @@ public static class RaceTestSize {
                 Open-Page
                 Assert-That ($script:Ui.TriplesApart.Tag -eq 'On' -and $script:Ui.TriplesSidesOff.Visibility -eq 'Visible') 'Without Surround is not shown'
                 Invoke-Click $script:Ui.TriplesJoined
-                Assert-That ($script:Ui.TriplesJoined.Tag -eq 'On' -and $script:Ui.TriplesApart.Tag -ne 'On' -and $script:Ui.TriplesSidesOff.Visibility -eq 'Collapsed' -and $script:Ui.TriplesHint.Text -match 'is not on') "Surround: $($script:Ui.TriplesHint.Text)"
+                Assert-That ($script:Ui.TriplesJoined.Tag -eq 'On' -and $script:Ui.TriplesApart.Tag -ne 'On' -and $script:Ui.TriplesSidesOff.Visibility -eq 'Collapsed' -and $script:Ui.TriplesHint.Text -match 'does not see Surround') "Surround: $($script:Ui.TriplesHint.Text)"
                 Invoke-Click $script:Ui.TriplesBackButton
                 Invoke-Click $script:Ui.CancelButton
                 $script:Triples.Allow = $false
@@ -1963,6 +1964,7 @@ public static class RaceTestSize {
 
                 # Put my original back.
                 $script:Triples.Allow = $true
+                $Screens[$made[0]].Triples = $true
                 Switch-LmuScreens $made[0]
                 Open-Page
                 $script:stYes = $false
@@ -1976,9 +1978,17 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That (-not $script:Triples.Allow) 'Save switched it on again'
 
+                Assert-That (-not $Screens[$made[0]].Triples) 'A mode still has triples without the permission'
+                # And on again, for a mode that is there already.
+                Open-Page
+                $script:Ui.TriplesAllow.IsChecked = $true
+                foreach ($tick in $script:Ui.TriplesModes.Children) { $tick.IsChecked = ($tick.Uid -eq $made[0]) }
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ($script:Triples.Allow -and $Screens[$made[0]].Triples -and $ModeNames.Count -eq 3 -and $script:stHelped -eq 1) 'It could not be switched on again'
+
                 # A backup brings it along, a shared mode does not.
-                $script:Triples.Allow = $true
-                Save-Triples $script:Triples
                 $files = (Read-ShareText (New-BackupText)).Files
                 $back = ConvertTo-Triples (ConvertFrom-Json $files['triples.json'])
                 Assert-That ($back.Allow -and $back.Angle -eq 50 -and $back.File -eq $elsewhere -and (ConvertFrom-Json $files['settings.json']).modes.($made[0]).triples) 'The backup does not have it'
@@ -2022,7 +2032,7 @@ public static class RaceTestSize {
             Update-Ui
             $cut = @(Get-CutText $box.Content)
             Assert-That (-not $cut.Count) "Cut off: $($cut -join ' ; ')"
-            Assert-That (@($box.FindName('Lines').Children | ForEach-Object { $_.Text }) -join ' ' -match 'Windowed, not Borderless.*Multiview on') 'The steps are not complete'
+            Assert-That (@($box.FindName('Lines').Children | ForEach-Object { $_.Text }) -join ' ' -match '(?s)Windowed, not Borderless.*Multiview on') 'The steps are not complete'
             Invoke-Click $box.FindName('OkButton')
             Assert-That (-not $box.IsVisible) 'The button does not close it'
         }

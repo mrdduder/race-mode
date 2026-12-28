@@ -8553,7 +8553,7 @@ $TriplesXaml = @'
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border x:Name="TriplesTop" Grid.ColumnSpan="3" Padding="20,9,14,9" Margin="0,0,0,8">
       <DockPanel LastChildFill="False">
-        <TextBlock Text="How are your three screens joined?" FontSize="14.5" VerticalAlignment="Center"/>
+        <TextBlock Text="How are your three screens set up?" FontSize="14.5" VerticalAlignment="Center"/>
         <Button x:Name="TriplesJoined" Style="{DynamicResource Tab}" Content="NVIDIA Surround or Eyefinity" DockPanel.Dock="Right" Height="32" Padding="16,0" FontSize="13"/>
         <Button x:Name="TriplesApart" Style="{DynamicResource Tab}" Content="Without Surround" DockPanel.Dock="Right" Height="32" Padding="16,0" FontSize="13" Margin="0,0,6,0"/>
       </DockPanel>
@@ -8566,7 +8566,7 @@ $TriplesXaml = @'
         <CheckBox x:Name="TriplesAllow" Style="{DynamicResource Tick}" Content="Let Race Mode edit this file" Margin="0,12,0,0"/>
         <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,14"/>
         <TextBlock x:Name="TriplesHead2" Text="Use three screens in"/>
-        <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="112" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
+        <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="124" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
           <StackPanel x:Name="TriplesModes"/>
         </ScrollViewer>
         <TextBlock Text="Every other mode gets back what LMU had before." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0"/>
@@ -8761,6 +8761,8 @@ function Update-TriplesHint {
     $view = $script:TriplesView
     $line = $(if (-not $view.Why) { "Windows has them at $($view.Width) x $($view.Height) together." }
         elseif (-not $script:TriplesDraft.Surround -and $script:MultiScreen -and $script:ScreenList.Count -gt 2 -and @($script:ScreenList | Where-Object { $_.Active }).Count -lt 3) { 'Your side screens are off now. Race Mode turns them on for triples.' }
+        elseif ($script:TriplesDraft.Surround) { 'Windows does not see Surround or Eyefinity now. Turn it on, or pick Without Surround.' }
+        elseif (Test-JoinedScreen @($script:ScreenList)) { 'Windows sees one very wide screen. Pick NVIDIA Surround or Eyefinity above.' }
         else { $view.Why })
     [void](Read-TriplesBoxes)
     $set = $script:TriplesDraft
