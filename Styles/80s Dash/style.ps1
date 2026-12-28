@@ -843,13 +843,18 @@ $MainXaml = @'
               <TextBlock x:Name="ScreensLabel" Text="Screens" Grid.Row="3" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
               <UniformGrid x:Name="ModeScreens" Grid.Row="3" Grid.Column="1" Rows="1" Columns="4" Margin="0,3,-5,1"/>
               <Grid Grid.Row="4" Grid.ColumnSpan="2" Margin="0,4,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Button x:Name="UseNowButton" Style="{StaticResource Pill}" Height="32" FontSize="13" Padding="11,0"
+                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="7"/><ColumnDefinition Width="4*"/></Grid.ColumnDefinitions>
+                <Button x:Name="UseNowButton" Style="{StaticResource Pill}" Height="32" FontSize="13" Padding="9,0"
                         ToolTip="Fills in the resolution, refresh rate and scaling your screen has at this moment">
                   <Viewbox StretchDirection="DownOnly"><TextBlock Text="Use my screen as it is now"/></Viewbox>
                 </Button>
-                <Button x:Name="TriplesButton" Grid.Column="2" Style="{StaticResource Pill}" Foreground="{DynamicResource Lime}" BorderBrush="{DynamicResource Lime}" BorderThickness="1.5" Height="32" FontSize="13" Padding="11,0">
-                  <Viewbox StretchDirection="DownOnly"><TextBlock Text="Configure triples for LMU"/></Viewbox>
+                <Button x:Name="TriplesButton" Grid.Column="2" Style="{StaticResource Pill}" BorderThickness="1.5" Height="32" FontSize="13" Padding="9,0">
+                  <Viewbox StretchDirection="DownOnly">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="M7,0 H17 V9 H7 Z M5.5,0 L0,-2.5 V11.5 L5.5,9 M18.5,0 L24,-2.5 V11.5 L18.5,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="1,3,7,1" VerticalAlignment="Center"/>
+                      <TextBlock Text="Configure triples for LMU" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Viewbox>
                 </Button>
               </Grid>
               <TextBlock x:Name="ScreenNoteText" Grid.Row="5" Grid.ColumnSpan="2" Foreground="{DynamicResource Soft}" FontSize="11" TextWrapping="Wrap" MinHeight="16" Margin="0,2,0,0"/>

@@ -1999,6 +1999,22 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'The button for triples stands out and reads well, dark and light' {
+            foreach ($light in $false, $true) {
+                $script:Look = @{ Light = $light; Match = $false }
+                Reset-Look
+                $button = $script:Ui.TriplesButton
+                $panel = $script:Window.FindResource('Panel').Color
+                $reads = Get-Contrast $button.Background.Color $button.Foreground.Color
+                $apart = 0
+                foreach ($part in 'R', 'G', 'B') { $apart += [math]::Abs([int]$button.Background.Color.$part - [int]$panel.$part) }
+                Assert-That ($reads -ge 4.4) "Light ${light}: the words are hard to read ($([math]::Round($reads, 1)))"
+                Assert-That ($apart -ge 100) "Light ${light}: it does not stand out ($apart)"
+            }
+            $script:Look = @{ Light = $false; Match = $false }
+            Reset-Look
+        }
+
         Invoke-Case 'The steps for LMU: every line fits, and its button closes it, in this style' {
             $box = New-TriplesHelpBox
             $box.Show()

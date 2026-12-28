@@ -7575,6 +7575,36 @@ function Set-Theme([string]$Name) {
     $script:Window.Resources.MergedDictionaries.Clear()
     $script:Window.Resources.MergedDictionaries.Add($colors)
     $script:Theme = $Name
+    Set-TriplesColor
+}
+
+# How far apart two colors are for reading, from 1 (the same) to 21. From 4.5 on, small letters are easy to read.
+function Get-Contrast($One, $Two) {
+    $light = foreach ($color in $One, $Two) {
+        $parts = foreach ($part in 'R', 'G', 'B') { $v = $color.$part / 255; if ($v -le 0.03928) { $v / 12.92 } else { [math]::Pow(($v + 0.055) / 1.055, 2.4) } }
+        0.2126 * $parts[0] + 0.7152 * $parts[1] + 0.0722 * $parts[2]
+    }
+    return (([math]::Max($light[0], $light[1]) + 0.05) / ([math]::Min($light[0], $light[1]) + 0.05))
+}
+
+# The button for triples stands out: the style's own color, a little see-through, with letters that read well on it.
+function Set-TriplesColor {
+    $found = @{}
+    foreach ($name in 'Panel', 'Fill', 'Lime', 'Ink') {
+        $brush = $script:Window.TryFindResource($name)
+        if ($brush -is [System.Windows.Media.SolidColorBrush]) { $found[$name] = $brush.Color }
+    }
+    $full = $(if ($found.ContainsKey('Fill')) { $found.Fill } else { $found.Lime })
+    if (-not $found.ContainsKey('Panel') -or $null -eq $full) { return }
+    $mix = foreach ($part in 'R', 'G', 'B') { [byte][math]::Round($found.Panel.$part * 0.2 + $full.$part * 0.8) }
+    $back = [System.Windows.Media.Color]::FromRgb($mix[0], $mix[1], $mix[2])
+    $letters = [System.Windows.Media.Color]::FromRgb(16, 16, 16)
+    if ($found.ContainsKey('Ink') -and (Get-Contrast $back $found.Ink) -ge 4.5) { $letters = $found.Ink }
+    elseif ((Get-Contrast $back ([System.Windows.Media.Colors]::White)) -gt (Get-Contrast $back $letters)) { $letters = [System.Windows.Media.Colors]::White }
+    $button = $script:Ui.TriplesButton
+    $button.Background = New-Object System.Windows.Media.SolidColorBrush $back
+    $button.BorderBrush = New-Object System.Windows.Media.SolidColorBrush $full
+    $button.Foreground = New-Object System.Windows.Media.SolidColorBrush $letters
 }
 
 function Update-Theme {
