@@ -158,7 +158,7 @@ try {
         $script:TriplesSeen = @{ Name = 'x'; Listed = @(Get-MonitorList | Sort-Object -Property { $_.Title.Length } -Descending)[0]; Inches = 31.5 }
         Update-TriplesHint
         Save-Look '7 triples, another monitor'
-        $script:TriplesSeen = Find-TriplesMonitor
+        $script:TriplesSeen = Find-TriplesMonitor $script:TriplesList
         Use-MonitorNumbers (Get-PickedMonitor)
         Show-TriplesNote ''
         Save-Look '7 triples'

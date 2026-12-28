@@ -1827,6 +1827,32 @@ public static class RaceTestSize {
                 Switch-LmuScreens 'm1'
                 Switch-LmuScreens 'Monitor'
                 Assert-That ((Get-Text) -match 'VideoResW=2560\r' -and (Get-Text) -match 'SubViews=0\r' -and (Get-Text) -match 'Borderless=1\r') "No single screen for someone with triples: $(Get-Text)"
+                # Set by hand after Race Mode had it on one screen: your own one screen comes back, not a made-up one.
+                Set-Text $stIni
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Set-Text $three
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni) "Set by hand in between, your one screen was lost: $(Get-Text)"
+                # Without its original next to it, triples are never kept as the original.
+                Switch-LmuScreens 'm1'
+                Remove-Item -LiteralPath "${file}_old" -Force -ErrorAction SilentlyContinue
+                $script:Triples.Distance += 1
+                Switch-LmuScreens 'm1'
+                Assert-That (-not (Test-Path -LiteralPath "${file}_old")) 'Triples were kept as the original'
+                $script:Triples.Distance -= 1
+                Switch-LmuScreens 'Monitor'
+                # Not set back when asked, changed by you, and allowed again: yours is left alone.
+                Switch-LmuScreens 'm1'
+                $mine = $stIni.Replace('VideoRefreshRate=240', 'VideoRefreshRate=144')
+                Set-Text $mine
+                $was = Copy-Triples $script:Triples
+                $was.Allow = $false
+                $script:Triples.Told = $true
+                Complete-Triples $was
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $mine) 'What you changed yourself was written over'
                 # LMU was moved while its lines were in.
                 Switch-LmuScreens 'm1'
                 Move-Item -LiteralPath $file -Destination "$file.gone"
@@ -2053,6 +2079,67 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'The Triples screen follows the screens as they are now, and the side screens follow the modes' {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Get-MonitorInches { return $null }
+            function Get-MonitorFacts($Screen) { return @{ Name = ''; Code = ''; Inches = $null } }
+            function Select-Modes([string[]]$Ids) { foreach ($tick in $script:Ui.TriplesModes.Children) { $tick.IsChecked = ($Ids -contains $tick.Uid) } }
+            function Get-Sides([string]$Id) { return ('test-screen-2', 'test-screen-3' | ForEach-Object { [bool]$script:Drafts[$Id].Chips[$_] }) -join ',' }
+            $lmu = Join-Path $stTemp 'lmu for the screens'
+            [void][System.IO.Directory]::CreateDirectory((Join-Path $lmu 'UserData'))
+            [System.IO.File]::WriteAllText((Join-Path $lmu 'UserData\Config_DX11.ini'), $stIni)
+            $script:LmuFolderOverride = $lmu
+            try {
+                Reset-Screens
+                $script:Triples = New-Triples
+                Open-Setup
+                Select-NoScreenChange
+                Add-ModeDraft
+                $second = $script:SetupMode
+                # Triples in one mode, the side screens off in the other. Then the two change places.
+                Open-TriplesPage
+                $script:Ui.TriplesAllow.IsChecked = $true
+                foreach ($pair in @('Size', '27'), @('Distance', '24'), @('Angle', '55'), @('Gap', '0.3')) { $script:Ui["Triples$($pair[0])"].Text = $pair[1] }
+                Select-Modes 'Monitor'
+                $script:Ui.TriplesSidesOff.IsChecked = $true
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ((Get-Sides 'Monitor') -eq 'True,True' -and (Get-Sides $second) -eq 'False,False') "First: $(Get-Sides 'Monitor') and $(Get-Sides $second). $($script:Ui.TriplesNote.Text)"
+                Open-TriplesPage
+                Assert-That $script:Ui.TriplesSidesOff.IsChecked 'It does not show that the side screens are off'
+                Select-Modes $second
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ((Get-Sides 'Monitor') -eq 'False,False' -and (Get-Sides $second) -eq 'True,True') "Changed places: $(Get-Sides 'Monitor') and $(Get-Sides $second)"
+                # Surround is turned on while Setup is open.
+                Open-TriplesPage
+                Invoke-Click $script:Ui.TriplesJoined
+                Assert-That ($script:Ui.TriplesHint.Text -match 'does not see Surround') "Before: $($script:Ui.TriplesHint.Text)"
+                $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                $script:stRow[0].Width = 7680
+                Invoke-Click $script:Ui.TriplesJoined
+                Assert-That ($script:Ui.TriplesHint.Text -match '7680 x 1440 together') "After: $($script:Ui.TriplesHint.Text)"
+                Invoke-Click $script:Ui.TriplesBackButton
+                Invoke-Click $script:Ui.CancelButton
+                # With a fourth screen it cannot know which two are the sides, so it promises nothing.
+                foreach ($more in $false, $true) {
+                    $script:stRow = @(New-FakeRow $false)
+                    if ($more) { $tv = @(New-FakeRow $false)[2]; $tv.Id = 'test-screen-4'; $tv.Number = 4; $script:stRow += $tv }
+                    Open-Setup
+                    Open-TriplesPage
+                    Assert-That (($script:Ui.TriplesHint.Text -match 'turns them on for triples') -ne $more) "$($script:stRow.Count) screens: $($script:Ui.TriplesHint.Text)"
+                    Invoke-Click $script:Ui.TriplesBackButton
+                    Invoke-Click $script:Ui.CancelButton
+                }
+            } finally {
+                if ($script:Ui.HomePage.Visibility -ne 'Visible') { Close-Setup }
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Reset-Screens
+                Clear-Settings
+            }
+        }
+
         Invoke-Case 'iRacing triples: three screens in, one screen back, with its field of view, on a pretend iRacing folder' {
             function Get-ScreenList { return @($script:stRow) }
             $folder = Join-Path $stTemp "iracing [3] $([char]0xE9)"
@@ -2227,6 +2314,14 @@ public static class RaceTestSize {
                 Switch-Triples 'm1'
                 Switch-Triples 'Monitor'
                 Assert-That ((Get-Line 'NumMonitors') -eq '1' -and (Get-Line 'windowedWidth') -eq '2560' -and [double](Get-Line 'drivingCamFOV') -lt 60) "No single screen for someone with triples: $(Get-Mon)"
+                # The same after Race Mode had it on one screen: your own one screen comes back.
+                Set-Both
+                Switch-Triples 'm1'
+                Switch-Triples 'Monitor'
+                Set-Both $three $wideApp
+                Switch-Triples 'm1'
+                Switch-Triples 'Monitor'
+                Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq $stIrApp) "Set by hand in between, your one screen was lost: $(Get-Mon)"
                 $script:Triples.Surround = $true
                 $script:stRow = @(New-FakeRow | Select-Object -First 1)
                 $script:stRow[0].Width = 7768
