@@ -6717,7 +6717,7 @@ function Get-ExtraHeight([double]$Height, [double]$Scale) {
     $want = $script:UserExtra[$script:Page]
     if ($null -eq $want) { $want = $(if ($script:Page -eq 'Setup') { $script:SetupExtra } else { 0 }) }
     if ($want -le 0) { return [math]::Max($MinExtra[$script:Page], $want) }
-    return [math]::Max(0, [math]::Min($want, $Height * $ScreenShare / $Scale - $DesignHeight))
+    return [math]::Max([double]0, [math]::Min([double]$want, [math]::Floor($Height * $ScreenShare / $Scale - $DesignHeight)))
 }
 
 function Set-WindowShape([double]$Scale, [double]$Extra) {

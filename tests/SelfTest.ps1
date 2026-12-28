@@ -1751,6 +1751,7 @@ public static class RaceTestSize {
         }
 
         Invoke-Case 'Backup and share: saved, changed, loaded again, and a shared mode comes in as a new one' {
+            [void][System.IO.Directory]::CreateDirectory($SettingsDir)
             Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "Endurance", "icon": "flag", "headset": true, "sim": "LMU", "simStart": true, "soundOut": { "id": "hmd", "name": "Headset speakers" } }, "Monitor": { "name": "Monitor Gaming" } }, "apps": [], "closeAi": false }'
             Import-Settings
             Open-Setup
