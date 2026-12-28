@@ -1843,6 +1843,25 @@ public static class RaceTestSize {
                 Assert-That (-not (Test-Path -LiteralPath "${file}_old")) 'Triples were kept as the original'
                 $script:Triples.Distance -= 1
                 Switch-LmuScreens 'Monitor'
+                # First with Surround, then without: the other modes do not get what was three screens wide.
+                foreach ($width in 7680, 7768) {
+                    Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                    Set-Text $three.Replace('VideoResW=7680', "VideoResW=$width")
+                    $script:Triples.Surround = $true
+                    $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                    $script:stRow[0].Width = $width
+                    Switch-LmuScreens 'm1'
+                    Switch-LmuScreens 'Monitor'
+                    Assert-That ((Get-Text) -match "VideoResW=$width\r") 'With Surround the wide screen should stay'
+                    Switch-LmuScreens 'm1'
+                    $script:Triples.Surround = $false
+                    $script:stRow = @(New-FakeRow)
+                    Switch-LmuScreens 'm1'
+                    Switch-LmuScreens 'Monitor'
+                    Assert-That ((Get-Text) -match 'VideoResW=2560\r' -and (Get-Text) -match 'SubViews=0\r') "From Surround ($width) to without: $(Get-Text)"
+                }
+                Set-Text $stIni
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
                 # Not set back when asked, changed by you, and allowed again: yours is left alone.
                 Switch-LmuScreens 'm1'
                 $mine = $stIni.Replace('VideoRefreshRate=240', 'VideoRefreshRate=144')
@@ -2274,6 +2293,16 @@ public static class RaceTestSize {
                 Assert-That ($why -match 'read-only' -and (Get-Line 'drivingCamFOV') -eq $fov -and (Test-Path -LiteralPath "${app}_old")) "Only app.ini went back: $why, $(Get-Line 'drivingCamFOV')"
                 Switch-Triples 'Monitor'
 
+                # Without app.ini_old its field of view still goes back with the original.
+                Switch-Triples 'm1'
+                $keep = [System.IO.File]::ReadAllBytes("${file}_old"), [System.IO.File]::ReadAllBytes("${app}_old")
+                Remove-Item -LiteralPath "${app}_old" -Force
+                Restore-IrOriginal $file
+                Assert-That ((Get-Line 'drivingCamFOV') -eq '61.000000' -and (Get-Line 'NumMonitors') -eq '1') "The field of view stayed: $(Get-Line 'drivingCamFOV')"
+                [System.IO.File]::WriteAllBytes("${file}_old", $keep[0])
+                [System.IO.File]::WriteAllBytes("${app}_old", $keep[1])
+                $script:Triples.IrAllow = $true
+
                 # The original: the whole monitor file, and only the field of view of app.ini.
                 Restore-IrOriginal $file
                 Assert-That ((Get-Mon) -ceq $stIrMonitor -and (Get-App) -ceq (Edit-Line $stIrApp 'cockpitLookAngle' '70.000000') -and -not (Test-Path -LiteralPath "${file}_old") -and -not (Test-Path -LiteralPath "${app}_old")) 'The original did not come back'
@@ -2331,7 +2360,7 @@ public static class RaceTestSize {
                 Assert-That ((Get-Line 'windowedXPos') -eq '0' -and (Get-Line 'windowedWidth') -eq '7768' -and (Get-Line 'MonitorWidth') -eq '605' -and (Get-Line 'ScreenWidth') -eq '605') "With Surround: $(Get-Mon)"
                 Switch-Triples 'Monitor'
                 Assert-That ((Get-Mon) -ceq $stIrMonitor) 'One screen did not come back after Surround'
-                # Your own triples view from before Race Mode counts as tuning there.
+                # Your own triples view from before Race Mode counts as tuning there. Without Surround after that, one screen is one screen.
                 Switch-Triples 'm1'
                 $wide = Get-Mon
                 Remove-Item -LiteralPath (Get-IrStoreFile) -Force
@@ -2340,7 +2369,11 @@ public static class RaceTestSize {
                 Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '155.000000')
                 Switch-Triples 'm1'
                 Assert-That ((Get-Line 'drivingCamFOV') -eq '155.000000') "Your own field of view was replaced: $(Get-Line 'drivingCamFOV')"
+                $script:Triples.Surround = $false
+                $script:stRow = @(New-FakeRow)
+                Switch-Triples 'm1'
                 Switch-Triples 'Monitor'
+                Assert-That ((Get-Line 'NumMonitors') -eq '1' -and (Get-Line 'windowedWidth') -eq '2560' -and [double](Get-Line 'drivingCamFOV') -lt 60) "From Surround to without: $(Get-Mon)"
                 Set-Both
                 Remove-Item -LiteralPath (Get-IrStoreFile) -Force
                 $script:Triples.Surround = $false

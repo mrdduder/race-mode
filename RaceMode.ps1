@@ -4567,6 +4567,18 @@ function Write-TripleTips($View) {
     if (-not $View.Middle) { Write-Log 'Triples: your main screen in Windows is not the middle one of the three.' }
 }
 
+# What your other modes get. Still three screens wide, because you had triples before Race Mode or it is left from
+# Surround? Then it is one screen at its own size.
+function Get-LmuSingle($Values, $View) {
+    if (-not $Values -or $View.Surround -or ($Values['VideoResW'] -as [double]) -le 2 * $View.One) { return $Values }
+    $new = [ordered]@{}
+    foreach ($key in $Values.Keys) { $new[$key] = $Values[$key] }
+    $one = Get-OneScreenValues $View
+    foreach ($key in $one.Keys) { $new[$key] = $one[$key] }
+    Write-Log "LMU triples: LMU was already three screens wide. In your other modes it gets one screen, $($View.One) x $($View.Height) borderless. Change that in LMU if you like, and Race Mode keeps it. For triples it gets your numbers from Setup."
+    return $new
+}
+
 function Enter-LmuTriples {
     try {
         $set = $script:Triples
@@ -4590,18 +4602,10 @@ function Enter-LmuTriples {
         if ($view.Surround -and -not $was -and $now.Values.VideoResW -eq "$($view.Width)") { foreach ($key in 'WindowedMode', 'Borderless') { $want[$key] = $now.Values[$key] } }
         if (-not $was) {
             # What you have now is what comes back later. Already set for triples by hand: then it is what you had
-            # for one screen before, or if that is not known, one screen at its own size.
-            $had = $store.Single
-            $store.Single = $now.Values
-            if ($good -and -not $view.Surround -and $had -and $store.File -eq $file -and -not (Test-TriplesIn $had $view)) { $store.Single = $had }
-            elseif ($good -and -not $view.Surround) {
-                $store.Single = [ordered]@{}
-                foreach ($key in $now.Values.Keys) { $store.Single[$key] = $now.Values[$key] }
-                $one = Get-OneScreenValues $view
-                foreach ($key in $one.Keys) { $store.Single[$key] = $one[$key] }
-                Write-Log "LMU triples: LMU was already set for triples. In your other modes it gets one screen, $($view.One) x $($view.Height) borderless. Change that in LMU if you like, and Race Mode keeps it. For triples it gets your numbers from Setup."
-            }
+            # for one screen before that, if Race Mode knows it.
+            if (-not $good -or $view.Surround -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
         }
+        $store.Single = Get-LmuSingle $store.Single $view
         if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
         elseif ($was -and $good) { $store.Triples = $now.Values }                                       # fine-tuned in LMU
         if ($store.Triples -and (Test-TriplesIn $store.Triples $view)) { $want = $store.Triples }
@@ -4970,6 +4974,19 @@ function Save-IrTuning($Store, $Now) {
     $Store.Triples = $tuned
 }
 
+# The same as for LMU: see Get-LmuSingle.
+function Get-IrSingle($Values, $Set, $View) {
+    if (-not $Values -or $View.Surround) { return $Values }
+    $wide = $(if ($Values['fullScreen'] -ne '0') { $Values['fullScreenWidth'] } else { $Values['windowedWidth'] })
+    if ($Values['NumMonitors'] -ne '3' -and ($wide -as [double]) -le 2 * $View.One) { return $Values }
+    $new = [ordered]@{}
+    foreach ($key in $Values.Keys) { $new[$key] = $Values[$key] }
+    $one = Get-IrOneScreen $Set $View
+    foreach ($key in $one.Keys) { if ($new.Contains($key)) { $new[$key] = $one[$key] } }
+    Write-Log "iRacing triples: iRacing was already three screens wide. In your other modes it gets one screen, $($View.One) x $($View.Height). Change that in iRacing if you like, and Race Mode keeps it. For triples it gets your numbers from Setup."
+    return $new
+}
+
 function Enter-IrTriples {
     $window = ''
     try {
@@ -4994,17 +5011,9 @@ function Enter-IrTriples {
         $full = ($view.Surround -and $now.Values.fullScreen -ne '0' -and $now.Values.fullScreenWidth -eq "$($view.Width)")
         if (-not $was) {
             # The same as for LMU.
-            $had = $store.Single
-            $store.Single = $now.Values
-            if ($good -and -not $view.Surround -and $had -and $store.File -eq $file -and -not (Test-IrIn $had $view)) { $store.Single = $had }
-            elseif ($good -and -not $view.Surround) {
-                $store.Single = [ordered]@{}
-                foreach ($key in $now.Values.Keys) { $store.Single[$key] = $now.Values[$key] }
-                $one = Get-IrOneScreen $set $view
-                foreach ($key in $one.Keys) { if ($store.Single.Contains($key)) { $store.Single[$key] = $one[$key] } }
-                Write-Log "iRacing triples: iRacing was already set for triples. In your other modes it gets one screen, $($view.One) x $($view.Height). Change that in iRacing if you like, and Race Mode keeps it. For triples it gets your numbers from Setup."
-            }
+            if (-not $good -or $view.Surround -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
         }
+        $store.Single = Get-IrSingle $store.Single $set $view
         if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
         elseif ($was -and $good) { Save-IrTuning $store $now }
         if ($store.Triples -and (Test-IrIn $store.Triples $view)) {
@@ -5025,7 +5034,7 @@ function Enter-IrTriples {
             if ($window) {
                 # It may have written the files while it closed.
                 $now = Read-IrFiles $file
-                if (-not $was -and -not (Test-IrIn $now.Values $view)) { $store.Single = $now.Values }
+                if (-not $was -and -not (Test-IrIn $now.Values $view)) { $store.Single = Get-IrSingle $now.Values $set $view }
                 $next = Get-IrNext $now $want
             }
             $before = Read-IrStore
@@ -5084,19 +5093,19 @@ function Restore-IrOriginal([string]$File) {
         $app = Get-IrAppFile $File
         $oldApp = Get-LmuOriginal $app
         $now = $null
-        if (Test-Path -LiteralPath $oldApp) {
-            $first = Read-IrFile $oldApp @('drivingCamFOV')
+        $store = Read-IrStore
+        $first = $(if (Test-Path -LiteralPath $oldApp) { Read-IrFile $oldApp @('drivingCamFOV') } elseif ($store.InPlace -eq 'triples' -and $store.File -eq $File -and $store.Single) { @{ Values = $store.Single } })
+        if ($first) {
             if (Test-Path -LiteralPath $app -PathType Leaf) {
                 $now = Read-IrFile $app @('drivingCamFOV')
                 $next = Set-IrText $now.Text $first.Values @('drivingCamFOV')
                 if ($next -cne $now.Text) { Backup-LmuFile $app $IrBackups; Write-LmuIni $app $now.Encoding.GetBytes($next) }
-            } else { Write-SimGfxTemp "$app.racemode" $first.Bytes; Move-SimGfxTemp "$app.racemode" $app }
+            } elseif ($first.Bytes) { Write-SimGfxTemp "$app.racemode" $first.Bytes; Move-SimGfxTemp "$app.racemode" $app }
         }
         if (Test-Path -LiteralPath $File -PathType Leaf) {
             Backup-LmuFile $File $IrBackups
             try { Write-LmuIni $File $bytes } catch { if ($now) { Write-LmuIni $app $now.Bytes }; throw }
         } else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
-        $store = Read-IrStore
         if (-not (Test-OtherCopy $store $File)) {
             $store.InPlace = ''
             $store.Single = $null
