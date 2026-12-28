@@ -4567,10 +4567,24 @@ function Write-TripleTips($View) {
     if (-not $View.Middle) { Write-Log 'Triples: your main screen in Windows is not the middle one of the three.' }
 }
 
+# Whether these lines are for three screens, of any size: by their shape, as in Test-JoinedScreen, or three upright ones.
+function Test-LmuWide($Values, $View) {
+    $wide = $Values['VideoResW'] -as [double]
+    return ($wide -gt 4.4 * ($Values['VideoResH'] -as [double]) -or ($Values['SubViews'] -ne '0' -and $wide -ge 3 * $View.One))
+}
+
+# Your main screen, the way Get-TripleView gives it. The other two can be off.
+function Get-MainView {
+    $list = @(Get-ScreenList)
+    $main = @($list | Where-Object { $_.Active -and $_.Main -and $_.Width -gt 0 -and $_.Height -gt 0 })[0]
+    if (-not $main) { return $null }
+    return @{ Surround = (Test-JoinedScreen $list); Hidden = $false; MainX = $main.X; MainY = $main.Y; One = $main.Width; Each = $main.Width; Height = $main.Height }
+}
+
 # What your other modes get. Still three screens wide, because you had triples before Race Mode or it is left from
 # Surround? Then it is one screen at its own size.
 function Get-LmuSingle($Values, $View) {
-    if (-not $Values -or $View.Surround -or ($Values['VideoResW'] -as [double]) -le 2 * $View.One) { return $Values }
+    if (-not $Values -or -not $View -or $View.Surround -or -not (Test-LmuWide $Values $View)) { return $Values }
     $new = [ordered]@{}
     foreach ($key in $Values.Keys) { $new[$key] = $Values[$key] }
     $one = Get-OneScreenValues $View
@@ -4603,7 +4617,7 @@ function Enter-LmuTriples {
         if (-not $was) {
             # What you have now is what comes back later. Already set for triples by hand: then it is what you had
             # for one screen before that, if Race Mode knows it.
-            if (-not $good -or $view.Surround -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
+            if ($view.Surround -or -not (Test-LmuWide $now.Values $view) -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
         }
         $store.Single = Get-LmuSingle $store.Single $view
         if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
@@ -4643,6 +4657,7 @@ function Exit-LmuTriples {
         # Keep what was fine-tuned in LMU for next time.
         $size = "$($store.For)".Split('|')
         if ($size.Count -gt 1 -and (Test-TriplesIn $now.Values @{ Width = $size[0]; Height = $size[1]; Surround = ($size[2] -eq 'joined') })) { $store.Triples = $now.Values }
+        $store.Single = Get-LmuSingle $store.Single (Get-MainView)
         $next = Set-LmuScreen $now.Text $store.Single
         if ($next -cne $now.Text) {
             [void](Read-LmuScreen $next)
@@ -4974,11 +4989,14 @@ function Save-IrTuning($Store, $Now) {
     $Store.Triples = $tuned
 }
 
-# The same as for LMU: see Get-LmuSingle.
+# The same two as for LMU: see Test-LmuWide and Get-LmuSingle.
+function Test-IrWide($Values) {
+    $part = $(if ($Values['fullScreen'] -ne '0') { 'fullScreen' } else { 'windowed' })
+    return ($Values['NumMonitors'] -eq '3' -or ($Values["${part}Width"] -as [double]) -gt 4.4 * ($Values["${part}Height"] -as [double]))
+}
+
 function Get-IrSingle($Values, $Set, $View) {
-    if (-not $Values -or $View.Surround) { return $Values }
-    $wide = $(if ($Values['fullScreen'] -ne '0') { $Values['fullScreenWidth'] } else { $Values['windowedWidth'] })
-    if ($Values['NumMonitors'] -ne '3' -and ($wide -as [double]) -le 2 * $View.One) { return $Values }
+    if (-not $Values -or -not $View -or $View.Surround -or -not (Test-IrWide $Values)) { return $Values }
     $new = [ordered]@{}
     foreach ($key in $Values.Keys) { $new[$key] = $Values[$key] }
     $one = Get-IrOneScreen $Set $View
@@ -5011,7 +5029,7 @@ function Enter-IrTriples {
         $full = ($view.Surround -and $now.Values.fullScreen -ne '0' -and $now.Values.fullScreenWidth -eq "$($view.Width)")
         if (-not $was) {
             # The same as for LMU.
-            if (-not $good -or $view.Surround -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
+            if ($view.Surround -or -not (Test-IrWide $now.Values) -or -not $store.Single -or $store.File -ne $file) { $store.Single = $now.Values }
         }
         $store.Single = Get-IrSingle $store.Single $set $view
         if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
@@ -5034,7 +5052,7 @@ function Enter-IrTriples {
             if ($window) {
                 # It may have written the files while it closed.
                 $now = Read-IrFiles $file
-                if (-not $was -and -not (Test-IrIn $now.Values $view)) { $store.Single = Get-IrSingle $now.Values $set $view }
+                if (-not $was -and -not (Test-IrWide $now.Values)) { $store.Single = $now.Values }
                 $next = Get-IrNext $now $want
             }
             $before = Read-IrStore
@@ -5065,6 +5083,7 @@ function Exit-IrTriples {
         if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $true }      # not there, maybe only for now
         if (-not $store.Single) { throw "What you had for one screen was not kept. Your original is $(Split-Path -Leaf (Get-LmuOriginal $file)): in Setup, Configure triples, press Put my original back." }
         $now = Read-IrFiles $file
+        $store.Single = Get-IrSingle $store.Single $script:Triples (Get-MainView)
         if (-not (Get-IrNext $now $store.Single).Same) {
             $window = Close-IrWindow
             if ($window) { $now = Read-IrFiles $file }

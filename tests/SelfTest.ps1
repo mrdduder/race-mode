@@ -1859,7 +1859,28 @@ public static class RaceTestSize {
                     Switch-LmuScreens 'm1'
                     Switch-LmuScreens 'Monitor'
                     Assert-That ((Get-Text) -match 'VideoResW=2560\r' -and (Get-Text) -match 'SubViews=0\r') "From Surround ($width) to without: $(Get-Text)"
+                    # The same when the other mode is pressed first.
+                    Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                    Set-Text $three.Replace('VideoResW=7680', "VideoResW=$width")
+                    $script:Triples.Surround = $true
+                    $script:stRow = @(New-FakeRow | Select-Object -First 1)
+                    $script:stRow[0].Width = $width
+                    Switch-LmuScreens 'm1'
+                    $script:Triples.Surround = $false
+                    $script:stRow = @(New-FakeRow $false)
+                    Switch-LmuScreens 'Monitor'
+                    Assert-That ((Get-Text) -match 'VideoResW=2560\r' -and (Get-Text) -match 'SubViews=0\r') "Straight from Surround ($width) to one screen: $(Get-Text)"
+                    $script:stRow = @(New-FakeRow)
                 }
+                # Set wide by hand, but not quite right: your own one screen still comes back.
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
+                Set-Text $stIni
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Set-Text $three.Replace('SubViews=2', 'SubViews=0')
+                Switch-LmuScreens 'm1'
+                Switch-LmuScreens 'Monitor'
+                Assert-That ((Get-Text) -ceq $stIni) "Half set by hand, your one screen was lost: $(Get-Text)"
                 Set-Text $stIni
                 Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force
                 # Not set back when asked, changed by you, and allowed again: yours is left alone.
@@ -2371,7 +2392,6 @@ public static class RaceTestSize {
                 Assert-That ((Get-Line 'drivingCamFOV') -eq '155.000000') "Your own field of view was replaced: $(Get-Line 'drivingCamFOV')"
                 $script:Triples.Surround = $false
                 $script:stRow = @(New-FakeRow)
-                Switch-Triples 'm1'
                 Switch-Triples 'Monitor'
                 Assert-That ((Get-Line 'NumMonitors') -eq '1' -and (Get-Line 'windowedWidth') -eq '2560' -and [double](Get-Line 'drivingCamFOV') -lt 60) "From Surround to without: $(Get-Mon)"
                 Set-Both
