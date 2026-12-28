@@ -1,7 +1,7 @@
 # Race Mode style "Lap Data": live telemetry traces under three lap-data rows.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Lap Data 5.1'     # ends the names of this style's desktop icons
+$IconTag = 'Lap Data 5.1.1'     # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -660,7 +660,7 @@ $MainXaml = @'
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Lime}" VerticalAlignment="Center" Margin="0,2,12,0"/>
           <TextBlock Text="R&#x2009;A&#x2009;C&#x2009;E&#x2009;&#x2002;M&#x2009;O&#x2009;D&#x2009;E" FontFamily="{DynamicResource HeadFont}" FontSize="24" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
-          <TextBlock Text="5.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.1.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>

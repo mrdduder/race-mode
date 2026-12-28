@@ -251,6 +251,52 @@ Step 'Every desktop icon does its own thing through the program' {
         [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), $kept)
     }
 }
+Step 'A real screen change: the Start menu is restarted and comes back, and both logs are kept' {
+    $settings = Join-Path $home1 'Settings\settings.json'
+    $kept = [System.IO.File]::ReadAllText($settings)
+    # Which screen settings this PC has, asked of the app itself.
+    $ask = Join-Path $base 'ask.ps1'
+    Set-Content -LiteralPath $ask -Encoding UTF8 -Value "param([string]`$App) . `$App -NoShow; 'now ' + [RaceDisplay]::Current(); [RaceDisplay]::Modes() | ForEach-Object { 'mode ' + `$_ }"
+    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -STA -File $ask -App (Join-Path $home1 'RaceMode.ps1'))
+    $now = @($said | Where-Object { $_ -like 'now *' })[0] -replace '^now ', ''
+    $modes = @($said | Where-Object { $_ -like 'mode *' } | ForEach-Object { $_ -replace '^mode ', '' })
+    $other = @($modes | Where-Object { [int]$_.Split(',')[0] -ge 1024 -and $_.Split(',')[0] -ne $now.Split(',')[0] })[0]
+    Say "      Now $now, $($modes.Count) to choose from, other: $other"
+    Check ($now -and $other) "No other screen setting to try: $($said -join ' / ')"
+    function Get-Menu { @(Get-Process -Name 'StartMenuExperienceHost' -ErrorAction SilentlyContinue) }
+    function Open-StartMenu { [System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep -Seconds 4 }
+    if (-not (Get-Menu).Count) { Open-StartMenu; [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+    $hasMenu = (Get-Menu).Count -gt 0
+    Say "      Start menu running before: $hasMenu"
+    [System.IO.File]::WriteAllText($settings, ('{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "VR Gaming", "headset": true, "screen": "' + $other + '" }, "Monitor": { "name": "Monitor Gaming", "screen": "' + $now + '" } }, "apps": [], "checkUpdates": false, "closeAi": false, "closeVr": false }'))
+    try {
+        foreach ($pair in @('VR', $other), @('Monitor', $now)) {
+            $before = @(Get-Menu | ForEach-Object { $_.Id })
+            $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run $($pair[0]) -ErrorFile `"$note`"" -PassThru
+            Check ($run.WaitForExit(60000)) "$($pair[0]): the window stayed open. Log: $(Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw)"
+            $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+            Say "      $($pair[0]): $(($log -split '\r?\n' | Where-Object { $_ }) -join ' / ')"
+            Check ($log -match '(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  Screen: set to ') "$($pair[0]): the screen was not changed"
+            if (-not $hasMenu) { continue }
+            Check ($log -match 'Start menu: restarted') "$($pair[0]): the Start menu was not restarted"
+            Check (-not @(Get-Menu | Where-Object { $before -contains $_.Id }).Count) "$($pair[0]): the old Start menu is still there"
+            for ($i = 0; $i -lt 20 -and -not (Get-Menu).Count; $i++) { Start-Sleep -Milliseconds 500 }
+            Say "      Start menu back by itself: $((Get-Menu).Count -gt 0)"
+            Open-StartMenu
+            Save-Screen "start-menu-$($pair[0])"
+            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+            Check ((Get-Menu).Count -gt 0) "$($pair[0]): the Start menu did not come back"
+            Start-Sleep -Seconds 1
+        }
+        $earlier = @(Get-ChildItem -LiteralPath (Join-Path $home1 'Settings\Earlier logs') -File)
+        Say "      Kept: $($earlier.Name -join ', ')"
+        Check (@($earlier | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -like '*--- VR Gaming ---*' }).Count) 'The log of the switch before was not kept'
+        Check ($earlier.Count -le 10) "$($earlier.Count) logs were kept"
+    } finally {
+        Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
+        [System.IO.File]::WriteAllText($settings, $kept)
+    }
+}
 Step 'A missing file is explained' {
     $script = Join-Path $home1 'RaceMode.ps1'
     Move-Item -LiteralPath $script -Destination "$script.away"

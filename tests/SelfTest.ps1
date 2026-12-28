@@ -108,6 +108,9 @@ if ($stLoaded) {
     function Get-DoNotDisturb { return $script:stDnd }
     function Set-DoNotDisturb([string]$Id) { $script:stDnd = $Id; return $true }
     $QuietRunOnce = "HKCU:\Software\RaceModeTest-$PID"
+    # Nor is your Start menu.
+    $stRealStartMenu = ${function:Get-StartMenu}
+    function Get-StartMenu { return @() }
 
     # Nor are your speakers, your sims and their files.
     $stSoundAll = @(@{ Part = 'Out'; Id = 'spk'; Name = 'Desk speakers' }, @{ Part = 'Out'; Id = 'spk2'; Name = 'Other speakers' }, @{ Part = 'Out'; Id = 'hmd'; Name = 'Headset speakers' }, @{ Part = 'In'; Id = 'mic'; Name = 'Desk microphone' }, @{ Part = 'In'; Id = 'hmdmic'; Name = 'Headset microphone' })
@@ -284,8 +287,88 @@ if ($stLoaded) {
             [void][System.IO.Directory]::CreateDirectory($SettingsDir)
             $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
             Write-Log 'log file test line'
-            Assert-That ((Get-Content -LiteralPath $file -Raw) -like '*log file test line*') 'The log file did not get the line'
+            Assert-That ((Get-Content -LiteralPath $file -Raw) -match '(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  log file test line') 'The log file did not get the line with its time'
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+
+        Invoke-Case 'The ten logs before this one are kept, and empty ones are not' {
+            $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
+            $folder = [System.IO.Path]::Combine($SettingsDir, $EarlierLogs)
+            try {
+                Remove-Item -LiteralPath $file, $folder -Recurse -Force -ErrorAction SilentlyContinue
+                Start-Log
+                Assert-That (@(Get-Content -LiteralPath $file).Count -eq 1) 'A new log has more than its first line'
+                Start-Log
+                Assert-That (-not (Test-Path -LiteralPath $folder)) 'A log in which nothing was done was kept'
+                foreach ($number in 1..13) {
+                    Write-Log "switch number $number"
+                    (Get-Item -LiteralPath $file).LastWriteTime = [datetime]'2026-12-27 22:00:00' + [TimeSpan]::FromMinutes($number)
+                    Start-Log
+                }
+                $kept = @(Get-EarlierLogs)
+                Assert-That ($kept.Count -eq 10) "$($kept.Count) logs are kept"
+                Assert-That ($kept[0].Name -ceq '2026-12-27 22-13-00.txt' -and $kept[9].Name -ceq '2026-12-27 22-04-00.txt') "Kept: $($kept.Name -join ', ')"
+                Assert-That ((Get-Content -LiteralPath $kept[0].FullName -Raw) -like "Race Mode $AppVersion, 2*switch number 13*") 'The newest one is not whole'
+                # A file of your own in that folder is left alone.
+                Set-Content -LiteralPath (Join-Path $folder 'my notes.txt') -Value 'mine'
+                Write-Log 'one more'
+                Start-Log
+                Assert-That (Test-Path -LiteralPath (Join-Path $folder 'my notes.txt')) 'A file of your own was deleted'
+                # Said while the settings folder is still being looked for: in the new log, not the old one.
+                Write-Log 'from before'
+                $script:LogHeld = @()
+                Write-Log 'said early'
+                Assert-That ((Get-Content -LiteralPath $file -Raw) -notlike '*said early*') 'An early line went to the old log'
+                Start-Log
+                $now = Get-Content -LiteralPath $file -Raw
+                Assert-That ($now -like 'Race Mode*said early*' -and $now -notlike '*from before*') "The new log: $now"
+                # Another window has the log open: nothing is lost.
+                Write-Log 'other window'
+                $open = [System.IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+                try { Start-Log } finally { $open.Dispose() }
+                $now = Get-Content -LiteralPath $file -Raw
+                Assert-That ($now -like '*other window*Race Mode*') "With the log open elsewhere: $now"
+            } finally {
+                $script:LogHeld = $null
+                Remove-Item -LiteralPath $file, $folder -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Invoke-Case 'The Start menu is restarted once after a screen change, and only then' {
+            $script:stKilled = 0
+            $stand = New-Object psobject
+            $stand | Add-Member ScriptMethod Kill { $script:stKilled++ }
+            $stand | Add-Member ScriptMethod WaitForExit { param($Wait) return $true }
+            function Get-StartMenu { return $stand }
+            $script:ScreenChanged = $false
+            try {
+                # Nothing to change: it is left alone.
+                foreach ($want in @{ Screen = ''; Scale = '' }, @{ Screen = (Get-CurrentScreen); Scale = '' }) {
+                    Assert-That ((Set-RigDisplay $want) -eq $true) 'It says the screen is not right'
+                }
+                Assert-That ($script:stKilled -eq 0) 'It was restarted without a screen change'
+                # A side screen was switched before: once, and the answer stays the same.
+                $script:ScreenChanged = $true
+                $said = @(Set-RigDisplay @{ Screen = ''; Scale = '' })
+                Assert-That ($said.Count -eq 1 -and $said[0] -eq $true) "Set-RigDisplay answered: $($said -join ', ')"
+                [void](Set-RigDisplay @{ Screen = ''; Scale = '' })
+                Assert-That ($script:stKilled -eq 1) "Restarted $($script:stKilled) time(s)"
+                # Also when the main screen could not be set.
+                $script:ScreenChanged = $true
+                $script:Problems = 0
+                Assert-That ((Set-RigDisplay @{ Screen = '1,1,1'; Scale = '' }) -eq $false) 'An impossible screen was accepted'
+                Assert-That ($script:stKilled -eq 2) 'It was not restarted after a problem'
+                # Windows says no: that is no reason to stop.
+                $stand | Add-Member ScriptMethod Kill { throw 'Access is denied' } -Force
+                $script:ScreenChanged = $true
+                $script:Problems = 0
+                Assert-That ((Set-RigDisplay @{ Screen = ''; Scale = '' }) -eq $true -and $script:Problems -eq 0) 'A Start menu that stays open counted as a problem'
+                # No Start menu at all, and the real way to find it.
+                function Get-StartMenu { return @() }
+                $script:ScreenChanged = $true
+                Assert-That ((Set-RigDisplay @{ Screen = ''; Scale = '' }) -eq $true) 'Without a Start menu it went wrong'
+                foreach ($proc in @(& $stRealStartMenu)) { Assert-That ($proc.ProcessName -eq 'StartMenuExperienceHost') "Found $($proc.ProcessName)" }
+            } finally { $script:ScreenChanged = $false; $script:Problems = 0 }
         }
 
         Invoke-Case 'Connected screens can be listed (nothing is switched)' {
@@ -1661,6 +1744,8 @@ public static class RaceTestSize {
             # Your name can be in the name of a device, so the problem report leaves those out.
             $log = Hide-SoundNames "Sound: Headset speakers`r`nWindows default microphone is back: Ians AirPods`r`nHeadset speakers isn't connected"
             Assert-That ($log -notlike '*Headset speakers*' -and $log -notlike '*AirPods*') "In the report: $log"
+            $log = Hide-SoundNames "2026-12-27 22:31:05  Ians AirPods isn't connected, so it was left"
+            Assert-That ($log -ceq "2026-12-27 22:31:05  (sound device) isn't connected, so it was left") "With its time: $log"
             Restore-ModeSound
             Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
             Reset-Screens
@@ -1845,14 +1930,20 @@ public static class RaceTestSize {
             $script:ReportFolder = $stTemp
             try {
                 Set-Content -LiteralPath (Join-Path $SettingsDir 'last-run-log.txt') -Value "Found $env:USERPROFILE\Documents\x.exe on $env:COMPUTERNAME"
+                [void][System.IO.Directory]::CreateDirectory((Join-Path $SettingsDir $EarlierLogs))
+                Set-Content -LiteralPath (Join-Path $SettingsDir "$EarlierLogs\2026-12-27 22-31-00.txt") -Value "Earlier $env:USERPROFILE\Documents\y.exe on $env:COMPUTERNAME"
                 $zip = New-ProblemReport
                 Assert-That (Test-Path -LiteralPath $zip) 'No zip was made'
                 $out = Join-Path $stTemp 'report-open'
                 Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
-                $all = (Get-ChildItem -LiteralPath $out -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join ' '
+                $all = (Get-ChildItem -LiteralPath $out -File -Recurse | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join ' '
                 Assert-That ($all -notlike "*$env:USERPROFILE*") 'The user folder is in the report'
+                Assert-That ($all -like '*Earlier C:\Users\USER\Documents\y.exe on PC*') 'The earlier logs are not in the report, or not without your name'
                 Assert-That (Test-Path -LiteralPath (Join-Path $out 'pc.txt')) 'No PC details'
-            } finally { $script:ReportFolder = '' }
+            } finally {
+                $script:ReportFolder = ''
+                Remove-Item -LiteralPath (Join-Path $SettingsDir $EarlierLogs) -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
 
         Invoke-Case 'Only a newer release counts, and downloads only come from this project' {
@@ -1869,7 +1960,7 @@ public static class RaceTestSize {
             foreach ($tag in 'v3.0', '3.0.0', 'v2.0', 'v0.1', 'latest') {
                 Assert-That ($null -eq (Get-UpdateInfo (New-Release $tag $url) '3.0')) "$tag counted as newer"
             }
-            foreach ($tag in 'v3.0.1', 'V4', 'v10.0') {
+            foreach ($tag in 'v3.0.1', 'v3.1.1', 'V4', 'v10.0') {
                 Assert-That (Get-UpdateInfo (New-Release $tag $url) '3.0') "$tag was not seen as newer"
             }
             $got = Get-UpdateInfo (New-Release 'v3.1' 'https://example.com/RaceMode-9.zip') '3.0'

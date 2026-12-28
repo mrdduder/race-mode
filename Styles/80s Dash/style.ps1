@@ -1,7 +1,7 @@
 # Race Mode style "80s Dash": an 80s digital instrument cluster. The lit bars follow each mode's refresh rate.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = '80s Dash 5.1'     # ends the names of this style's desktop icons
+$IconTag = '80s Dash 5.1.1'     # ends the names of this style's desktop icons
 $ModeCaps = $true               # mode names in capitals
 
 $ThemeXaml = @{
@@ -668,7 +668,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="52" Margin="0">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="26" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="5.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.1.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="26" FontStyle="Italic" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>

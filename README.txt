@@ -1,10 +1,10 @@
-RACE MODE 5.1
+RACE MODE 5.1.1
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.1.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.1.1.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -125,7 +125,7 @@ In Setup > Options:
 
 REPORT A PROBLEM
 The button on the main screen puts a zip on your Desktop with your PC's main
-parts, your last activity log and your Race Mode settings, with your user name,
+parts, your last activity logs and your Race Mode settings, with your user name,
 PC name and the names of your sound devices taken out. Nothing is sent. Look
 through it, then attach it in Discord.
 
@@ -351,7 +351,8 @@ YOUR SETTINGS
 Saved in Documents > RaceMode > Settings, so everything stays together. That
 folder appears the first time you open Race Mode.
 What Race Mode did last time is kept in last-run-log.txt in that folder, in case the
-window closed before you could read it.
+window closed before you could read it. Every line has its date and time. The ten
+logs before it are in the "Earlier logs" folder next to it.
 
 To start fresh and see the first-time setup again: close Race Mode, delete the
 "Settings" folder, and open Race Mode.

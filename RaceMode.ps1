@@ -1,4 +1,4 @@
-# Race Mode 5.1 - one click switches between VR and monitor sim racing.
+# Race Mode 5.1.1 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.1'
+$AppVersion = '5.1.1'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -882,6 +882,7 @@ $OtherSettingsDirs = @(
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
     'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json')
 $LmuBackups = 'LMU backups'
+$EarlierLogs = 'Earlier logs'     # the folder with the logs from before the last one
 
 $Apps = @{}                 # the apps in use, filled by Import-Settings
 $Screens = @{}              # per mode: Name, Icon, Headset, Screen "w,h,hz", Scale, Sim ('' = leave alone), Profiles, Off
@@ -912,15 +913,50 @@ function Update-Ui {
     }
 }
 
+# The date and time the way they are written in the log, the same in every country.
+function Get-LogTime([datetime]$When = (Get-Date), [string]$Format = 'yyyy-MM-dd HH:mm:ss') { return $When.ToString($Format, [System.Globalization.CultureInfo]::InvariantCulture) }
+
+$script:LogHeld = $null       # lines from before the log of this run has been started
+
 function Write-Log([string]$Text) {
     # Also kept in a file, because the window closes by itself when a shortcut has finished.
-    try { Add-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value $Text -Encoding UTF8 } catch { }
+    $line = "$(Get-LogTime)  $Text"
+    if ($null -ne $script:LogHeld) { $script:LogHeld += $line }
+    else { try { Add-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value $line -Encoding UTF8 } catch { } }
     if ($script:Ui) {
         if ($script:Ui.PinHelp.Visibility -eq 'Visible') { Set-PinHelp $false }
         $script:Ui.LogBox.AppendText($Text + [Environment]::NewLine)
         $script:Ui.LogBox.ScrollToEnd()
         Update-Ui
     }
+}
+
+# Starts the log of this run. The one from before is kept, named after when it was last written
+# to, unless nothing was done in it. The ten newest are kept.
+function Start-Log {
+    $held = @($script:LogHeld | Where-Object { $_ })
+    $script:LogHeld = $null
+    $file = [System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')
+    $lines = @("Race Mode $AppVersion, $(Get-LogTime)") + $held
+    try {
+        if ((Test-Path -LiteralPath $file) -and @(Get-Content -LiteralPath $file -Encoding UTF8 | Where-Object { $_.Trim() }).Count -gt 1) {
+            $folder = [System.IO.Path]::Combine($SettingsDir, $EarlierLogs)
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            $name = "$(Get-LogTime (Get-Item -LiteralPath $file).LastWriteTime 'yyyy-MM-dd HH-mm-ss').txt"
+            Move-Item -LiteralPath $file -Destination ([System.IO.Path]::Combine($folder, $name)) -Force -ErrorAction Stop
+            Get-EarlierLogs | Select-Object -Skip 10 | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+        Set-Content -LiteralPath $file -Value $lines -Encoding UTF8 -ErrorAction Stop
+    } catch {
+        # Another Race Mode window is writing in it just now: go on in the same file, so nothing is lost.
+        try { Add-Content -LiteralPath $file -Value $lines -Encoding UTF8 } catch { }
+    }
+}
+
+# The logs from before this one, newest first.
+function Get-EarlierLogs {
+    Get-ChildItem -LiteralPath ([System.IO.Path]::Combine($SettingsDir, $EarlierLogs)) -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.txt$' } | Sort-Object -Property Name -Descending
 }
 
 function Write-Problem([string]$Text) {
@@ -1597,7 +1633,7 @@ function Initialize-SettingsFolder {
     foreach ($old in @($places | Select-Object -Skip ($use + 1))) {
         try {
             if (-not (Test-Path -LiteralPath $old)) { continue }
-            $folders = $LmuBackups, $SimGfxBackups, $BackupKept
+            $folders = $LmuBackups, $SimGfxBackups, $BackupKept, $EarlierLogs
             $names = @($SavedFiles) + @($SimGfxFiles) + @(foreach ($folder in $folders) {
                 Get-ChildItem -LiteralPath (Join-Path $old $folder) -File -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $folder $_.Name }
             })
@@ -3557,11 +3593,32 @@ function Format-Screen([string]$Screen) {
     return "$w x $h  at $hz Hz"
 }
 
+# Windows tells the Start menu about every screen change, but now and then that gets lost, and its
+# text and icons then come up at the wrong size. Started again, it reads the size afresh. Windows
+# opens it again by itself, and nothing else is touched.
+$script:ScreenChanged = $false      # a screen or its scaling was changed since the Start menu was last restarted
+
+function Get-StartMenu {
+    $session = (Get-Process -Id $PID).SessionId
+    return @(Get-Process -Name 'StartMenuExperienceHost' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
+}
+
+function Update-StartMenu {
+    if (-not $script:ScreenChanged) { return }
+    $script:ScreenChanged = $false
+    try {
+        $menu = @(Get-StartMenu)
+        if (-not $menu.Count) { Write-Log 'Start menu: not running, so it was not restarted'; return }
+        foreach ($proc in $menu) { $proc.Kill(); [void]$proc.WaitForExit(2000) }
+        Write-Log 'Start menu: restarted, so it has the right size'
+    } catch { Write-Log "Start menu: Windows did not let it restart. $($_.Exception.Message)" }
+}
+
 function Set-RigScale([int]$Percent) {
     try {
         $name = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
         if ([RaceScale]::Current($name) -eq $Percent) { Write-Log "Scaling: already $Percent%"; return $true }
-        if ([RaceScale]::Set($name, $Percent)) { Write-Log "Scaling: set to $Percent%"; Wait-Seconds 3; return $true }
+        if ([RaceScale]::Set($name, $Percent)) { $script:ScreenChanged = $true; Write-Log "Scaling: set to $Percent%"; Wait-Seconds 3; return $true }
     } catch { Write-Log "Scaling: $($_.Exception.Message)" }
     Write-Problem "Scaling: could NOT set $Percent%. Set it by hand."
     return $false
@@ -3623,6 +3680,7 @@ function Set-RigScreens([string]$ModeName) {
     try {
         $result = [RaceScreens]::Switch([string[]]$change.On, [string[]]$change.Off)
         if ($result -ne 0) { Write-Problem "Side screens: could NOT switch $what (code $result). Use Windows display settings."; return $false }
+        $script:ScreenChanged = $true
         Wait-Seconds 4
         $after = Get-ScreenChange @(Get-ScreenList) $ModeName
         if ($after.Off.Count + $after.On.Count) { Write-Problem "Side screens: Windows did not switch every screen ($what)."; return $false }
@@ -3687,8 +3745,13 @@ $NumberXaml = @'
 '@
 $script:NumberWindows = @()
 
-# Returns $true if the main screen ends up as the mode asks.
+# Returns $true if the main screen ends up as the mode asks. Always comes after Set-RigScreens, so
+# the Start menu is restarted once, when every screen is the way it will stay.
 function Set-RigDisplay($Want) {
+    try { return (Set-MainScreen $Want) } finally { Update-StartMenu }
+}
+
+function Set-MainScreen($Want) {
     if (-not $Want.Screen -and -not $Want.Scale) { Write-Log 'Screen: left as it is'; return $true }
     if ($Want.Screen) {
         $label = Format-Screen $Want.Screen
@@ -3701,6 +3764,7 @@ function Set-RigDisplay($Want) {
                 Write-Problem "Screen: could NOT set $label (code $result). Check Setup."
                 return $false
             }
+            $script:ScreenChanged = $true
             Write-Log "Screen: set to $label"
             Wait-Seconds 5
         }
@@ -5554,7 +5618,7 @@ function Hide-SoundNames([string]$Text) {
         foreach ($way in $name, (ConvertTo-Json -InputObject $name).Trim('"')) { $Text = $Text.Replace($way, '(sound device)') }
     }
     return ($Text -creplace '((Sound|Microphone|(sound|microphone) is back): )[^\r\n]+', '$1(sound device)' `
-        -creplace "(?m)^.+(?= isn't connected)", '(sound device)' -creplace '(?m)(did not change the (sound|microphone) to ).+?(?=, so it was left)', '$1(sound device)')
+        -creplace "(?m)^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  )?.+(?= isn't connected)", '$1(sound device)' -creplace '(?m)(did not change the (sound|microphone) to ).+?(?=, so it was left)', '$1(sound device)')
 }
 
 function New-ProblemReport {
@@ -5571,7 +5635,8 @@ function New-ProblemReport {
     try {
         [void][System.IO.Directory]::CreateDirectory($work)
         Set-Content -LiteralPath ([System.IO.Path]::Combine($work, 'pc.txt')) -Value (Hide-Personal ($info -join [Environment]::NewLine)) -Encoding UTF8
-        foreach ($name in 'last-run-log.txt', 'settings.json') {
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($work, $EarlierLogs))
+        foreach ($name in @('last-run-log.txt', 'settings.json') + @(Get-EarlierLogs | ForEach-Object { [System.IO.Path]::Combine($EarlierLogs, $_.Name) })) {
             $from = [System.IO.Path]::Combine($SettingsDir, $name)
             if (-not (Test-Path -LiteralPath $from)) { continue }
             Set-Content -LiteralPath ([System.IO.Path]::Combine($work, $name)) -Value (Hide-Personal (Hide-SoundNames (Get-Content -LiteralPath $from -Raw -Encoding UTF8))) -Encoding UTF8
@@ -8500,7 +8565,7 @@ if ($windowIcon) { $script:Window.Icon = $windowIcon }
 # What shows when you point at something. The styles have the rest.
 $Tips = @{
     SetupButton     = "Your modes, their screens and apps, and the options"
-    ReportButton    = "Puts a zip on your desktop with your settings and the last log, without your name in it.`nNothing is sent."
+    ReportButton    = "Puts a zip on your desktop with your settings and the last logs, without your name in it.`nNothing is sent."
     AppsTab         = "Your racing apps. Lit up = running.`nStart, restart or close each one here."
     LogTab          = "What Race Mode did, step by step. Look here when something did not work."
     ModeNameBox     = "Shows on the main screen, and is the name of this mode's desktop icon"
@@ -8644,8 +8709,8 @@ $script:Window.Add_ContentRendered({
         $script:Ui.HomePage.IsEnabled = $false   # no clicks until the apps are known
         Update-Ui
         try {
-            Initialize-SettingsFolder
-            try { Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Value "Race Mode $AppVersion, $(Get-Date)" -Encoding UTF8 } catch { }
+            $script:LogHeld = @()
+            try { Initialize-SettingsFolder } finally { Start-Log }
             Import-Settings
             Import-QuietPicks
             Repair-Quiet
