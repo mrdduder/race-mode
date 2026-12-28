@@ -9917,7 +9917,7 @@ function Complete-Triples($Before) {
             foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { if ($null -eq $script:Triples[$part]) { $script:Triples[$part] = $Before[$part] } }
             $script:Triples[$(if ($sim -eq 'LMU') { 'Allow' } else { 'IrAllow' })] = $true
             Save-Triples $script:Triples
-            Show-Note "$sim could not be set back$(if ($done) { ', because its settings file is not there now' } else { '. The Log says why' }). Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
+            Show-Note "$sim could not be set back$(if ($done) { ', because its settings file is not there now' } else { '. The Activity tab says why' }). Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
         }
     }
     $new = (($script:Triples.Allow -and -not $script:Triples.Told) -or ($script:Triples.IrAllow -and -not $script:Triples.IrTold))
@@ -10520,7 +10520,7 @@ $Tips = @{
     TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."
     TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nVR has a file of its own, which is never touched."
-    TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Press Done and Save, then send a problem report, and it can be added."
+    TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Press Done and Save, then Report a problem, and post the zip in the Discord. Then it can be added."
     TriplesMaker    = "Puts the maker's size and bezel back in"
     TriplesSize     = "Of the picture itself, corner to corner. All three have to be the same."
     TriplesDistance = "From your eyes to the middle of the center screen, sitting the way you race"
