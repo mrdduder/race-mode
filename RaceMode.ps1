@@ -4248,7 +4248,7 @@ function ConvertTo-Triples($Saved) {
     foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { $new[$part] = Read-TriplesNumber $Saved.$part $part }
     if (Test-LmuIniPath $Saved.file) { $new.File = $Saved.file }
     if (Test-IrPath $Saved.iracingFile) { $new.IrFile = $Saved.iracingFile }
-    if ($Saved.monitor -is [string] -and ($Saved.monitor -ceq 'none' -or @(Get-MonitorList | Where-Object { $_.Title -ceq $Saved.monitor }).Count)) { $new.Monitor = $Saved.monitor }
+    if ($Saved.monitor -is [string] -and $Saved.monitor -and ($Saved.monitor -ceq 'none' -or @(Get-MonitorList | Where-Object { $_.Title -ceq $Saved.monitor }).Count)) { $new.Monitor = $Saved.monitor }
     $new.Cm = ($Saved.cm -eq $true)
     $new.Surround = ($Saved.surround -eq $true)
     $new.Told = ($Saved.told -eq $true)
