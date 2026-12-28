@@ -4342,11 +4342,11 @@ function Enter-LmuTriples {
         $for = "$($view.Width)|$($view.Height)|$(if ($view.Surround) { 'joined' } else { 'apart' })|" + (@('Size', 'Distance', 'Angle', 'Gap' | ForEach-Object { Format-Plain $set[$_] }) -join '|')
         $want = Get-TriplesValues $set $view
         # With Surround, someone whose LMU fills the wide screen already keeps the window mode they chose.
-        if ($view.Surround -and $now.Values.VideoResW -eq "$($view.Width)") { foreach ($key in 'WindowedMode', 'Borderless') { $want[$key] = $now.Values[$key] } }
+        if ($view.Surround -and -not $was -and $now.Values.VideoResW -eq "$($view.Width)") { foreach ($key in 'WindowedMode', 'Borderless') { $want[$key] = $now.Values[$key] } }
         if (-not $was) {
             # What you have now is what comes back later.
             $store.Single = $now.Values
-            if ($good) {
+            if ($good -and -not $view.Surround) {
                 # Already set for triples by hand. Then there is nothing of yours for one screen yet.
                 $store.Single = [ordered]@{}
                 foreach ($key in $now.Values.Keys) { $store.Single[$key] = $now.Values[$key] }
@@ -8562,19 +8562,19 @@ $TriplesXaml = @'
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <StackPanel>
-            <TextBlock Text="Monitor size, inches" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <TextBlock Text="Monitor size, inches" Foreground="{DynamicResource Soft}" FontSize="12.5" MinHeight="18" Margin="2,0,0,1"/>
             <Border x:Name="TriplesFrame1"><TextBox x:Name="TriplesSize" MaxLength="6"/></Border>
           </StackPanel>
           <StackPanel Grid.Column="2">
-            <TextBlock x:Name="TriplesDistanceLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <TextBlock x:Name="TriplesDistanceLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" MinHeight="18" Margin="2,0,0,1"/>
             <Border x:Name="TriplesFrame2"><TextBox x:Name="TriplesDistance" MaxLength="6"/></Border>
           </StackPanel>
           <StackPanel Grid.Row="1" Margin="0,8,0,0">
-            <TextBlock Text="Side screen angle, degrees" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <TextBlock Text="Side screen angle, degrees" Foreground="{DynamicResource Soft}" FontSize="12.5" MinHeight="18" Margin="2,0,0,1"/>
             <Border x:Name="TriplesFrame3"><TextBox x:Name="TriplesAngle" MaxLength="6"/></Border>
           </StackPanel>
           <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0">
-            <TextBlock x:Name="TriplesGapLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <TextBlock x:Name="TriplesGapLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" MinHeight="18" Margin="2,0,0,1"/>
             <Border x:Name="TriplesFrame4"><TextBox x:Name="TriplesGap" MaxLength="6"/></Border>
           </StackPanel>
         </Grid>
@@ -8666,6 +8666,15 @@ $TriplesBoxes = [ordered]@{ Size = 'TriplesSize'; Distance = 'TriplesDistance'; 
 # How much one of what you see is, in what is kept (cm).
 function Get-TriplesUnit([string]$Part) { if (($Part -eq 'Distance' -or $Part -eq 'Gap') -and -not $script:TriplesDraft.Cm) { return 2.54 } else { return 1.0 } }
 
+# One of two choices. Where a style gives buttons on a panel another color, the one that is off has that too.
+function Set-TriplesPick([string]$Name, [bool]$On) {
+    $back = [System.Windows.Controls.Control]::BackgroundProperty
+    $button = $script:Ui[$Name]
+    $button.Tag = $(if ($On) { 'On' } else { '' })
+    $button.ClearValue($back)
+    if (-not $On) { Copy-Look $script:Ui.BackupButton $button @($back) }
+}
+
 function Show-TriplesNumbers {
     $script:TriplesLoading = $true
     try {
@@ -8677,10 +8686,10 @@ function Show-TriplesNumbers {
             $script:Ui[$TriplesBoxes[$part]].Text = $text
         }
         $unit = $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inches' })
-        $script:Ui.TriplesDistanceLabel.Text = "Eyes to center screen, $unit"
+        $script:Ui.TriplesDistanceLabel.Text = "Eye distance, $unit"
         $script:Ui.TriplesGapLabel.Text = "Bezel gap, $unit"
-        $script:Ui.TriplesCm.Tag = $(if ($script:TriplesDraft.Cm) { 'On' } else { '' })
-        $script:Ui.TriplesInch.Tag = $(if ($script:TriplesDraft.Cm) { '' } else { 'On' })
+        Set-TriplesPick 'TriplesCm' $script:TriplesDraft.Cm
+        Set-TriplesPick 'TriplesInch' (-not $script:TriplesDraft.Cm)
     } finally { $script:TriplesLoading = $false }
 }
 
@@ -8776,8 +8785,8 @@ function New-TriplesTick([string]$Id, [string]$Text, [bool]$On) {
 function Set-TriplesJoined([bool]$On) {
     $script:TriplesDraft.Surround = $On
     $script:TriplesView = Get-TripleView @($script:ScreenList) $On
-    $script:Ui.TriplesJoined.Tag = $(if ($On) { 'On' } else { '' })
-    $script:Ui.TriplesApart.Tag = $(if ($On) { '' } else { 'On' })
+    Set-TriplesPick 'TriplesJoined' $On
+    Set-TriplesPick 'TriplesApart' (-not $On)
     $script:Ui.TriplesSidesOff.Visibility = $(if (@(Get-TriplesSides).Count) { 'Visible' } else { 'Collapsed' })
 }
 
@@ -8909,7 +8918,7 @@ function Get-TriplesHelp {
         $(if ($joined) { '2.  Set Window Mode to Borderless. With Surround that fills all three screens.' }
           else { "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture across three screens." })
         "3.  Pick the resolution for your triples: $size.`n     Press Apply. Not in the list? Restart LMU."
-        '4.  Turn Multiview on and press Apply. Side screens that look stretched mean it is off.'
+        "4.  Turn Multiview on and press Apply.`n     Side screens that look stretched mean it is off."
         'To fine-tune on track, press Ctrl + = or Ctrl + Shift + =. The key is Triple Screen Config, in LMU''s Controls. Race Mode remembers what you set there.'
     )
 }
@@ -8962,7 +8971,7 @@ function Complete-Triples($Before) {
         }
         return
     }
-    if ($script:Triples.Told -or -not @($ModeNames | Where-Object { $Screens[$_].Triples }).Count) { return }
+    if ($script:Triples.Told -or $script:VrOn -or -not @($ModeNames | Where-Object { $Screens[$_].Triples }).Count) { return }
     $script:TriplesView = Get-TripleView
     $script:Triples.Told = $true
     Save-Triples $script:Triples
