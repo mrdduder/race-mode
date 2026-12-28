@@ -9235,7 +9235,7 @@ function Test-TriplesOriginal([string]$File) { return [bool]($File -and (Test-Pa
 function Show-TriplesFile {
     foreach ($one in @{ File = $script:TriplesFile; Path = 'TriplesPath'; Browse = 'TriplesBrowse'; Sim = 'LMU' }, @{ File = $script:TriplesIrFile; Path = 'TriplesIrPath'; Browse = 'TriplesIrBrowse'; Sim = 'iRacing' }) {
         $script:Ui[$one.Path].Text = $(if ($one.File) { $one.File } else { "Not found. Start $($one.Sim) once$(if ($one.Sim -eq 'iRacing') { ' on your monitor' }), or show Race Mode where its settings file is." })
-        $script:Ui[$one.Browse].Content = $(if ($one.File) { 'Pick another one' } else { 'Show where it is' })
+        $script:Ui[$one.Browse].Content = $(if ($one.File) { 'Pick another file' } else { 'Show where it is' })
     }
     $script:Ui.TriplesKept.Text = 'Nothing is edited without these ticks. Your original is saved first, next to the file, with _old behind its name.'
     $script:Ui.TriplesOriginal.Visibility = $(if ((Test-TriplesOriginal $script:TriplesFile) -or (Test-TriplesOriginal $script:TriplesIrFile)) { 'Visible' } else { 'Collapsed' })
@@ -9305,6 +9305,11 @@ function Open-TriplesPage {
     $script:TriplesSidesWas = [bool]($sides.Count -and $others.Count -and -not @($others | Where-Object { $draft = $script:Drafts[$_]; @($sides | Where-Object { $draft.Chips[$_] }).Count }).Count)
     $script:Ui.TriplesSidesOff.IsChecked = $script:TriplesSidesWas
     Show-SetupPart 'TriplesPage'
+    # Four whole rows show, however tall they are in this style.
+    $script:Ui.TriplesModes.UpdateLayout()
+    $row = [double]0
+    foreach ($tick in $script:Ui.TriplesModes.Children) { $row = [math]::Max($row, $tick.ActualHeight + 6) }
+    if ($row -gt 6) { $script:Ui.TriplesModeScroll.MaxHeight = 4 * $row }
 }
 
 function Select-LmuIni {
@@ -9447,10 +9452,11 @@ function Get-TriplesHelp([string]$Sim = 'LMU') {
     if ($Sim -eq 'iRacing') {
         return @(
             'Race Mode opens iRacing across all three screens and fills in your numbers. To finish, do this once in iRacing:'
-            '1.  Start a test session, then open Settings, Display and scroll to Monitor.'
-            "2.  Check that Monitor Type is 3 Flat Screens and Render scene using 3 projections is on.`n     Curved monitors? Pick 3 Curved Screens."
-            "3.  Press Compute, next to your viewing distance.`n     iRacing then checks the field of view."
-            "4.  NVIDIA card? Turn on Simultaneous`n     Multi-Projection for more frames."
+            "1.  Start a test session and open Settings.`n     Go to Display, then scroll to Monitor."
+            "2.  Check that Monitor Type is 3 Flat Screens.`n     Curved monitors? Pick 3 Curved Screens."
+            "3.  Check that this is on:`n     Render scene using 3 projections."
+            "4.  Press Compute, next to your viewing distance.`n     iRacing then checks the field of view."
+            "5.  NVIDIA card? Turn on Simultaneous`n     Multi-Projection for more frames."
             'What you change there is remembered for triples. Your single screen keeps its own field of view.'
         )
     }
@@ -9461,7 +9467,7 @@ function Get-TriplesHelp([string]$Sim = 'LMU') {
         'Race Mode fills in LMU''s settings. If LMU does not open across all three screens, do this once in LMU:'
         '1.  Open Settings, then Graphics.'
         $(if ($joined) { '2.  Set Window Mode to Borderless. With Surround that fills all three screens.' }
-          else { "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture across three screens." })
+          else { "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture." })
         "3.  Pick the resolution for your triples: $size.`n     Press Apply. Not in the list? Restart LMU."
         "4.  Turn Multiview on and press Apply.`n     Side screens that look stretched mean it is off."
         'To fine-tune on track, press Ctrl + = or Ctrl + Shift + =. The key is Triple Screen Config, in LMU''s Controls. Race Mode remembers what you set there.'
