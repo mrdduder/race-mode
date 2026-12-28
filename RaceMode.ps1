@@ -5383,7 +5383,7 @@ $ShareChoiceXaml = @'
         Title="Share a mode" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
   <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
-    <StackPanel Width="380">
+    <StackPanel Width="430">
       <TextBlock Text="Share a mode" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
       <TextBlock Text="Which one? The file leaves out your name and folders." FontSize="14" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource Text}"/>
       <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto">

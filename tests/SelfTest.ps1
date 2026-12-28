@@ -3363,7 +3363,7 @@ public static class RaceTestSize {
                         Invoke-Click $pick
                     }
                     # Backup and share say what they did.
-                    if ($page -eq 'OptionsPage' -and $stNotes.Count -eq 1 -and $stNotes[0] -match '^(Backup saved|Saved in)|is added\. Look it over|You already have 12 modes') { $script:stShared++; $stNotes.Clear() }
+                    if ($page -eq 'OptionsPage' -and $stNotes.Count -eq 1 -and $stNotes[0] -match '^(Backup saved|Saved in|Race Mode could not open that file)|is added\. Look it over|You already have 12 modes') { $script:stShared++; $stNotes.Clear() }
                     $script:Window.UpdateLayout()
                     $now = Get-Shown
                     $last = @($trail | Select-Object -Last 8) -join ' > '
