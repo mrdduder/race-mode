@@ -2283,6 +2283,123 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'The monitor list: every line makes sense, and a monitor is found by the name it gives itself' {
+            $list = @(Get-MonitorList)
+            Assert-That ($list.Count -ge 80) "Only $($list.Count)"
+            Assert-That (@($list | ForEach-Object { $_.Title } | Select-Object -Unique).Count -eq $list.Count) 'A monitor is in it twice'
+            foreach ($one in $list) {
+                Assert-That ($one.Inches -gt 23 -and $one.Inches -lt 50 -and $one.Gap -gt 0.3 -and $one.Gap -lt 2) "$($one.Title): $($one.Inches) inches, $($one.Gap) cm"
+                Assert-That (@($one.Names | Where-Object { $_.Length -lt 3 }).Count -eq 0) "$($one.Title) has no name"
+                foreach ($name in $one.Names) { Assert-That (@($list | Where-Object { $_.Names -ccontains $name }).Count -eq 1) "Two are called $name" }
+            }
+            foreach ($pair in @('GO27Q24G', 'Gigabyte GO27Q24G'), @('AORUS FI27Q-X', 'Gigabyte AORUS FI27Q-X'), @('DELL S2721DGF', 'Dell S2721DGF'), @('PG27AQDM', 'ASUS ROG PG27AQDM'), @('BenQ EX2710Q', 'BenQ MOBIUZ EX2710Q'),
+                @('MAG274QRF-QD', 'MSI MAG 274QRF-QD'), @('VX2758A-2K', 'ViewSonic VX2758A-2K-PRO'), @('M27Q', 'Gigabyte M27Q')) {
+                Assert-That ((Find-ListedMonitor $pair[0] 31.5).Title -ceq $pair[1]) "$($pair[0]) is taken for '$((Find-ListedMonitor $pair[0] 31.5).Title)'"
+            }
+            foreach ($name in 'M27Q X', 'M27Q P', 'G27QC', 'LG ULTRAGEAR', 'Q27G4N', 'XB273U', 'Generic PnP Monitor', '27', '') { Assert-That (-not (Find-ListedMonitor $name 27)) "$name is taken for $((Find-ListedMonitor $name 27).Title)" }
+            Assert-That ((Find-ListedMonitor 'Odyssey G70B' 31.5) -and -not (Find-ListedMonitor 'Odyssey G70B' 27.8)) 'A name for two sizes'
+            # What a monitor says about itself, made up here.
+            $edid = New-Object byte[] 128
+            foreach ($at in 1..6) { $edid[$at] = 255 }
+            $edid[8] = 0x1C; $edid[9] = 0x54; $edid[10] = 0x34; $edid[11] = 0x12; $edid[21] = 59; $edid[22] = 33
+            $edid[54] = 1; $edid[66] = 0x4B; $edid[67] = 0x4A; $edid[68] = 0x21
+            $edid[75] = 252
+            [System.Text.Encoding]::ASCII.GetBytes("GO27Q24G`n   ").CopyTo($edid, 77)
+            $says = Read-MonitorEdid $edid
+            Assert-That ($says.Name -ceq 'GO27Q24G' -and $says.Code -ceq 'GBT1234' -and [math]::Abs($says.Inches - 26.5) -lt 0.05) "It says $($says.Name) $($says.Code) $($says.Inches)"
+            $edid[66] = 0x90          # millimeters that cannot be right
+            Assert-That ([math]::Abs((Read-MonitorEdid $edid).Inches - 26.61) -lt 0.05) "With wrong millimeters: $((Read-MonitorEdid $edid).Inches)"
+            $edid[21] = 0; $edid[22] = 0
+            Assert-That ($null -eq (Read-MonitorEdid $edid).Inches) 'A size out of nothing'
+            foreach ($bad in $null, (New-Object byte[] 0), (New-Object byte[] 128)) { Assert-That ($null -eq (Read-MonitorEdid $bad)) 'Nothing should be nothing' }
+            # The screens of this PC, whatever they are.
+            foreach ($screen in @(Get-ScreenList)) { $facts = Get-MonitorFacts $screen; Assert-That ($facts -and $facts.ContainsKey('Inches')) 'This PC''s own screen gave an error' }
+            foreach ($id in '', 'x', '\\?\DISPLAY#NONE123#1&2&3#{x}', 'test-screen-1') { Assert-That (-not (Get-EdidBytes $id)) "Something was read for '$id'" }
+        }
+
+        Invoke-Case 'The Triples screen fills in the monitor by itself, says so, and leaves your own numbers alone' {
+            $script:stRow = @(New-FakeRow $false)          # also while the side screens are off
+            $script:stSays = @{ Name = 'GO27Q24G'; Code = 'GBT1234'; Inches = 26.6 }
+            function Get-ScreenList { return @($script:stRow) }
+            function Get-MonitorInches { return $null }
+            function Get-MonitorFacts($Screen) { return $script:stSays }
+            function Open-Page { Open-Setup; Select-NoScreenChange; Invoke-Click $script:Ui.TriplesButton }
+            function Save-Page { Invoke-Click $script:Ui.TriplesDoneButton; Select-NoScreenChange; Invoke-Click $script:Ui.SaveButton }
+            function Leave-Page { Invoke-Click $script:Ui.TriplesBackButton; Invoke-Click $script:Ui.CancelButton }
+            function Select-Monitor([string]$Title) { $script:Ui.TriplesMonitor.SelectedIndex = [array]::IndexOf($script:Ui.TriplesMonitor.Tag, $Title); Update-Ui }
+            function Assert-Shown([string]$Size, [string]$Gap, [string]$Says, [bool]$Button = $false) {
+                $culture = [System.Globalization.CultureInfo]::CurrentCulture
+                Assert-That ($script:Ui.TriplesSize.Text.Replace(',', '.') -eq $Size -and $script:Ui.TriplesGap.Text.Replace(',', '.') -eq $Gap) "It shows $($script:Ui.TriplesSize.Text) and $($script:Ui.TriplesGap.Text), not $Size and $Gap"
+                Assert-That ($script:Ui.TriplesFound.Text -match $Says -and ($script:Ui.TriplesMaker.Visibility -eq 'Visible') -eq $Button) "It says: $($script:Ui.TriplesFound.Text)"
+            }
+            try {
+                Reset-Screens
+                $script:Triples = New-Triples
+                Open-Page
+                Assert-Shown '26.5' '0.35' '^Found Gigabyte GO27Q24G\. Its size and bezel are filled in\. Measured yours'
+                Assert-That ((Get-Choice $script:Ui.TriplesMonitor) -ceq 'Gigabyte GO27Q24G') 'It is not the one in the list'
+                Invoke-Click $script:Ui.TriplesCm
+                Assert-Shown '26.5' '0.88' '^Found Gigabyte'
+                Invoke-Click $script:Ui.TriplesInch
+                # Your own measurement, and back to the maker's.
+                $script:Ui.TriplesGap.Text = '0.31'
+                Assert-Shown '26.5' '0.31' 'You use your own numbers\. The maker''s are 26.5 inches and a 0.35 inch bezel' $true
+                Invoke-Click $script:Ui.TriplesMaker
+                Assert-Shown '26.5' '0.35' '^Found Gigabyte'
+                # Another one picked by hand.
+                Select-Monitor 'Dell S2721DGF'
+                Assert-Shown '27' '0.29' '^Its size and bezel are filled in'
+                Select-Monitor ''
+                Assert-Shown '27' '0.29' 'thinks you have the Gigabyte GO27Q24G'
+                Select-Monitor 'Gigabyte GO27Q24G'
+                $script:Ui.TriplesGap.Text = '0.31'
+                $script:Ui.TriplesDistance.Text = '24'
+                $script:Ui.TriplesAngle.Text = '55'
+                Save-Page
+                Assert-That ([math]::Abs($script:Triples.Gap - 0.7874) -lt 0.001 -and [math]::Abs($script:Triples.Size - 26.5) -lt 0.02 -and $script:Triples.Monitor -ceq 'Gigabyte GO27Q24G') "Saved: $(Format-ShareJson (Format-Triples $script:Triples))"
+                Import-Triples
+                Open-Page
+                Assert-Shown '26.5' '0.31' 'You use your own numbers' $true
+                Leave-Page
+                # Numbers from before there was a list stay too.
+                $script:Triples.Monitor = ''
+                $script:Triples.Size = 27.0
+                Open-Page
+                Assert-Shown '27' '0.31' 'You use your own numbers' $true
+                Leave-Page
+                # A name for many models, one that is not in the list, one that is wrong about its size, and nothing.
+                $script:Triples = New-Triples
+                $script:stSays = @{ Name = 'LG ULTRAGEAR'; Code = 'GSM5B7F'; Inches = 26.97 }
+                Open-Page
+                Assert-Shown '27' '' '^Found LG ULTRAGEAR\. LG uses that name for many models, so pick yours above\. The size is filled in'
+                Select-Monitor 'LG 27GP850'
+                Assert-Shown '27' '0.34' '^Its size and bezel'
+                Leave-Page
+                $script:stSays = @{ Name = 'ABC123'; Code = 'XXX0001'; Inches = 31.5 }
+                Open-Page
+                Assert-Shown '31.5' '' '^Found ABC123\. It is not in the list yet\. The size is filled in'
+                Leave-Page
+                $script:stSays = @{ Name = 'M27Q'; Code = 'GBT270D'; Inches = 31.55 }
+                Open-Page
+                Assert-Shown '27' '0.36' '^Found Gigabyte M27Q'
+                Leave-Page
+                $script:stSays = @{ Name = ''; Code = ''; Inches = $null }
+                Open-Page
+                Assert-Shown '' '' 'does not see three of the same'
+                Leave-Page
+                Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json '{ "monitor": "Something else" }')).Monitor) 'A monitor that is not in the list was taken from a file'
+                $script:stSays = @{ Name = 'GO27Q24G'; Code = 'GBT1234'; Inches = 26.6 }
+                $script:Triples.Allow = $true
+                Assert-That ((@(Get-TriplesFacts) -join "`n") -match 'GO27Q24G GBT1234, 26\.6 in') 'Check apps does not name the monitor'
+            } finally {
+                if ($script:Ui.HomePage.Visibility -ne 'Visible') { Close-Setup }
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile), (Get-IrStoreFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                Reset-Screens
+                Clear-Settings
+            }
+        }
+
         Invoke-Case 'The button for triples stands out and reads well, dark and light' {
             foreach ($light in $false, $true) {
                 $script:Look = @{ Light = $light; Match = $false }

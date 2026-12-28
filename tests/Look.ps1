@@ -131,7 +131,8 @@ try {
     & {
         # Three screens in a row, with LMU's file there and then not there.
         function Get-ScreenList { New-FakeRow }
-        function Get-MonitorInches { return 27.0 }
+        $script:lkSays = @{ Name = 'LG ULTRAGEAR'; Code = ''; Inches = 26.97 }
+        function Get-MonitorFacts($Screen) { return $script:lkSays }
         $script:LmuFolderOverride = Join-Path $lkTemp 'SteamLibrary\steamapps\common\Le Mans Ultimate'
         $script:IrFolderOverride = Join-Path $lkTemp 'Documents\iRacing'
         Open-Setup
@@ -142,14 +143,18 @@ try {
         Set-Content -LiteralPath (Join-Path $script:LmuFolderOverride 'UserData\Config_DX11.ini_old') -Value $lkIni
         [void][System.IO.Directory]::CreateDirectory($script:IrFolderOverride)
         Set-Content -LiteralPath (Join-Path $script:IrFolderOverride 'rendererDX11Monitor.ini') -Value (@('[Display]') + @('windowedXPos', 'windowedYPos', 'windowedWidth', 'windowedHeight', 'fullScreen', 'border' | ForEach-Object { "$_=0" }) + '[MonitorSetup]' + @('NumMonitors', 'RenderViewPerMonitor', 'ViewingDist', 'MonitorWidth', 'ScreenWidth', 'ScreenAngles' | ForEach-Object { "$_=0" }))
+        $script:lkSays = @{ Name = 'GO27Q24G'; Code = ''; Inches = 26.6 }
         Open-TriplesPage
         $script:Ui.TriplesAllow.IsChecked = $true
         $script:Ui.TriplesIrAllow.IsChecked = $true
         $script:Ui.TriplesDistance.Text = '24'
-        $script:Ui.TriplesAngle.Text = '55'
         Invoke-Safely { Close-TriplesPage }
         Save-Look '7 triples, a number missing'
-        $script:Ui.TriplesGap.Text = '0.4'
+        $script:Ui.TriplesAngle.Text = '55'
+        $script:Ui.TriplesGap.Text = '0.31'
+        Show-TriplesNote ''
+        Save-Look '7 triples, own numbers'
+        Use-MonitorNumbers (Get-PickedMonitor)
         Show-TriplesNote ''
         Save-Look '7 triples'
         $script:Look = @{ Light = $true; Match = $false }

@@ -4008,6 +4008,199 @@ function Reset-LmuInPlace {
     } catch { Write-Log "Could not update the saved LMU graphics: $($_.Exception.Message)" }
 }
 
+# ===================== MONITORS =====================
+
+# The size and bezel of monitors people use for triples, from what their makers publish.
+# Maker | model | picture width and height in mm | from the outer edge to the picture, one side, in mm |
+# other names the monitor uses for itself. "=" before a name: more sizes use it, so the size has to fit too.
+# The makers' "bezel" is often only the plastic. This is with the black edge: (whole width - picture width) / 2.
+# Curved ones are only here when the maker gives that number itself, because their width cannot be used for it.
+$MonitorLines = @'
+Acer|XB253Q F3|543.74|302.62|6.88|
+Acer|XB273K V3|596.74|335.66|8.63|
+Acer|XB273U F5|596.74|335.66|8.63|
+Acer|XB273U F|596.74|335.66|8.63|
+Acer|XB273U GS|596.74|335.66|7.43|
+Acer|XV272U V3|596.74|335.66|8.63|
+Acer|XV272U W2|596.74|335.66|8.97|
+Alienware|AW2523HF|543.17|302.62|5.90|
+Alienware|AW2723DF|596.74|335.66|4.93|
+Alienware|AW2724DM|596.74|335.66|7.35|
+Alienware|AW2724HF|596.74|335.66|7.35|
+Alienware|AW2725DF|590.42|333.72|9.35|
+Alienware|AW2725Q|589.97|332.93|9.77|
+AOC|27G2E|597.89|336.31|7.11|
+AOC|27G2|597.89|336.31|7.11|27G2G4
+AOC|AG276QZD|586.75|330.05|8.82|
+AOC|Q27G2S|596.74|335.66|7.53|Q27G2SG4
+AOC|Q27G2U|596.74|335.66|7.88|
+AOC|Q27G3XMN|596.74|335.66|8.83|
+AOC|Q27G4S|596.74|335.66|8.58|
+AOC|Q27G4ZDP|586.75|330.05|9.23|
+AOC|Q27G4ZMN|596.74|335.66|8.63|
+AOC|Q27G4|596.74|335.66|8.58|
+ASUS|ROG PG27AQDM|586.75|330.05|9.12|
+ASUS|ROG PG27UCDM|589.97|332.93|10.16|
+ASUS|ROG XG27ACS|596.74|335.66|9.03|
+ASUS|ROG XG27AQDMG|586.75|330.05|9.12|
+ASUS|TUF VG249Q|527.04|296.46|6.73|
+ASUS|TUF VG259QM|543.74|302.62|9.63|
+ASUS|TUF VG279Q1A|597.89|336.31|8.11|
+ASUS|TUF VG279QM|597.6|336.15|10.90|
+ASUS|TUF VG27AQ1A|596.74|335.66|9.13|
+ASUS|TUF VG27AQA1A|596.74|335.66|9.23|
+ASUS|TUF VG27AQL1A|596.74|335.66|9.13|
+ASUS|TUF VG27AQ|596.74|335.66|11.63|VG27A
+BenQ|MOBIUZ EX2510S|543.74|302.62|6.93|
+BenQ|MOBIUZ EX2710Q|596.74|335.66|8.68|
+BenQ|MOBIUZ EX2710S|597.89|336.31|8.11|
+Dell|G2724D|596.74|335.66|7.58|
+Dell|S2721DGF|596.74|335.66|7.43|
+Dell|S2721DS|596.74|335.66|7.40|
+Dell|S2721D|596.74|335.66|7.40|
+Dell|S2722DGM|596.73|335.66|7.73|
+Gigabyte|AORUS FI27Q-X|596.74|335.66|9.08|
+Gigabyte|AORUS FI27Q|596.74|335.66|9.08|
+Gigabyte|AORUS FO27Q3|590.42|333.72|9.94|
+Gigabyte|G27F|597.6|336.15|10.72|
+Gigabyte|G27Q|596.74|335.66|11.15|
+Gigabyte|GO27Q24G|586.75|330.05|8.82|
+Gigabyte|GO27Q24|590.42|333.72|10.59|
+Gigabyte|GS27F|596.74|335.66|11.13|
+Gigabyte|GS27Q X|596.74|335.66|11.13|
+Gigabyte|GS27QA|596.74|335.66|11.13|
+Gigabyte|GS27Q|596.74|335.66|11.13|
+Gigabyte|M27Q3|596.97|335.23|7.51|
+Gigabyte|M27Q|596.74|335.66|9.19|
+Gigabyte|M32U|697.31|392.23|9.25|
+Lenovo|Legion 27-10|596.74|335.66|5.88|27-10
+Lenovo|Legion Pro 27Q-10|590.42|333.72|9.94|27Q-10
+Lenovo|Legion Y27f-30|596.74|335.66|8.48|Y27f-30
+LG|24GN650|527.04|296.46|6.88|
+LG|27GL850|596.74|335.66|8.73|
+LG|27GP83B|596.74|335.66|8.73|
+LG|27GP850|596.74|335.66|8.73|
+LG|27GP950|596.74|335.66|6.23|
+LG|27GR95QE|586.75|330.05|8.82|
+LG|27GS95QE|586.75|330.05|8.82|
+LG|32GN650|697.34|392.26|8.68|
+MSI|MAG 271QP X24|590.42|333.72|9.29|
+MSI|MAG 271QPX|590.42|333.72|9.29|MAG 271QPX OLED,MAG 271QPX E2
+MSI|MAG 274QF|596.74|335.66|8.38|
+MSI|MAG 274QPF E20|596.74|335.66|8.28|
+MSI|MAG 274QPF X30MV|596.74|335.66|8.18|
+MSI|MAG 274QPF X32|596.74|335.66|8.38|
+MSI|MAG 274QRF QD E2|596.74|335.66|8.38|MAG274Q QD E2
+MSI|MAG 274QRF-QD|596.74|335.66|9.08|
+MSI|MAG 274QRFW|596.74|335.66|8.38|
+MSI|MAG 321UP X24|699.48|394.73|9.81|
+MSI|MAG OLED 271QPX32|590.42|333.72|9.44|
+Samsung|Odyssey G70B 32"|698.11|392.69|8.25|=Odyssey G70B
+Samsung|Odyssey OLED G80SD 32"|699.48|394.73|10.11|=Odyssey G80SD
+ViewSonic|VX2728J-2K|596.74|335.66|9.13|
+ViewSonic|VX2758A-2K-PRO|596.74|335.66|8.68|VX2758A-2K
+ViewSonic|XG272-2K-OLED|586.75|330.05|8.83|
+'@
+$script:MonitorList = $null
+
+function Get-MonitorList {
+    if ($null -ne $script:MonitorList) { return $script:MonitorList }
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $script:MonitorList = @(foreach ($line in ($MonitorLines -split '\r?\n')) {
+        if (-not $line.Trim()) { continue }
+        $part = $line.Split('|')
+        $wide = [double]::Parse($part[2], $culture)
+        $high = [double]::Parse($part[3], $culture)
+        @{
+            Title = "$($part[0]) $($part[1])"
+            Inches = [math]::Sqrt($wide * $wide + $high * $high) / 25.4
+            Gap = [double]::Parse($part[4], $culture) / 10
+            Names = @(@("$($part[0]) $($part[1])") + @($part[5].Split(',') | Where-Object { $_ -and -not $_.StartsWith('=') }) | ForEach-Object { Get-MonitorKey $_ })
+            Sized = @($part[5].Split(',') | Where-Object { $_.StartsWith('=') } | ForEach-Object { Get-MonitorKey $_.Substring(1) })
+        }
+    })
+    return $script:MonitorList
+}
+
+# A monitor's name without the maker, the series, blanks and dashes: some write them, some do not.
+function Get-MonitorKey([string]$Name) {
+    $key = $Name.ToUpperInvariant().Trim()
+    do { $was = $key; $key = $key -replace '^(GIGABYTE|AORUS|ASUS|TUF|GAMING|ROG|STRIX|SWIFT|DELL|ALIENWARE|LG|AOC|MSI|SAMSUNG|BENQ|MOBIUZ|VIEWSONIC|ACER|PREDATOR|NITRO|LENOVO|LEGION|PRO)[ -]+', '' } while ($key -cne $was)
+    return ($key -replace '[^A-Z0-9]', '')
+}
+
+# The one in the list with this name, or $null. Names from monitors stop at 13 letters.
+function Find-ListedMonitor([string]$Name, $Inches) {
+    $key = Get-MonitorKey $Name
+    if ($key.Length -lt 4) { return $null }
+    $list = Get-MonitorList
+    foreach ($one in $list) {
+        if ($one.Names -ccontains $key) { return $one }
+        if ($one.Sized -ccontains $key -and $Inches -and [math]::Abs($Inches - $one.Inches) -lt 1.2) { return $one }
+    }
+    if ($Name.Trim().Length -ge 13) {
+        $close = @($list | Where-Object { @($_.Names | Where-Object { $_.StartsWith($key, [System.StringComparison]::Ordinal) }).Count })
+        if ($close.Count -eq 1) { return $close[0] }
+    }
+    return $null
+}
+
+# What a monitor says about itself: Name, Code (maker and product) and Inches, or $null.
+function Read-MonitorEdid([byte[]]$Bytes) {
+    if (-not $Bytes -or $Bytes.Length -lt 128 -or $Bytes[0] -ne 0 -or $Bytes[1] -ne 255) { return $null }
+    $maker = $Bytes[8] * 256 + $Bytes[9]
+    $letters = -join @((($maker -shr 10) -band 31), (($maker -shr 5) -band 31), ($maker -band 31) | ForEach-Object { [char](64 + $_) })
+    $found = @{ Name = ''; Code = '{0}{1:X2}{2:X2}' -f $letters, $Bytes[11], $Bytes[10]; Inches = $null }
+    foreach ($at in 54, 72, 90, 108) {
+        if ($Bytes[$at] -eq 0 -and $Bytes[$at + 1] -eq 0 -and $Bytes[$at + 3] -eq 252) {
+            $found.Name = ([System.Text.Encoding]::ASCII.GetString($Bytes, $at + 5, 13) -split '[\x00\n\r]')[0].Trim()
+        }
+    }
+    # Whole centimeters, and usually also millimeters. Those only count when both say about the same.
+    $wide = $Bytes[21] * 10
+    $high = $Bytes[22] * 10
+    if ($Bytes[54] -ne 0 -or $Bytes[55] -ne 0) {
+        $fineWide = $Bytes[66] + 256 * [math]::Floor($Bytes[68] / 16)
+        $fineHigh = $Bytes[67] + 256 * ($Bytes[68] % 16)
+        if ($fineWide -gt 100 -and $fineHigh -gt 100 -and [math]::Abs($fineWide - $wide) -le 15 -and [math]::Abs($fineHigh - $high) -le 15) { $wide = $fineWide; $high = $fineHigh }
+    }
+    if ($wide -gt 100 -and $high -gt 100) { $found.Inches = [math]::Sqrt($wide * $wide + $high * $high) / 25.4 }
+    return $found
+}
+
+# Windows keeps that for every screen it knows, also for one that is off now. $Id is how Windows calls the screen.
+function Get-EdidBytes([string]$Id) {
+    if ($Id -notmatch '^\\\\\?\\DISPLAY#([^#\\]+)#([^#\\]+)#') { return $null }
+    try { return [byte[]][Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\DISPLAY\$($Matches[1])\$($Matches[2])\Device Parameters", 'EDID', $null) } catch { return $null }
+}
+
+function Get-MonitorFacts($Screen) {
+    $facts = Read-MonitorEdid (Get-EdidBytes $Screen.Id)
+    if (-not $facts) { $facts = @{ Name = ''; Code = ''; Inches = $null } }
+    if (-not $facts.Name) { $facts.Name = "$($Screen.Name)" }
+    return $facts
+}
+
+# The three monitors for triples: Name, Listed (from the list) and Inches. $null if there are no three of a kind.
+function Find-TriplesMonitor($List = @($script:ScreenList)) {
+    $all = @($List | Where-Object { $_ } | ForEach-Object { Get-MonitorFacts $_ })
+    $kind = @($all | Where-Object { $_.Name } | Group-Object -Property { Get-MonitorKey $_.Name } | Where-Object { $_.Count -ge 3 })[0]
+    if ($kind) {
+        $one = $kind.Group[0]
+        $inches = $(if ($one.Inches) { $one.Inches } else { Get-MonitorInches })
+        return @{ Name = $one.Name; Listed = (Find-ListedMonitor $one.Name $inches); Inches = $inches }
+    }
+    # Joined by Surround, Windows can show one screen that still has the name of the monitors.
+    if (Test-JoinedScreen $List) {
+        $wide = @($List | Where-Object { $_.Active -and $_.Main })[0]
+        $listed = Find-ListedMonitor (Get-MonitorFacts $wide).Name $null
+        if ($listed) { return @{ Name = $listed.Title; Listed = $listed; Inches = $listed.Inches } }
+    }
+    $inches = Get-MonitorInches
+    if ($inches) { return @{ Name = ''; Listed = $null; Inches = $inches } }
+    return $null
+}
+
 # ===================== LMU ON THREE SCREENS =====================
 
 # LMU draws a separate view for each of three screens, with its Multiview. Without NVIDIA Surround
@@ -4026,7 +4219,8 @@ $TriplesLimits = @{ Size = @(15, 65); Distance = @(20, 300); Angle = @(0, 90); G
 
 # Allow = Race Mode may edit LMU's file, IrAllow = and iRacing's. Surround = the screens are joined by NVIDIA Surround or AMD Eyefinity. File, IrFile = where they are, if you
 # pointed to them yourself. Told, IrTold = the steps in the sim were shown. Sides = the two side screens.
-function New-Triples { return @{ Allow = $false; IrAllow = $false; Surround = $false; File = ''; IrFile = ''; IrTold = $false; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @() } }
+# Monitor = the one from the list that was picked or found, or ''. Its numbers are only a start: Size and Gap are what counts.
+function New-Triples { return @{ Allow = $false; IrAllow = $false; Surround = $false; File = ''; IrFile = ''; IrTold = $false; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @(); Monitor = '' } }
 $script:Triples = New-Triples
 
 function Get-TriplesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples.json') }
@@ -4050,6 +4244,7 @@ function ConvertTo-Triples($Saved) {
     foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { $new[$part] = Read-TriplesNumber $Saved.$part $part }
     if (Test-LmuIniPath $Saved.file) { $new.File = $Saved.file }
     if (Test-IrPath $Saved.iracingFile) { $new.IrFile = $Saved.iracingFile }
+    if ($Saved.monitor -is [string] -and @(Get-MonitorList | Where-Object { $_.Title -ceq $Saved.monitor }).Count) { $new.Monitor = $Saved.monitor }
     $new.Cm = ($Saved.cm -eq $true)
     $new.Surround = ($Saved.surround -eq $true)
     $new.Told = ($Saved.told -eq $true)
@@ -4078,7 +4273,7 @@ function Import-Triples {
 
 function Format-Triples($Set) {
     return [ordered]@{ allow = [bool]$Set.Allow; iracing = [bool]$Set.IrAllow; iracingFile = "$($Set.IrFile)"; iracingTold = [bool]$Set.IrTold; surround = [bool]$Set.Surround; file = "$($Set.File)"; size = $Set.Size; distance = $Set.Distance; angle = $Set.Angle; gap = $Set.Gap
-        cm = [bool]$Set.Cm; told = [bool]$Set.Told; sides = @($Set.Sides | Where-Object { $_ }) }
+        monitor = "$($Set.Monitor)"; cm = [bool]$Set.Cm; told = [bool]$Set.Told; sides = @($Set.Sides | Where-Object { $_ }) }
 }
 
 function Save-Triples($Set) {
@@ -4462,8 +4657,12 @@ function Get-TriplesFacts {
     $view = Get-TripleView
     if ($view.Why) { "  Screens: $($view.Why)" }
     else { "  Screens: $(if ($view.Surround) { 'joined by Surround or Eyefinity' } else { 'three in a row' }), $($view.Width) x $($view.Height)$(if (-not $view.Middle) { ', main is not the middle one' })$(if (-not $view.Even) { ', not at the same height' })$(if ($view.Hidden) { ', bezel corrected' })" }
-    foreach ($screen in @(Get-ScreenList | Where-Object { $_.Active })) { "  Screen $($screen.Number)$(if ($screen.Main) { ' (main)' }): $($screen.Width) x $($screen.Height) at $($screen.X), $($screen.Y)" }
-    if (Test-TriplesFilled $set) { "  Yours: $(Format-Plain $set.Size) in, $(Format-Plain $set.Distance) cm away, $(Format-Plain $set.Angle) degrees, $(Format-Plain $set.Gap) cm gap" }
+    foreach ($screen in @(Get-ScreenList)) {
+        $facts = Get-MonitorFacts $screen
+        $size = $(if ($facts.Inches) { ", $(Format-Plain $facts.Inches '0.0') in" })
+        "  Screen $($screen.Number)$(if ($screen.Main) { ' (main)' }): $(if ($screen.Active) { "$($screen.Width) x $($screen.Height) at $($screen.X), $($screen.Y)" } else { 'off' }), $($facts.Name) $($facts.Code)$size"
+    }
+    if (Test-TriplesFilled $set) { "  Yours: $(Format-Plain $set.Size) in, $(Format-Plain $set.Distance) cm away, $(Format-Plain $set.Angle) degrees, $(Format-Plain $set.Gap) cm gap$(if ($set.Monitor) { ", picked $($set.Monitor)" })" }
     if ($set.Allow) { Get-LmuIniFacts }
     if ($set.IrAllow) { Get-IrFacts }
 }
@@ -9029,6 +9228,12 @@ $TriplesXaml = @'
           <TextBlock Canvas.Left="100" Canvas.Top="38" Text="distance" FontSize="12" Foreground="{DynamicResource Text}"/>
           <TextBlock Canvas.Left="246" Canvas.Top="14" Text="angle" FontSize="12" Foreground="{DynamicResource Text}"/>
         </Canvas>
+        <TextBlock Text="Your monitor, all three the same" Foreground="{DynamicResource Soft}" FontSize="12.5" MinHeight="18" Margin="2,0,0,1"/>
+        <Grid><ComboBox x:Name="TriplesMonitor"/></Grid>
+        <DockPanel Margin="2,6,0,10">
+          <Button x:Name="TriplesMaker" Style="{DynamicResource Pill}" DockPanel.Dock="Right" Content="Use those" Height="28" MinWidth="0" Padding="12,0" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TriplesFound" Foreground="{DynamicResource Text}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -9065,9 +9270,9 @@ $TriplesXaml = @'
 '@
 
 $TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
-    'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
+    'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesMonitor', 'TriplesFound', 'TriplesMaker', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
     'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
-$TriplesButtons = 'TriplesHelpButton', 'TriplesApart', 'TriplesJoined', 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
+$TriplesButtons = 'TriplesHelpButton', 'TriplesApart', 'TriplesJoined', 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
 
 # Gives $To the look $From has in this style, colors that follow light and dark included.
 function Copy-Look($From, $To, $Properties) {
@@ -9101,7 +9306,7 @@ function Add-TriplesPage {
         Copy-Look $frame $script:Ui["TriplesFrame$($pair[0])"] ($shape + $border::HeightProperty + $border::PaddingProperty)
         Copy-Look $script:Ui.ModeNameBox $script:Ui[$pair[1]] ($box::BackgroundProperty, $box::BorderThicknessProperty, $box::ForegroundProperty, $box::CaretBrushProperty, $box::VerticalAlignmentProperty)
     }
-    foreach ($name in 'TriplesBrowse', 'TriplesIrBrowse') { Copy-Look $script:Ui.BackupButton $script:Ui[$name] @([System.Windows.Controls.Control]::BackgroundProperty) }
+    foreach ($name in 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker') { Copy-Look $script:Ui.BackupButton $script:Ui[$name] @([System.Windows.Controls.Control]::BackgroundProperty) }
 }
 
 # Asks where the file is. '' if it was cancelled.
@@ -9144,6 +9349,71 @@ function Get-MonitorInches {
 # ---- the boxes with numbers ----
 
 $TriplesBoxes = [ordered]@{ Size = 'TriplesSize'; Distance = 'TriplesDistance'; Angle = 'TriplesAngle'; Gap = 'TriplesGap' }
+
+# ---- which monitors ----
+
+$script:TriplesSeen = $null         # what Find-TriplesMonitor found when the screen was opened
+
+function Get-PickedMonitor {
+    $title = Get-Choice $script:Ui.TriplesMonitor
+    if (-not $title) { return $null }
+    return @(Get-MonitorList | Where-Object { $_.Title -ceq $title })[0]
+}
+
+function Initialize-TriplesMonitor {
+    $script:TriplesLoading = $true
+    try {
+        $box = $script:Ui.TriplesMonitor
+        $box.Items.Clear()
+        $titles = @(Get-MonitorList | ForEach-Object { $_.Title })
+        [void]$box.Items.Add('Not in the list')
+        foreach ($title in $titles) { [void]$box.Items.Add($title) }
+        $box.Tag = @('') + $titles
+        $picked = $script:TriplesDraft.Monitor
+        if (-not $picked -and $script:TriplesSeen.Listed) { $picked = $script:TriplesSeen.Listed.Title }
+        $box.SelectedIndex = [math]::Max(0, [array]::IndexOf($box.Tag, "$picked"))
+    } finally { $script:TriplesLoading = $false }
+}
+
+# Puts in the size and bezel of a monitor. Only the first time by itself; after that when you ask for it.
+function Use-MonitorNumbers($Monitor) {
+    [void](Read-TriplesBoxes)
+    $script:TriplesDraft.Size = $Monitor.Inches
+    $script:TriplesDraft.Gap = $Monitor.Gap
+    $script:TriplesDraft.Monitor = $Monitor.Title
+    Show-TriplesNumbers
+    Update-TriplesHint
+}
+
+function Test-MonitorNumbers($Monitor) {
+    $set = $script:TriplesDraft
+    return ($null -ne $set.Size -and $null -ne $set.Gap -and [math]::Abs($set.Size - $Monitor.Inches) -lt 0.06 -and [math]::Abs($set.Gap - $Monitor.Gap) -lt 0.015)
+}
+
+# Says what was filled in and that it can be changed. Reads the numbers from the draft.
+function Update-TriplesFound {
+    $seen = $script:TriplesSeen
+    $picked = Get-PickedMonitor
+    $change = 'Measured yours? Type over them.'
+    $other = $false
+    if ($picked) {
+        if (Test-MonitorNumbers $picked) {
+            $line = $(if ($seen.Listed -and $seen.Listed.Title -ceq $picked.Title) { "Found $($picked.Title). Its size and bezel are filled in. $change" } else { "Its size and bezel are filled in. $change" })
+        } else {
+            $other = $true
+            $unit = Get-TriplesUnit 'Gap'
+            $line = "You use your own numbers. The maker's are $([math]::Round($picked.Inches, 1)) inches and a $([math]::Round($picked.Gap / $unit, 2)) $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inch' }) bezel."
+        }
+    } elseif ($seen) {
+        $filled = $(if ($seen.Inches -and $null -ne $script:TriplesDraft.Size -and [math]::Abs($script:TriplesDraft.Size - $seen.Inches) -lt 0.06) { ' The size is filled in.' })
+        if ($seen.Listed) { $line = "Fill in the size and bezel yourself. Race Mode thinks you have the $($seen.Listed.Title)." }
+        elseif ($seen.Name -match '^LG (ULTRA|HDR|FHD|QHD|IPS|FULL)') { $line = "Found $($seen.Name). LG uses that name for many models, so pick yours above.$filled" }
+        elseif ($seen.Name) { $line = "Found $($seen.Name). It is not in the list yet.$filled Measure the bezel: outer edge to where the picture starts." }
+        else { $line = "Race Mode could not tell which monitor it is. Pick yours above, or measure the bezel.$filled" }
+    } else { $line = 'Race Mode does not see three of the same monitor. Pick yours above, or fill in the size and bezel.' }
+    $script:Ui.TriplesFound.Text = $line
+    $script:Ui.TriplesMaker.Visibility = $(if ($other) { 'Visible' } else { 'Collapsed' })
+}
 
 # How much one of what you see is, in what is kept (cm).
 function Get-TriplesUnit([string]$Part) { if (($Part -eq 'Distance' -or $Part -eq 'Gap') -and -not $script:TriplesDraft.Cm) { return 2.54 } else { return 1.0 } }
@@ -9226,6 +9496,7 @@ function Update-TriplesHint {
     if ($view.Hidden) { $line += ' It is bezel corrected, so the bezel gap is not used.' }
     if ($script:Ui.TriplesIrAllow.IsChecked -and $set.Angle -gt $IrMostAngle) { $line += " iRacing goes up to $IrMostAngle degrees." }
     $script:Ui.TriplesHint.Text = $line
+    Update-TriplesFound
 }
 
 # ---- opening, showing and closing ----
@@ -9284,7 +9555,17 @@ function Open-TriplesPage {
     Set-TriplesJoined $(if (Test-TriplesOn $script:TriplesDraft) { $script:TriplesDraft.Surround } else { Test-JoinedScreen @($script:ScreenList) })
     $script:TriplesFile = Find-LmuIni $script:TriplesDraft.File
     $script:TriplesIrFile = Find-IrFile $script:TriplesDraft.IrFile
-    if ($null -eq $script:TriplesDraft.Size) { $script:TriplesDraft.Size = Get-MonitorInches }
+    # The first time the size and bezel are filled in. What you typed yourself is never changed.
+    $script:TriplesSeen = Find-TriplesMonitor
+    if ($script:TriplesSeen -and $null -eq $script:TriplesDraft.Size -and $null -eq $script:TriplesDraft.Gap) {
+        $script:TriplesDraft.Size = Read-TriplesNumber $script:TriplesSeen.Inches 'Size'
+        if ($script:TriplesSeen.Listed) {
+            $script:TriplesDraft.Size = $script:TriplesSeen.Listed.Inches
+            $script:TriplesDraft.Gap = $script:TriplesSeen.Listed.Gap
+            $script:TriplesDraft.Monitor = $script:TriplesSeen.Listed.Title
+        }
+    }
+    Initialize-TriplesMonitor
     $script:Ui.TriplesAllow.IsChecked = [bool]$script:TriplesDraft.Allow
     $script:Ui.TriplesIrAllow.IsChecked = [bool]$script:TriplesDraft.IrAllow
     Show-TriplesFile
@@ -9353,6 +9634,7 @@ function Close-TriplesPage {
     $draft = $script:TriplesDraft
     $draft.Allow = $lmu
     $draft.IrAllow = $iracing
+    $draft.Monitor = Get-Choice $script:Ui.TriplesMonitor
     if ($script:TriplesView.Sides) { $draft.Sides = @($script:TriplesView.Sides) }
     $script:TriplesSaved = $draft
     foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Triples = ($allow -and $picked -contains $id) }
@@ -10137,7 +10419,9 @@ $Tips = @{
     TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."
     TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nVR has a file of its own, which is never touched."
-    TriplesSize     = "The size it is sold as, corner to corner. All three have to be the same."
+    TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Send it with Report a problem, and it can be added."
+    TriplesMaker    = "Puts the maker's size and bezel back in"
+    TriplesSize     = "Of the picture itself, corner to corner. All three have to be the same."
     TriplesDistance = "From your eyes to the middle of the center screen, sitting the way you race"
     TriplesAngle    = "0 = flat, in line with the center screen. 90 = square to it.`nLay an angle gauge on top of the screens to measure it."
     TriplesGap      = "The frame of one monitor, from its outer edge to where the picture starts.`n0 if you have a bezel free kit."
@@ -10258,6 +10542,13 @@ $script:Ui.TriplesHelpButton.Add_Click({ Invoke-Safely { Show-TriplesHelp } })
 $script:Ui.TriplesOriginal.Add_Click({ Invoke-Safely { Undo-Triples } })
 $script:Ui.TriplesBackButton.Add_Click({ Invoke-Safely { Exit-TriplesPage } })
 $script:Ui.TriplesDoneButton.Add_Click({ Invoke-Safely { Close-TriplesPage } })
+Enable-ListWheel $script:Ui.TriplesMonitor
+$script:Ui.TriplesMonitor.Add_SelectionChanged({ Invoke-Safely {
+    if ($script:TriplesLoading) { return }
+    $picked = Get-PickedMonitor
+    if ($picked) { Use-MonitorNumbers $picked } else { Update-TriplesHint }
+} })
+$script:Ui.TriplesMaker.Add_Click({ Invoke-Safely { $picked = Get-PickedMonitor; if ($picked) { Use-MonitorNumbers $picked } } })
 foreach ($name in $TriplesBoxes.Values) { $script:Ui[$name].Add_TextChanged({ Invoke-Safely { if (-not $script:TriplesLoading) { Update-TriplesHint } } }) }
 $script:Ui.QuietButton.Add_Click({ Invoke-Safely { Open-QuietPage } })
 # Ticked for the first time: see what it would close.

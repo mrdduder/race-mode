@@ -84,8 +84,11 @@ off until you set it up: Setup > Configure triples.
     originals are saved first, next to them, with _old behind their names.
   - Not found? Press "Show where it is" and pick it. LMU, in Steam: right-click Le Mans
     Ultimate > Manage > Browse local files > UserData. iRacing: Documents\iRacing.
-  - Fill in the size of one monitor, how far your eyes are from the center screen,
-    the angle of the side screens and the bezel gap (0 with a bezel free kit).
+  - Race Mode looks up your monitor and fills in its size and bezel gap, and says so.
+    Is it not in the list, or did you measure your own? Type over the numbers (0 for
+    the gap with a bezel free kit). They stay as you type them.
+  - Fill in how far your eyes are from the center screen and the angle of the side
+    screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
   - Those modes set the sims for three screens. Every other mode puts back what you had.
   - Without Surround: the three screens need the same resolution, and have to be in a
