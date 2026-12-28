@@ -4979,13 +4979,16 @@ function Enter-IrTriples {
             }
         }
         if ($store.For -cne $for) { $store.Triples = $null }                                            # other numbers in Setup: start from those
-        elseif ($was -and $good) { $store.Triples = $now.Values }                                       # fine-tuned in iRacing
+        elseif ($was -and $good) {
+            # Fine-tuned in iRacing. Still the field of view of one screen? Then the last switch stopped halfway, and it is not tuning.
+            $fov = $(if ($store.Triples -and $store.Triples['drivingCamFOV']) { $store.Triples['drivingCamFOV'] } else { $mine['drivingCamFOV'] })
+            $store.Triples = $now.Values
+            if ($now.App -and $store.Single -and $store.Single['NumMonitors'] -ne '3' -and $store.Single['drivingCamFOV'] -ceq $now.Values['drivingCamFOV']) { $store.Triples['drivingCamFOV'] = $fov }
+        }
         if ($store.Triples -and (Test-IrIn $store.Triples $view)) {
             $want = [ordered]@{}
             foreach ($key in $mine.Keys) { $want[$key] = $mine[$key] }
             foreach ($key in $store.Triples.Keys) { if ($IrPlaceKeys -notcontains $key) { $want[$key] = $store.Triples[$key] } }
-            # The field of view of one screen is not tuning: then the last switch stopped halfway.
-            if ($store.Single -and $want['drivingCamFOV'] -ceq $store.Single['drivingCamFOV']) { $want['drivingCamFOV'] = $mine['drivingCamFOV'] }
         }
         if ($full) { $want.fullScreen = $now.Values.fullScreen }
         $store.For = $for
@@ -5055,9 +5058,10 @@ function Restore-IrOriginal([string]$File) {
     if (-not $bytes.Length) { throw 'The saved original is empty.' }
     $window = Close-IrWindow
     try {
-        # app.ini first: if that one cannot be changed, nothing is, and you can try again.
+        # Both go back or neither, so that you can always try again.
         $app = Get-IrAppFile $File
         $oldApp = Get-LmuOriginal $app
+        $now = $null
         if (Test-Path -LiteralPath $oldApp) {
             $first = Read-IrFile $oldApp @('drivingCamFOV')
             if (Test-Path -LiteralPath $app -PathType Leaf) {
@@ -5065,21 +5069,25 @@ function Restore-IrOriginal([string]$File) {
                 $next = Set-IrText $now.Text $first.Values @('drivingCamFOV')
                 if ($next -cne $now.Text) { Backup-LmuFile $app $IrBackups; Write-LmuIni $app $now.Encoding.GetBytes($next) }
             } else { Write-SimGfxTemp "$app.racemode" $first.Bytes; Move-SimGfxTemp "$app.racemode" $app }
-            # The next time Race Mode changes something, it saves a new original. A copy of this one is kept.
+        }
+        if (Test-Path -LiteralPath $File -PathType Leaf) {
+            Backup-LmuFile $File $IrBackups
+            try { Write-LmuIni $File $bytes } catch { if ($now) { Write-LmuIni $app $now.Bytes }; throw }
+        } else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
+        $store = Read-IrStore
+        $store.InPlace = ''
+        $store.Single = $null
+        Save-IrStore $store
+        $script:Triples.IrAllow = $false
+        Save-Triples $script:Triples
+        # The next time Race Mode changes something, it saves new originals. A copy of the one of app.ini is kept.
+        if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($File))) -ceq (Get-SimGfxSum $bytes)) { Remove-Item -LiteralPath $old -Force }
+        if (Test-Path -LiteralPath $oldApp) {
             $folder = [System.IO.Path]::Combine($SettingsDir, $IrBackups)
             [void][System.IO.Directory]::CreateDirectory($folder)
             Copy-Item -LiteralPath $oldApp -Destination ([System.IO.Path]::Combine($folder, 'app original.ini')) -Force
             Remove-Item -LiteralPath $oldApp -Force
         }
-        if (Test-Path -LiteralPath $File -PathType Leaf) { Backup-LmuFile $File $IrBackups; Write-LmuIni $File $bytes }
-        else { Write-SimGfxTemp "$File.racemode" $bytes; Move-SimGfxTemp "$File.racemode" $File }
-        $store = Read-IrStore
-        $store.InPlace = ''
-        $store.Single = $null
-        Save-IrStore $store
-        if ((Get-SimGfxSum ([System.IO.File]::ReadAllBytes($File))) -ceq (Get-SimGfxSum $bytes)) { Remove-Item -LiteralPath $old -Force }
-        $script:Triples.IrAllow = $false
-        Save-Triples $script:Triples
         Write-Log 'iRacing triples: your original is back, and Race Mode leaves it alone now'
     } finally { Open-IrWindow $window }
 }
@@ -6968,7 +6976,8 @@ function Test-AwayFromNormal {
         if ($mode.Screen -and $mode.Screen -ne $usual.Screen) { if ((Get-CurrentScreen) -eq $mode.Screen) { return $true } }
         elseif ($mode.Scale -and $mode.Scale -ne $usual.Scale) { if ("$(Get-CurrentScale)" -eq "$($mode.Scale)") { return $true } }
     }
-    return $false
+    # Or a sim is still on three screens.
+    return ((Test-TriplesOn) -and -not $usual.Triples -and ((Read-TriplesStore).InPlace -eq 'triples' -or (Read-IrStore).InPlace -eq 'triples'))
 }
 
 # The question box, not yet shown, and where the answer lands: 'Switch' (close the apps, then
@@ -9413,13 +9422,13 @@ function Update-TriplesFound {
     $change = 'Measured yours? Type over them.'
     $other = $false
     if ($picked) {
-        $line = $(if (Test-MonitorNumbers $picked) { 'Its size and bezel are filled in.' } elseif ($null -ne $script:TriplesDraft.Size -and $null -ne $script:TriplesDraft.Gap) { 'You use your own numbers.' })
-        if ($seen.Listed -and $seen.Listed.Title -cne $picked.Title) { $line = "$line Race Mode sees the $($seen.Listed.Title). If that is yours, pick it above.".Trim() }
-        elseif (Test-MonitorNumbers $picked) { $line = "$(if ($seen.Listed) { "Found $($picked.Title). " })$line $change" }
-        else {
+        $sees = $(if ($seen.Listed -and $seen.Listed.Title -cne $picked.Title) { " Race Mode sees the $($seen.Listed.Title)." })
+        if (Test-MonitorNumbers $picked) {
+            $line = "$(if ($seen.Listed -and -not $sees) { "Found $($picked.Title). " })Its size and bezel are filled in.$(if ($sees) { "$sees Is that yours? Pick it above." } else { " $change" })"
+        } else {
             $other = $true
-            $unit = Get-TriplesUnit 'Gap'
-            $line = "$line The maker's are $([math]::Round($picked.Inches, 1)) inches and a $([math]::Round($picked.Gap / $unit, 2)) $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inch' }) bezel.".Trim()
+            $own = $(if ($null -ne $script:TriplesDraft.Size -and $null -ne $script:TriplesDraft.Gap) { 'You use your own numbers. ' })
+            $line = "${own}The maker's are $([math]::Round($picked.Inches, 1)) inches and a $([math]::Round($picked.Gap / (Get-TriplesUnit 'Gap'), 2)) $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inch' }) bezel.$sees"
         }
     } elseif ($seen) {
         $filled = $(if ($seen.Inches -and $null -ne $script:TriplesDraft.Size -and [math]::Abs($script:TriplesDraft.Size - $seen.Inches) -lt 0.06) { ' The size is filled in.' })
@@ -9835,12 +9844,13 @@ function Complete-Triples($Before) {
         if (Get-RunningGame) { Show-Note "$sim is still set for three screens. Close the game, tick the box again and start another mode to set it back." }
         elseif (Read-YesNo "$sim is still set for three screens. Put back what it had before?") {
             $done = $(if ($sim -eq 'LMU') { Exit-LmuTriples } else { Exit-IrTriples })
-            if ($done) { continue }
+            $store = $(if ($sim -eq 'LMU') { Read-TriplesStore } else { Read-IrStore })
+            if ($store.InPlace -ne 'triples') { continue }
             # Without the permission nothing would ever set it back.
             foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') { if ($null -eq $script:Triples[$part]) { $script:Triples[$part] = $Before[$part] } }
             $script:Triples[$(if ($sim -eq 'LMU') { 'Allow' } else { 'IrAllow' })] = $true
             Save-Triples $script:Triples
-            Show-Note "$sim could not be set back. The Log says why. Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
+            Show-Note "$sim could not be set back$(if ($done) { ', because its settings file is not there now' } else { '. The Log says why' }). Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
         }
     }
     $new = (($script:Triples.Allow -and -not $script:Triples.Told) -or ($script:Triples.IrAllow -and -not $script:Triples.IrTold))

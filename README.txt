@@ -419,8 +419,8 @@ openvr_api.dll from Valve, with its license.
 
 
 UNINSTALL
-Windows Settings > Apps > Race Mode > Uninstall. It asks whether to delete your settings too,
-sets your sims back from triples, and removes its desktop icons. Icons you pinned to the
-taskbar you unpin yourself.
+Close your games, then: Windows Settings > Apps > Race Mode > Uninstall. It asks whether to
+delete your settings too, sets your sims back from triples, and removes its desktop
+icons. Icons you pinned to the taskbar you unpin yourself.
 With the zip version, press "Back to normal screen" first if you use triples. Then delete
 the RaceMode folder and the desktop shortcuts.

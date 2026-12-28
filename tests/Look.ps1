@@ -154,6 +154,11 @@ try {
         $script:Ui.TriplesGap.Text = '0.31'
         Show-TriplesNote ''
         Save-Look '7 triples, own numbers'
+        # The longest it can say: another one picked than the one it sees.
+        $script:TriplesSeen = @{ Name = 'x'; Listed = @(Get-MonitorList | Sort-Object -Property { $_.Title.Length } -Descending)[0]; Inches = 31.5 }
+        Update-TriplesHint
+        Save-Look '7 triples, another monitor'
+        $script:TriplesSeen = Find-TriplesMonitor
         Use-MonitorNumbers (Get-PickedMonitor)
         Show-TriplesNote ''
         Save-Look '7 triples'

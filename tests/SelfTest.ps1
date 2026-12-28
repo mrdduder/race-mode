@@ -1881,6 +1881,8 @@ public static class RaceTestSize {
                 Invoke-RigMode 'm1'
                 $script:NormalMode = 'Monitor'
                 Assert-That (Test-AwayFromNormal) 'Close All Apps would not offer to go back'
+                Set-LastMode ''
+                Assert-That (Test-AwayFromNormal) 'Close All Apps would not offer to go back the second time'
                 Invoke-SwitchScreen
                 Assert-That ((Get-Text) -ceq $stIni) 'Back to normal screen did not set it back'
             } finally {
@@ -2162,6 +2164,15 @@ public static class RaceTestSize {
                 Switch-Triples 'm1'
                 Assert-That ((Get-Line 'drivingCamFOV') -eq $fov) "Triples kept the field of view of one screen: $(Get-Line 'drivingCamFOV')"
                 Switch-Triples 'Monitor'
+                # What was tuned before comes back then.
+                Switch-Triples 'm1'
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '151.250000')
+                Switch-Triples 'm1'
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '61.000000')
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'drivingCamFOV') -eq '151.250000') "The tuned field of view was lost: $(Get-Line 'drivingCamFOV')"
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' $fov)
+                Switch-Triples 'Monitor'
                 # The original cannot be put back halfway either.
                 Switch-Triples 'm1'
                 Set-ItemProperty -LiteralPath $app -Name IsReadOnly -Value $true
@@ -2169,6 +2180,11 @@ public static class RaceTestSize {
                 try { Restore-IrOriginal $file } catch { $why = "$_" }
                 Set-ItemProperty -LiteralPath $app -Name IsReadOnly -Value $false
                 Assert-That ($why -match 'read-only' -and $script:Triples.IrAllow -and (Get-Line 'NumMonitors') -eq '3' -and (Test-Path -LiteralPath "${file}_old")) "The original went back halfway: $why"
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
+                $why = ''
+                try { Restore-IrOriginal $file } catch { $why = "$_" }
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false
+                Assert-That ($why -match 'read-only' -and (Get-Line 'drivingCamFOV') -eq $fov -and (Test-Path -LiteralPath "${app}_old")) "Only app.ini went back: $why, $(Get-Line 'drivingCamFOV')"
                 Switch-Triples 'Monitor'
 
                 # The original: the whole monitor file, and only the field of view of app.ini.
@@ -2220,6 +2236,18 @@ public static class RaceTestSize {
                 Assert-That ((Get-Line 'windowedXPos') -eq '0' -and (Get-Line 'windowedWidth') -eq '7768' -and (Get-Line 'MonitorWidth') -eq '605' -and (Get-Line 'ScreenWidth') -eq '605') "With Surround: $(Get-Mon)"
                 Switch-Triples 'Monitor'
                 Assert-That ((Get-Mon) -ceq $stIrMonitor) 'One screen did not come back after Surround'
+                # Your own triples view from before Race Mode counts as tuning there.
+                Switch-Triples 'm1'
+                $wide = Get-Mon
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
+                Set-Both $wide (Edit-Line $stIrApp 'drivingCamFOV' '155.000000')
+                Switch-Triples 'm1'
+                Set-Both (Get-Mon) (Edit-Line (Get-App) 'drivingCamFOV' '155.000000')
+                Switch-Triples 'm1'
+                Assert-That ((Get-Line 'drivingCamFOV') -eq '155.000000') "Your own field of view was replaced: $(Get-Line 'drivingCamFOV')"
+                Switch-Triples 'Monitor'
+                Set-Both
+                Remove-Item -LiteralPath (Get-IrStoreFile) -Force
                 $script:Triples.Surround = $false
                 $script:stRow = @(New-FakeRow)
 
@@ -2316,6 +2344,14 @@ public static class RaceTestSize {
                 Assert-That ($script:Triples.IrAllow -and (@($stNotes) -join ' ') -match 'could not be set back') "Nothing would set it back: $(@($stNotes) -join ' | ')"
                 $stNotes.Clear()
                 $script:Problems = 0
+                # The same while the file is away.
+                Move-Item -LiteralPath $file -Destination "$file.away"
+                $kept = Copy-Triples $script:Triples
+                $script:Triples.IrAllow = $false
+                Complete-Triples $kept
+                Move-Item -LiteralPath "$file.away" -Destination $file
+                Assert-That ($script:Triples.IrAllow -and (@($stNotes) -join ' ') -match 'is not there now') "With the file away: $(@($stNotes) -join ' | ')"
+                $stNotes.Clear()
                 # A backup from before triples: it asks too, and sets it back.
                 function Switch-Style { }          # another style would close this window
                 $kept = Copy-Triples $script:Triples
@@ -2437,6 +2473,9 @@ public static class RaceTestSize {
                 # Another one picked by hand.
                 Select-Monitor 'Dell S2721DGF'
                 Assert-Shown '27' '0.29' '^Its size and bezel are filled in\. Race Mode sees the Gigabyte GO27Q24G'
+                $script:Ui.TriplesGap.Text = '0.5'
+                Assert-Shown '27' '0.5' 'The maker''s are 27 inches and a 0.29 inch bezel\. Race Mode sees' $true
+                Invoke-Click $script:Ui.TriplesMaker
                 Select-Monitor ''
                 Assert-Shown '27' '0.29' 'thinks you have the Gigabyte GO27Q24G'
                 Select-Monitor 'Gigabyte GO27Q24G'
