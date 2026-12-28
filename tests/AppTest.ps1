@@ -314,8 +314,12 @@ Step 'Uninstalling removes the app and keeps your settings' {
     $quiet = Join-Path $home1 'Settings\quiet.json'
     Set-Content -LiteralPath $quiet -Encoding UTF8 -Value ('{ "when": "' + [datetime]::UtcNow.Ticks + '", "notify": false, "apps": [] }')
     $code = Start-AndWait (Join-Path $home1 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-    for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $home1 'unins000.exe')); $i++)      # it removes itself last
-        { Start-Sleep -Milliseconds 500 }
+    # It removes itself last. In the moment Windows is deleting it, looking at it says "Access is denied": then it is still there.
+    $there = $true
+    for ($i = 0; $i -lt 60 -and $there; $i++) {
+        try { $there = Test-Path -LiteralPath (Join-Path $home1 'unins000.exe') -ErrorAction Stop } catch { $there = $true }
+        if ($there) { Start-Sleep -Milliseconds 500 }
+    }
     Check ($code -eq 0) "Code $code"
     Check (-not (Test-Path -LiteralPath $quiet)) 'Quiet PC was left on'
     Check (-not (Get-App)) 'Its window is still open'
