@@ -94,7 +94,7 @@ off until you set it up: Setup > Configure triples.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
   - Those modes set the sims for three screens. Every other mode puts back what you had.
   - Without Surround: press "Line up my screens" once and say which one is left, center
-    and right. Race Mode puts them level, makes the center one your main screen and gives
+    and right. Race Mode turns them on if they are off, puts them level, makes the center one your main screen and gives
     them the same refresh rate. It checks that each time a triples mode starts, unless you
     untick that. All three have to be able to run the same resolution. A mode without
     triples gives the side screens back the resolution and refresh rate they had. What the

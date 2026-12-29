@@ -149,6 +149,8 @@ if ($stLoaded) {
     function Read-LineUp($List, $Ids) { if ($script:stLineUp) { return (& $script:stLineUp $Ids) }; return @{ Ids = $Ids; Go = $false; Keep = $true } }
     $script:stPlaced = @()
     function Set-ScreenPlaces($Places) { $script:stPlaced += , @($Places); return 0 }
+    $script:stSwitchedOn = @()
+    function Switch-LineUpScreens([string[]]$On, [string[]]$Off = @()) { $script:stSwitchedOn += "on $($On -join ' ') off $($Off -join ' ')"; return @(Get-ScreenList) }
     $stRealLmu = @{}
     foreach ($name in 'Get-LmuProcess', 'Get-LmuWindow', 'Remove-LmuFrame') { $stRealLmu[$name] = (Get-Item "function:$name").ScriptBlock }
     function Get-LmuProcess { return @($script:stLmuOpen) }
@@ -2786,7 +2788,7 @@ public static class RaceTestSize {
             }
             # The main one is on the left: the center one becomes the main one.
             $plan = Get-RowPlan $fresh 's1', 's2', 's3' ''
-            Assert-That ((Show-Plan $plan) -match '^s2 0,0 .*; s1 -2560,0 .*; s3 2560,0 ' -and $plan.Say[0] -match 'main screen now') "Another center: $(Show-Plan $plan)"
+            Assert-That ((Show-Plan $plan) -match '^s2 0,0 .*; s1 -2560,0 .*; s3 2560,0 ') "Another center: $(Show-Plan $plan)"
             # A fourth screen stays where it is next to them, or moves out of the way.
             $four = $good + @((New-One 4 0 1440 1920 1080 $false 60 @(60)))
             Assert-That ((Show-Plan (Get-RowPlan $four 's2', 's1', 's3' '')) -match '; s4 0,1440 1920x1080@60$') 'The fourth screen was moved'
@@ -3009,6 +3011,43 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.TriplesLineUp
                 Assert-That (-not $script:TriplesLined) 'The modes would get what did not work'
                 Assert-That ($script:Ui.TriplesNote.Text -eq 'It went wrong.' -and $script:Ui.TriplesPage.IsEnabled) 'A problem is not said'
+                # Side screens that are off are turned on first, and off again after Cancel.
+                $script:stWrong = ''
+                $script:stRow = @(New-FakeRow $false)
+                $script:stSwitchedOn = @()
+                function Switch-LineUpScreens([string[]]$On, [string[]]$Off = @()) { $script:stSwitchedOn += "on $($On -join ' ') off $($Off -join ' ')"; $script:stRow = @(New-FakeRow (-not $Off.Count)); return $script:stRow }
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $false; Keep = $true } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That (($script:stSwitchedOn -join '; ') -eq 'on test-screen-2 test-screen-3 off ; on  off test-screen-2 test-screen-3') "Switched: $($script:stSwitchedOn -join '; ')"
+                $script:stSwitchedOn = @()
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $true; Keep = $true } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:stSwitchedOn.Count -eq 1 -and $script:Ui.TriplesNote.Text -match '^Lined up' -and $script:Ui.TriplesPage.IsEnabled) "After turning on: $($script:Ui.TriplesNote.Text)"
+                $script:stRow = @(New-FakeRow | Select-Object -First 2)
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:Ui.TriplesNote.Text -match '^Race Mode sees 2 screens') "With two: $($script:Ui.TriplesNote.Text)"
+                $script:stRow = @(New-FakeRow)
+                Assert-That ($(Show-TriplesNote ''; $script:Ui.TriplesNote.Text) -match '^First time\?') 'It does not say where to start'
+                # Another main screen: the modes follow it.
+                Open-TriplesPage
+                $script:Ui.TriplesAllow.IsChecked = $true
+                foreach ($pair in @('Size', '27'), @('Distance', '24'), @('Angle', '55'), @('Gap', '0.3')) { $script:Ui["Triples$($pair[0])"].Text = $pair[1] }
+                $script:TriplesFile = Join-Path $stTemp 'no such file'
+                function Get-LmuIniProblem([string]$Path) { return '' }
+                $script:Drafts['Monitor'].Screen = '1920,1080,60'
+                $script:Drafts['VR'].Screen = '2560,1440,60'
+                foreach ($id in 'test-screen-2', 'test-screen-3') { $script:Drafts['VR'].Chips[$id] = $false }
+                function Set-RowPlan($Plan, $List) { foreach ($one in $script:stRow) { $one.Main = ($one.Id -eq $Plan.Places[0].Id); $one.X += 2560 }; return '' }
+                $script:stLineUp = { param($Ids) @{ Ids = @($Ids[1], $Ids[0], $Ids[2]); Go = $true; Keep = $true } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:TriplesOldMain -eq 'test-screen-1') "The old main screen: $($script:TriplesOldMain) $($script:Ui.TriplesNote.Text)"
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ($script:Drafts['Monitor'].Screen -eq '2560,1440,240' -and $script:Drafts['VR'].Screen -eq '2560,1440,60') "Monitor $($script:Drafts['Monitor'].Screen), VR $($script:Drafts['VR'].Screen). $($script:Ui.TriplesNote.Text)"
+                $chips = $script:Drafts['VR'].Chips
+                Assert-That ($chips['test-screen-2'] -and -not $chips['test-screen-1'] -and -not $chips['test-screen-3']) "VR has on: $(@($chips.Keys | Where-Object { $chips[$_] }) -join ' ')"
+                $script:stRow = @(New-FakeRow)
+                $script:stLineUp = $null
+                Open-TriplesPage
                 # The two buttons for the guide, and the border.
                 $script:stGuided = @()
                 Invoke-Click $script:Ui.TriplesWhich
@@ -3070,7 +3109,7 @@ public static class RaceTestSize {
             $box = New-TriplesGuideBox 'Fps'
             $box.Show()
             Update-Ui
-            Assert-That ($box.FindName('NvidiaButton').Visibility -eq 'Visible' -and $box.FindName('DisplayButton').Visibility -eq 'Hidden') 'The button for the NVIDIA Control Panel is not there'
+            Assert-That ($box.FindName('NvidiaButton').Visibility -eq 'Visible') 'The button for the NVIDIA Control Panel is not there'
             function Get-StartAppIds { return @('Something!Else', 'NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel') }
             $script:stOpened = @()
             Invoke-Click $box.FindName('NvidiaButton')
@@ -3082,13 +3121,11 @@ public static class RaceTestSize {
             Assert-That ($script:stOpened.Count -eq 1 -and $stNotes.Count -eq 1 -and $stNotes[0] -match 'was not found') 'It does not say that it is not there'
             $stNotes.Clear()
             Invoke-Click @($box.FindName('Tabs').Children | Where-Object { $_.Uid -eq 'Setup' })[0]
-            Assert-That ($box.FindName('DisplayButton').Visibility -eq 'Visible') 'The tab does not open'
-            Invoke-Click $box.FindName('DisplayButton')
-            Assert-That ($script:stOpened[1] -eq 'ms-settings:display') "Opened: $($script:stOpened -join ', ')"
+            Assert-That ($box.FindName('NvidiaButton').Visibility -eq 'Hidden' -and @($box.FindName('Pages').Children | Where-Object { $_.Uid -eq 'Setup' })[0].Visibility -eq 'Visible') 'The tab does not open'
             Show-GuideTab $box 'Gsync'
             Assert-That ($box.FindName('MpoButton').Visibility -eq 'Visible') 'The MPO button is not there'
             Invoke-Click $box.FindName('MpoButton')
-            Assert-That ($script:stOpened[2] -like 'https://nvidia.custhelp.com/*') "Opened: $($script:stOpened -join ', ')"
+            Assert-That ($script:stOpened[1] -like 'https://nvidia.custhelp.com/*') "Opened: $($script:stOpened -join ', ')"
             Invoke-Click $box.FindName('OkButton')
             Assert-That (-not $box.IsVisible) 'The button does not close it'
             # On a small screen it is drawn smaller, so the buttons stay on it.
@@ -4944,6 +4981,7 @@ public static class RaceTestSize {
                 'Get-ScreenRates'     = { param($Screen, $Width, $Height) 60, 120, 240 }
                 'Read-LineUp'         = { param($List, $Ids) @{ Ids = @($Ids[2], $Ids[1], $Ids[0]); Go = $true; Keep = $false } }
                 'Set-RowPlan'         = { param($Plan, $List) return '' }
+                'Switch-LineUpScreens' = { param($On, $Off) return @(Get-ScreenList) }
                 'Read-IrIniPlace'     = { return $script:stIrPlace }
                 'Get-CurrentScreen'   = { '3840,2160,60' }
                 'Get-SimStart'        = { param($SimId) @{ Id = $SimId; Name = 'x'; Target = 'x'; Running = @(); Choice = $false; Steam = $false; Why = '' } }
