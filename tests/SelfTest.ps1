@@ -140,6 +140,19 @@ if ($stLoaded) {
     $script:stIrWindow = @()
     $script:stHelped = 0
     function Show-TriplesHelp { $script:stHelped++ }
+    # The guide opens nothing, no screen is moved, and an LMU that is open on this PC is left alone.
+    $script:stGuided = @()
+    function Show-TriplesGuide([string]$Tab = 'Choose') { $script:stGuided += $Tab }
+    $script:stOpened = @()
+    function Open-GuideTarget([string]$Target) { $script:stOpened += $Target }
+    $script:stLineUp = $null
+    function Read-LineUp($List, $Ids) { if ($script:stLineUp) { return (& $script:stLineUp $Ids) }; return @{ Ids = $Ids; Go = $false; Keep = $true } }
+    $script:stPlaced = @()
+    function Set-ScreenPlaces($Places) { $script:stPlaced += , @($Places); return 0 }
+    $stRealLmu = @{}
+    foreach ($name in 'Get-LmuProcess', 'Get-LmuWindow', 'Remove-LmuFrame') { $stRealLmu[$name] = (Get-Item "function:$name").ScriptBlock }
+    function Get-LmuProcess { return @($script:stLmuOpen) }
+    $script:stLmuOpen = @()
     # Your own LMU and iRacing are never looked for or changed.
     $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
     $script:IrFolderOverride = Join-Path $stTemp 'no iracing'
@@ -2728,6 +2741,394 @@ public static class RaceTestSize {
             Assert-That (-not $box.IsVisible) 'The button does not close it'
         }
 
+        Invoke-Case 'Lining up: which screen is where, and what has to change' {
+            # One screen: number, x, y, width, height, main, refresh rate now, refresh rates it has.
+            function New-One($N, $X, $Y, $W, $H, $Main, $Hz, $Rates) {
+                $script:stHz["s$N"] = $Hz
+                $script:stRates["s$N"] = $Rates
+                return New-Object PSObject -Property @{ Id = "s$N"; Name = "Test $N"; Device = "s$N"; Number = $N; Label = "Screen $N"; Active = $true; Main = $Main; Shared = $false; X = $X; Y = $Y; Width = $W; Height = $H }
+            }
+            function Get-ScreenRate($Screen) { return $script:stHz[$Screen.Id] }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { if ($Width -eq 2560 -and $Height -eq 1440) { return $script:stRates[$Screen.Id] } }
+            function Show-Plan($Plan) { (@($Plan.Places | ForEach-Object { "$($_.Id) $($_.X),$($_.Y) $($_.Width)x$($_.Height)@$($_.Hz)" }) -join '; ') }
+            $script:stHz = @{}
+            $script:stRates = @{}
+            $older = 60, 144, 239
+            $newer = 60, 120, 144, 240
+            # Like the triples of a friend: the main one in the middle, one side lower and on 60, two of an older batch.
+            $list = @((New-One 1 0 0 2560 1440 $true 239 $older), (New-One 2 -2560 120 2560 1440 $false 240 $newer), (New-One 3 2560 0 2560 1440 $false 60 $older))
+            $order = Get-RowOrder $list @()
+            Assert-That ($order.Sure -and ($order.Ids -join ' ') -eq 's2 s1 s3') "Order: $($order.Ids -join ' ') $($order.Sure)"
+            $plan = Get-RowPlan $list $order.Ids '2560,1440,239'
+            Assert-That (-not $plan.Same -and (Show-Plan $plan) -eq 's1 0,0 2560x1440@239; s2 -2560,0 2560x1440@240; s3 2560,0 2560x1440@239') "Plan: $(Show-Plan $plan)"
+            Assert-That (($plan.Say -join ' ') -match 'right from .* at 60 Hz to .* at 239 Hz') "It says: $($plan.Say -join ' ; ')"
+            Assert-That ((Get-RowPlan $list $order.Ids 'best').Hz -eq 239) "Best: $((Get-RowPlan $list $order.Ids 'best').Hz)"
+            Assert-That ((Show-Plan (Get-RowPlan $list $order.Ids '2560,1440,144')) -match 's1 .*@144; s2 .*@144; s3 .*@144') 'The refresh rate of the mode is not used for all three'
+            Assert-That ((Get-RowPlan $list $order.Ids '3840,2160,60').Why -match 'left screen does not have 3840 x 2160') 'A resolution they do not have was accepted'
+            # Lined up already: nothing to do.
+            $good = @((New-One 1 0 0 2560 1440 $true 240 $newer), (New-One 2 -2560 0 2560 1440 $false 239 $older), (New-One 3 2560 0 2560 1440 $false 240 $newer))
+            Assert-That (Get-RowPlan $good 's2', 's1', 's3' '').Same 'It wants to change screens that are right'
+            Assert-That (Get-RowPlan $good 's2', 's1', 's3' '2560,1440,240').Same '239 and 240 count as different'
+            # Windows puts new screens to the right of the main one, so then it cannot be known.
+            $fresh = @((New-One 1 0 0 2560 1440 $true 240 $newer), (New-One 2 2560 0 2560 1440 $false 240 $newer), (New-One 3 5120 0 2560 1440 $false 240 $newer))
+            Assert-That (-not (Get-RowOrder $fresh @()).Sure) 'It is sure about screens that are all on one side'
+            $order = Get-RowOrder $fresh @('s3', 's1', 's2')
+            Assert-That ($order.Sure -and ($order.Ids -join ' ') -eq 's3 s1 s2') 'What you said is not used'
+            Assert-That ((Show-Plan (Get-RowPlan $fresh $order.Ids '')) -match '^s1 0,0 .*; s3 -2560,0 .*; s2 2560,0 ') "Fresh: $(Show-Plan (Get-RowPlan $fresh $order.Ids ''))"
+            # The main one is on the left: the center one becomes the main one.
+            $plan = Get-RowPlan $fresh 's1', 's2', 's3' ''
+            Assert-That ((Show-Plan $plan) -match '^s2 0,0 .*; s1 -2560,0 .*; s3 2560,0 ' -and $plan.Say[0] -match 'main screen now') "Another center: $(Show-Plan $plan)"
+            # A fourth screen stays where it is next to them, or moves out of the way.
+            $four = $good + @((New-One 4 0 1440 1920 1080 $false 60 @(60)))
+            Assert-That ((Show-Plan (Get-RowPlan $four 's2', 's1', 's3' '')) -match '; s4 0,1440 1920x1080@60$') 'The fourth screen was moved'
+            $four = $good + @((New-One 4 5120 0 1920 1080 $false 60 @(60)))
+            Assert-That ((Show-Plan (Get-RowPlan $four 's1', 's3', 's4' '')) -notmatch 'nothing' -and (Get-RowOrder $four @('s2', 's1', 's3')).Sure) 'Four screens go wrong'
+            # One of the three is gone, off or duplicated.
+            Assert-That ($null -eq (Get-RowOrder @($good[0], $good[1]) @('s2', 's1', 's3'))) 'Two screens are enough for it'
+            $good[2].Shared = $true
+            Assert-That ($null -eq (Get-RowOrder $good @('s2', 's1', 's3'))) 'Duplicated screens are lined up'
+        }
+
+        Invoke-Case 'Lining up: done with the mode, checked, and put back when it did not work' {
+            $script:stHz = @{ 'test-screen-1' = 60; 'test-screen-2' = 60; 'test-screen-3' = 60 }
+            function Get-ScreenRate($Screen) { return $script:stHz[$Screen.Id] }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 240 }
+            $script:stRow = @(New-FakeRow)
+            $script:stRow[1].Y = 200
+            function Get-ScreenList { return @($script:stRow) }
+            function Wait-Seconds([int]$Seconds) { }
+            $script:stObey = $true
+            $script:stAnswer = 0
+            function Set-ScreenPlaces($Places) {
+                $script:stPlaced += , @($Places)
+                if ($script:stAnswer) { return $script:stAnswer }
+                foreach ($place in $Places) {
+                    $screen = @($script:stRow | Where-Object { $_.Id -eq $place.Id })[0]
+                    $screen.X = $place.X; $screen.Width = $place.Width; $screen.Height = $place.Height
+                    $screen.Main = ($place.X -eq 0 -and $place.Y -eq 0)
+                    if ($script:stObey -or $script:stPlaced.Count -gt 1) { $screen.Y = $place.Y; $script:stHz[$place.Id] = $place.Hz }
+                }
+                return 0
+            }
+            try {
+                $script:Triples = ConvertTo-Triples (ConvertFrom-Json '{ "allow": true, "size": 27, "distance": 60, "angle": 55, "gap": 1 }')
+                $mode = New-Mode 'Triples'
+                $mode.Triples = $true
+                $mode.Screen = '2560,1440,240'
+                $script:stPlaced = @()
+                $script:Problems = 0
+                # Not for a mode without triples, with a headset, with Surround, or when you do not want it.
+                Set-TriplesRow (New-Mode 'Other')
+                $mode.Headset = $true; Set-TriplesRow $mode; $mode.Headset = $false
+                $script:Triples.Surround = $true; Set-TriplesRow $mode; $script:Triples.Surround = $false
+                $script:Triples.Line = $false; Set-TriplesRow $mode; $script:Triples.Line = $true
+                $script:Triples.Allow = $false; Set-TriplesRow $mode; $script:Triples.Allow = $true
+                Assert-That (-not $script:stPlaced.Count) 'Screens were moved without being asked'
+                $script:Ui.LogBox.Clear()
+                Set-TriplesRow $mode
+                Assert-That ($script:stPlaced.Count -eq 1 -and $script:stRow[1].Y -eq 0 -and $script:stHz['test-screen-2'] -eq 240 -and $script:Ui.LogBox.Text -match 'are lined up\. Changed') "Lined up: $($script:Ui.LogBox.Text)"
+                $script:ScreenChanged = $false
+                Set-TriplesRow $mode
+                Assert-That ($script:stPlaced.Count -eq 1 -and -not $script:ScreenChanged) 'It was done twice'
+                # Windows does something else: everything goes back.
+                $script:stRow[1].Y = 200
+                $script:stHz['test-screen-2'] = 60
+                $script:stObey = $false
+                $script:stPlaced = @()
+                $script:Ui.LogBox.Clear()
+                Set-TriplesRow $mode
+                Assert-That ($script:stPlaced.Count -eq 2 -and $script:stRow[1].Y -eq 200 -and $script:stHz['test-screen-2'] -eq 60 -and $script:Problems -eq 1 -and $script:Ui.LogBox.Text -match 'back as they were') "Back: $($script:Ui.LogBox.Text)"
+                # Windows says no.
+                $script:stAnswer = -2
+                $script:stPlaced = @()
+                Set-TriplesRow $mode
+                Assert-That ($script:stPlaced.Count -eq 1 -and $script:Problems -eq 2 -and $script:Ui.LogBox.Text -match 'code -2') 'A no from Windows is not said'
+                # Not sure which one is where: nothing moves.
+                $script:stAnswer = 0
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[1].X = 5120
+                $script:stPlaced = @()
+                $script:Problems = 0
+                Set-TriplesRow $mode
+                Assert-That (-not $script:stPlaced.Count -and -not $script:Problems -and $script:Ui.LogBox.Text -match 'not sure which') 'It guessed'
+                # Part of setting the screen, which still gives one answer.
+                $script:stRow = @(New-FakeRow)
+                $script:stObey = $true
+                $script:stHz['test-screen-1'] = 60
+                $mode.Screen = ''
+                $script:stRow[2].Y = 50
+                $said = @(Set-RigDisplay $mode)
+                Assert-That ($said.Count -eq 1 -and $said[0] -eq $true -and $script:stPlaced.Count -eq 1) "Set-RigDisplay: $($said -join ',') $($script:stPlaced.Count)"
+            } finally { $script:Triples = New-Triples; $script:Problems = 0; $script:ScreenChanged = $false; $script:stPlaced = @() }
+        }
+
+        Invoke-Case 'Lining up yourself: the box fits, swaps and turns, and the triples screen keeps it' {
+            function Get-ScreenRate($Screen) { return 60 }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 240 }
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            $script:stSigns = @()
+            function Show-ScreenSigns($List, $Ids) { $script:stSigns += ($Ids -join ' ') }
+            $script:TriplesDraft = New-Triples
+            $job = New-LineUpBox $script:stRow 'test-screen-2', 'test-screen-1', 'test-screen-3'
+            $job.Window.Show()
+            $job.Window.UpdateLayout()
+            Update-Ui
+            $cut = @(Get-CutText $job.Window.Content)
+            Assert-That (-not $cut.Count) "Cut off: $($cut -join ' ; ')"
+            Assert-That ($job.Window.FindName('WillText').Text -match '240 Hz') "It says: $($job.Window.FindName('WillText').Text)"
+            Invoke-Click $job.Window.FindName('SwapButton')
+            Assert-That (($job.Pick.Ids -join ' ') -eq 'test-screen-3 test-screen-1 test-screen-2') "Swapped: $($job.Pick.Ids -join ' ')"
+            Invoke-Click $job.Window.FindName('TurnButton')
+            Assert-That (($job.Pick.Ids -join ' ') -eq 'test-screen-1 test-screen-2 test-screen-3' -and $script:stSigns.Count -eq 2) "Turned: $($job.Pick.Ids -join ' ')"
+            $job.Window.FindName('KeepTick').IsChecked = $false
+            Invoke-Click $job.Window.FindName('GoButton')
+            Assert-That ($job.Pick.Go -and -not $job.Pick.Keep -and -not $job.Window.IsVisible) 'The button does not take it over'
+            $job = New-LineUpBox $script:stRow 'test-screen-2', 'test-screen-1', 'test-screen-3'
+            $job.Window.Show()
+            Invoke-Click $job.Window.FindName('NoButton')
+            Assert-That (-not $job.Pick.Go -and -not $job.Window.IsVisible) 'Cancel does not cancel'
+
+            # From the triples screen.
+            $script:stPlans = 0
+            function Set-RowPlan($Plan, $List) { $script:stPlans++; return $script:stWrong }
+            $script:stWrong = ''
+            try {
+                $script:Triples = New-Triples
+                Reset-Screens
+                $script:Configured = $true
+                Save-Settings
+                Open-Setup
+                Select-NoScreenChange
+                Open-TriplesPage
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $false; Keep = $false } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That (-not $script:stPlans -and $script:TriplesDraft.Line) 'Cancel did something'
+                $script:stLineUp = { param($Ids) @{ Ids = @($Ids[2], $Ids[1], $Ids[0]); Go = $true; Keep = $false } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:stPlans -eq 1 -and $script:Ui.TriplesNote.Text -match '^Lined up: three times 2560 x 1440 at 240 Hz' -and $script:Ui.TriplesPage.IsEnabled) "It says: $($script:Ui.TriplesNote.Text)"
+                Assert-That (($script:TriplesDraft.Order -join ' ') -eq 'test-screen-3 test-screen-1 test-screen-2' -and -not $script:TriplesDraft.Line) 'It is not kept'
+                $script:stWrong = 'It went wrong.'
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:Ui.TriplesNote.Text -eq 'It went wrong.' -and $script:Ui.TriplesPage.IsEnabled) 'A problem is not said'
+                # The two buttons for the guide, and the border.
+                $script:stGuided = @()
+                Invoke-Click $script:Ui.TriplesWhich
+                Invoke-Click $script:Ui.TriplesSmooth
+                Assert-That (($script:stGuided -join ' ') -eq 'Choose Fps') "The guide: $($script:stGuided -join ' ')"
+                Assert-That ($script:Ui.TriplesBorder.Visibility -eq 'Collapsed') 'The border shows without LMU'
+                $script:Ui.TriplesAllow.IsChecked = $true
+                Update-TriplesHint
+                Assert-That ($script:Ui.TriplesBorder.Visibility -eq 'Visible' -and -not $script:Ui.TriplesBorder.IsChecked) 'The border should be there, and off'
+                Set-TriplesJoined $true
+                Update-TriplesHint
+                Assert-That ($script:Ui.TriplesBorder.Visibility -eq 'Collapsed' -and $script:Ui.TriplesLineUp.Visibility -eq 'Collapsed') 'With Surround there is nothing to line up'
+                Exit-TriplesPage
+                Close-Setup
+                # Saved and read back. Older files have none of it.
+                $set = New-Triples
+                Assert-That ($set.Line -and -not $set.Border -and -not $set.Order.Count) 'How it starts is not right'
+                $set.Line = $false; $set.Border = $true; $set.Order = @('a', 'b', 'c')
+                $back = ConvertTo-Triples (ConvertFrom-Json (Format-ShareJson (Format-Triples $set)))
+                Assert-That (-not $back.Line -and $back.Border -and ($back.Order -join '') -eq 'abc') 'It is not read back'
+                $old = ConvertTo-Triples (ConvertFrom-Json '{ "allow": true, "size": 27, "distance": 60, "angle": 55, "gap": 1 }')
+                Assert-That ($old.Allow -and $old.Line -and -not $old.Border) 'Triples from before are not read right'
+                foreach ($bad in '["a","b"]', '["a","a","b"]', '["a","b","c","d"]', '"abc"', '[1,2,3]') { Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json "{ `"order`": $bad }")).Order.Count) "Accepted as an order: $bad" }
+            } finally {
+                $script:stLineUp = $null
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile) -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'The guide for triples: every tab fits, its buttons work, and the numbers suit the screen' {
+            foreach ($pair in @(240, '120 80'), @(239, '120 80'), @(144, '144 72'), @(360, '120 90'), @(180, '90 60'), @(60, '60'), @(100, '100'), @(165, ''), @(0, '')) {
+                Assert-That ((@((Get-FpsCaps $pair[0]).Caps) -join ' ') -eq $pair[1]) "$($pair[0]) Hz: $(@((Get-FpsCaps $pair[0]).Caps) -join ' ')"
+            }
+            foreach ($rate in 0, 59, 60, 75, 100, 144, 165, 175, 240, 360, 480) {
+                function Get-CurrentScreen { return "2560,1440,$rate" }
+                $box = New-TriplesGuideBox
+                $box.Show()
+                foreach ($tab in $GuideTabs.Keys) {
+                    Show-GuideTab $box $tab
+                    $box.UpdateLayout()
+                    Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That (-not $cut.Count) "$tab at $rate Hz, cut off: $($cut -join ' ; ')"
+                    Assert-That (@($box.FindName('Pages').Children | Where-Object { $_.Visibility -eq 'Visible' }).Count -eq 1) "$tab does not show alone"
+                }
+                Assert-That ($box.ActualHeight -le 700 -and $box.ActualWidth -le 900) "The guide is $($box.ActualWidth) x $($box.ActualHeight)"
+                $box.Close()
+            }
+            function Get-CurrentScreen { return '2560,1440,240' }
+            $box = New-TriplesGuideBox 'Fps'
+            $box.Show()
+            Update-Ui
+            Assert-That ($box.FindName('NvidiaButton').Visibility -eq 'Visible' -and $box.FindName('DisplayButton').Visibility -eq 'Hidden') 'The button for the NVIDIA Control Panel is not there'
+            function Get-StartAppIds { return @('Something!Else', 'NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel') }
+            $script:stOpened = @()
+            Invoke-Click $box.FindName('NvidiaButton')
+            Assert-That ($script:stOpened[0] -eq 'shell:AppsFolder\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel') "Opened: $($script:stOpened -join ', ')"
+            function Get-StartAppIds { return @() }
+            function Find-NvidiaPanel { return '' }
+            $stNotes.Clear()
+            Invoke-Click $box.FindName('NvidiaButton')
+            Assert-That ($script:stOpened.Count -eq 1 -and $stNotes.Count -eq 1 -and $stNotes[0] -match 'was not found') 'It does not say that it is not there'
+            $stNotes.Clear()
+            Invoke-Click @($box.FindName('Tabs').Children | Where-Object { $_.Uid -eq 'Setup' })[0]
+            Assert-That ($box.FindName('DisplayButton').Visibility -eq 'Visible') 'The tab does not open'
+            Invoke-Click $box.FindName('DisplayButton')
+            Assert-That ($script:stOpened[1] -eq 'ms-settings:display') "Opened: $($script:stOpened -join ', ')"
+            Invoke-Click $box.FindName('OkButton')
+            Assert-That (-not $box.IsVisible) 'The button does not close it'
+        }
+
+        Invoke-Case "The border of LMU's window: only with your tick, only across three screens, and then it stops" {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            $script:stWindow = $null
+            function Get-LmuWindow { return $script:stWindow }
+            $script:stStubborn = $false
+            $script:stTaken = 0
+            function Remove-LmuFrame($Window, $Place) {
+                $script:stTaken++
+                if (-not $script:stStubborn) { $script:stWindow = @{ Window = $Window; X = $Place.X; Y = $Place.Y; Width = $Place.Width; Height = $Place.Height; Framed = $false } }
+                return $true
+            }
+            function Step-Watch([int]$Times) { foreach ($i in 1..$Times) { if ($script:BorderWatch) { $script:BorderWatch.Next = (Get-Date).AddSeconds(-1); Update-BorderWatch } } }
+            try {
+                Reset-Screens
+                $script:ModeNames = @('VR', 'Monitor', 'm1')
+                $Screens['m1'] = New-Mode 'Triples'
+                $Screens['m1'].Triples = $true
+                $script:Configured = $true
+                Set-LastMode 'm1'
+                $script:Triples = ConvertTo-Triples (ConvertFrom-Json '{ "allow": true, "size": 27, "distance": 60, "angle": 55, "gap": 1 }')
+                $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
+                Start-BorderWatch 'm1'
+                Assert-That ($null -eq $script:BorderWatch) 'It starts without the tick'
+                $script:Triples.Border = $true
+                Start-BorderWatch 'Monitor'
+                Assert-That ($null -eq $script:BorderWatch) 'It starts in another mode'
+                $script:Triples.Surround = $true; Start-BorderWatch 'm1'; $script:Triples.Surround = $false
+                Assert-That ($null -eq $script:BorderWatch) 'It starts with Surround'
+                # LMU is not open and Race Mode did not start it: it says what to do and does not wait.
+                $script:stLmuOpen = @()
+                $script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }
+                $script:Ui.LogBox.Clear()
+                Start-BorderWatch 'm1'
+                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'press Triples once more') "It says: $($script:Ui.LogBox.Text)"
+                # Started by Race Mode: the small window while it loads is left alone, then the border goes.
+                $script:SimAsked = @{ Id = 'LMU'; At = (Get-Date) }
+                Start-BorderWatch 'm1'
+                Assert-That ($null -ne $script:BorderWatch -and $script:BorderWatch.Width -eq 7680 -and $script:BorderWatch.X -eq -2560) 'It does not wait for LMU'
+                Step-Watch 3
+                $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
+                $script:stWindow = @{ Window = 5; X = 100; Y = 100; Width = 800; Height = 450; Framed = $false }
+                Step-Watch 5
+                $script:stWindow = @{ Window = 5; X = 0; Y = 0; Width = 2560; Height = 1440; Framed = $true }
+                Step-Watch 5
+                Assert-That (-not $script:stTaken) 'It changed a window that is not across three screens'
+                $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                Step-Watch 4
+                Assert-That ($script:stTaken -eq 1 -and -not $script:stWindow.Framed -and $script:stWindow.X -eq -2560) "Taken off $($script:stTaken) time(s)"
+                # LMU sets it up again while it loads.
+                Step-Watch 3
+                $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                Step-Watch 4
+                Assert-That ($script:stTaken -eq 2) 'It did not come off again'
+                $script:Ui.LogBox.Clear()
+                Step-Watch 20
+                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'border is off') "It does not stop: $($script:Ui.LogBox.Text)"
+                # Without a border from the start: nothing is changed.
+                $script:stTaken = 0
+                $script:Ui.LogBox.Clear()
+                Start-BorderWatch 'm1'
+                Step-Watch 20
+                Assert-That (-not $script:stTaken -and $null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'has no border') 'A window without a border was changed'
+                # LMU keeps putting it back: it gives up.
+                $script:stStubborn = $true
+                $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                Start-BorderWatch 'm1'
+                Step-Watch 60
+                Assert-That ($script:stTaken -eq 5 -and $null -eq $script:BorderWatch) "It tried $($script:stTaken) times"
+                # Another mode, or LMU closed: it stops.
+                Start-BorderWatch 'm1'
+                Set-LastMode 'Monitor'
+                Step-Watch 1
+                Assert-That ($null -eq $script:BorderWatch) 'It goes on in another mode'
+                Set-LastMode 'm1'
+                Start-BorderWatch 'm1'
+                Step-Watch 1
+                $script:stLmuOpen = @()
+                $script:stWindow = $null
+                Step-Watch 1
+                Assert-That ($null -eq $script:BorderWatch) 'It goes on after LMU was closed'
+                $script:SimAsked = @{ Id = 'LMU'; At = (Get-Date) }
+                Start-BorderWatch 'm1'
+                $script:BorderWatch.Until = (Get-Date).AddSeconds(-1)
+                Step-Watch 1
+                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'in time') 'It waits forever'
+                # The mode pressed again while LMU is open: only the border, although a game is running.
+                $script:stStubborn = $false
+                $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
+                $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                $script:Problems = 0
+                $script:Ui.LogBox.Clear()
+                Invoke-RigMode 'm1'
+                Assert-That ($null -ne $script:BorderWatch -and -not $script:Problems -and $script:Ui.LogBox.Text -notmatch 'READY|A game is running') "Pressed again: $($script:Ui.LogBox.Text)"
+            } finally {
+                $script:BorderWatch = $null
+                $script:BorderTimer.Stop()
+                $script:stLmuOpen = @()
+                $script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+            }
+        }
+
+        Invoke-Case 'The border comes off a real window, and it ends up exactly where it should' {
+            $form = New-Object System.Windows.Forms.Form
+            try {
+                $form.StartPosition = 'Manual'
+                $form.Location = New-Object System.Drawing.Point(40, 40)
+                $form.Size = New-Object System.Drawing.Size(500, 300)
+                $form.Show()
+                [System.Windows.Forms.Application]::DoEvents()
+                $handle = $form.Handle.ToInt64()
+                Assert-That ([RaceFrame]::Largest([int[]]@($PID)) -ne 0) 'No window was found'
+                Assert-That ([RaceFrame]::Look($handle)[4] -eq 1) 'The border is not seen'
+                Assert-That ([RaceFrame]::Remove($handle, 60, 70, 640, 360)) 'Windows refused'
+                [System.Windows.Forms.Application]::DoEvents()
+                Assert-That (([RaceFrame]::Look($handle) -join ' ') -eq '60 70 640 360 0') "Now: $([RaceFrame]::Look($handle) -join ' ')"
+                Assert-That ($form.ClientSize.Width -eq 640 -and $form.ClientSize.Height -eq 360) "Inside: $($form.ClientSize)"
+            } finally { $form.Dispose() }
+            Assert-That (-not [RaceFrame]::Look($handle).Count -and -not [RaceFrame]::Remove($handle, 0, 0, 10, 10)) 'A window that is gone is not noticed'
+        }
+
+        Invoke-Case 'Windows gives the refresh rates of a real screen' {
+            $main = @([RaceScreens]::List() | Where-Object { $_.Active -and $_.Main })[0]
+            if (-not $main -or -not $main.Device) { Write-Report 'WARN  No screen to ask' 'Yellow'; return }
+            $now = [RaceRow]::Rate($main.Device)
+            $rates = @([RaceRow]::Rates($main.Device, $main.Width, $main.Height))
+            Write-Report "      $($main.Device): $now Hz, has $($rates -join ', ')" 'DarkGray'
+            Assert-That ("$now" -eq (Get-CurrentScreen).Split(',')[2]) "It says $now Hz"
+            Assert-That ($rates -contains $now) 'The rate it has now is not in its list'
+            Assert-That ([RaceRow]::Rate('') -eq 0 -and -not [RaceRow]::Rates('\\.\NOTHING', 1920, 1080).Count) 'A screen that is not there has a refresh rate'
+            # On GitHub's PC the way it is set is tried as well, to what it already is.
+            if ($env:GITHUB_ACTIONS) {
+                $spots = New-Object 'int[][]' 1
+                $spots[0] = [int[]]@(0, 0, $main.Width, $main.Height, $now)
+                $answer = [RaceRow]::Set([string[]]@($main.Device), $spots)
+                Assert-That ($answer -eq 0) "Windows answered $answer"
+                $spots[0] = [int[]]@(0, 0, 1, 1, 1)
+                Assert-That ([RaceRow]::Set([string[]]@($main.Device), $spots) -ne 0) 'An impossible screen was accepted'
+            }
+        }
+
         Invoke-Case 'The LMU choice is saved and reloaded' {
             Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 3, "modes": { "VR": {}, "Monitor": {} }, "apps": [] }'
             Import-Settings
@@ -4410,6 +4811,10 @@ public static class RaceTestSize {
                 'Get-ScreenList'      = { if ($script:stScreens -eq 3) { New-FakeRow } else { New-FakeScreens $script:stScreens } }
                 'Get-MonitorInches'   = { }
                 'Read-LmuIniPlace'    = { return $script:stLmuPick }
+                'Get-ScreenRate'      = { param($Screen) 60 }
+                'Get-ScreenRates'     = { param($Screen, $Width, $Height) 60, 120, 240 }
+                'Read-LineUp'         = { param($List, $Ids) @{ Ids = @($Ids[2], $Ids[1], $Ids[0]); Go = $true; Keep = $false } }
+                'Set-RowPlan'         = { param($Plan, $List) return '' }
                 'Read-IrIniPlace'     = { return $script:stIrPlace }
                 'Get-CurrentScreen'   = { '3840,2160,60' }
                 'Get-SimStart'        = { param($SimId) @{ Id = $SimId; Name = 'x'; Target = 'x'; Running = @(); Choice = $false; Steam = $false; Why = '' } }

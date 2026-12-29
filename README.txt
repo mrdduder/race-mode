@@ -1,10 +1,10 @@
-RACE MODE 5.2
+RACE MODE 5.3
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.2.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.3.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -78,7 +78,9 @@ These choices appear in Setup when Windows sees two or more screens.
 TRIPLES IN LE MANS ULTIMATE AND IRACING (optional)
 Three screens side by side, with or without NVIDIA Surround or AMD Eyefinity. It is
 off until you set it up: Setup > Configure triples.
-  - Choose at the top whether you use Surround or Eyefinity.
+  - Choose at the top whether you use Surround or Eyefinity. Not sure? Press "Which one?".
+    The guide there tells what each of them is good for, what to set in the NVIDIA Control
+    Panel for either one, and which FPS cap to pick.
   - Tick the sims Race Mode may edit. That is Config_DX11.ini for LMU, and
     rendererDX11Monitor.ini plus the field of view in app.ini for iRacing. Your
     originals are saved first, next to them, with _old behind their names.
@@ -91,8 +93,18 @@ off until you set it up: Setup > Configure triples.
     screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
   - Those modes set the sims for three screens. Every other mode puts back what you had.
-  - Without Surround: the three screens need the same resolution, and have to be in a
-    row in Windows Settings > System > Display.
+  - Without Surround: press "Line up my screens" once and say which one is left, center
+    and right. Race Mode puts them level, makes the center one your main screen and gives
+    them the same refresh rate. It checks that each time a triples mode starts, unless you
+    untick that. It stays that way in Windows, like a change in its own settings.
+  - LMU without Surround runs in a window. Tick "Take the border off LMU's window" and its
+    title bar and edges go once LMU is open. With "Start the sim too" ticked that goes by
+    itself. If you start LMU yourself, press the triples mode once more when it is open.
+    It only changes the window, from outside, never the game's files or memory. LMU uses
+    Easy Anti-Cheat, and nobody can promise how that will always look at it, so it is off
+    until you tick it.
+  - "FPS cap and G-SYNC" shows where to cap your frame rate, with a number that suits your
+    screen, and opens the NVIDIA Control Panel for you.
   - With Surround or Eyefinity: Race Mode does not turn that on or off itself, so your
     desktop stays wide until you turn it off. A bezel-corrected resolution is noticed,
     and the bezel gap is not used then.

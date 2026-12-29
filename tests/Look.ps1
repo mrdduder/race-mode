@@ -135,6 +135,18 @@ try {
         function Get-MonitorFacts($Screen) { return $script:lkSays }
         $script:LmuFolderOverride = Join-Path $lkTemp 'SteamLibrary\steamapps\common\Le Mans Ultimate'
         $script:IrFolderOverride = Join-Path $lkTemp 'Documents\iRacing'
+        function Get-ScreenRate($Screen) { return $(if ($Screen.Main) { 240 } else { 60 }) }
+        function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 144, 240 }
+        function Get-CurrentScreen { return '2560,1440,240' }
+        # A box of its own, in the same place where the window is.
+        function Save-Box($Box, [string]$Name) {
+            $Box.Left = -4000
+            $Box.WindowStartupLocation = 'Manual'
+            if (-not $Box.IsVisible) { $Box.Show() }
+            $Box.UpdateLayout()
+            $lkWindow = $script:Window
+            try { $script:Window = $Box; Save-Look $Name } finally { $script:Window = $lkWindow }
+        }
         Open-Setup
         Open-TriplesPage
         Save-Look '7 triples, no file'
@@ -162,9 +174,23 @@ try {
         Use-MonitorNumbers (Get-PickedMonitor)
         Show-TriplesNote ''
         Save-Look '7 triples'
+        $script:Ui.TriplesBorder.IsChecked = $true
+        $script:Ui.TriplesBorder.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        Save-Look '7 triples, border'
+        $script:Ui.TriplesBorder.IsChecked = $false
+        Show-TriplesNote ''
+        $lkGuide = New-TriplesGuideBox
+        foreach ($lkTab in $GuideTabs.Keys) { Show-GuideTab $lkGuide $lkTab; Save-Box $lkGuide "8 guide, $lkTab" }
+        $lkGuide.Close()
+        $lkJob = New-LineUpBox $script:TriplesList (Get-RowOrder $script:TriplesList @()).Ids
+        Save-Box $lkJob.Window '8 line up'
+        $lkJob.Window.Close()
         $script:Look = @{ Light = $true; Match = $false }
         Reset-Look
         Save-Look '9 triples, light'
+        $lkGuide = New-TriplesGuideBox 'Nvidia'
+        Save-Box $lkGuide '9 guide, light'
+        $lkGuide.Close()
         $script:Look = @{ Light = $false; Match = $false }
         Reset-Look
         $lkHelp = New-TriplesHelpBox
