@@ -119,7 +119,8 @@ off until you set it up: Setup > Configure triples.
   - That same check runs each time a triples mode starts, before the sim opens. What is not
     right shows on the main screen.
   - After "Line up my screens" it asks whether all three show a picture. Without an answer in
-    15 seconds everything goes back, so a black screen never stays.
+    15 seconds everything goes back, so a black screen never stays. The next time it goes by
+    the refresh rate you set in Windows.
   - "Lines across my screens", in that same box, draws lines and a row of colors over all three
     screens. Raise, lower or tilt your side screens until the lines run on from one to the
     next. Esc or a click closes it.
@@ -156,13 +157,16 @@ In Setup, pick the speakers and the microphone for each mode.
 
 BACK TO NORMAL WHEN THE SIM CLOSES (optional)
 Tick "Back to normal when the sim closes" under Sim in Setup. Each mode has its own tick.
-  - Close the sim, and about 15 seconds later your normal screen comes back by itself, the
-    same as with the button "Back to normal screen". Your apps stay open.
-  - It works with every sim Race Mode knows, on one screen, triples and in VR.
-  - iRacing closes its sim after every session, so there it waits until you close iRacing's
-    own window too.
+  - Close the sim, and about a minute later your normal screen comes back by itself, the same
+    as with the button "Back to normal screen": your sound comes back, Quiet PC ends and your
+    sims go back from triples too. Your apps stay open.
+  - Did the sim crash? Start it again within that minute and nothing changes.
+  - It is there for one screen, triples and VR.
+  - iRacing and Assetto Corsa close their sim after every race. There it waits until you close
+    iRacing's own window too, or the launcher or Content Manager.
   - You can close Race Mode while you race. It then waits out of sight until the sim closes,
-    and is gone after that.
+    and is gone after that. If no sim is opened within six hours, it stops waiting.
+  - After a restart of the PC, press the mode again.
 
 
 HIDE THE TASKBAR (optional)

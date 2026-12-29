@@ -209,7 +209,7 @@ try {
             $lkCheck = New-CheckBox
             Save-Box $lkCheck '8 check, things to fix'
             function Get-ScreenRate($Screen) { return 240 }
-            Set-Content -LiteralPath $script:TriplesFile -Value (Set-LmuScreen ($lkIni -join "`r`n") (Get-TriplesValues $script:Triples (Get-TripleView)))
+            Enter-LmuTriples
             $script:Triples.IrAllow = $false
             Update-CheckBox $lkCheck
             Save-Box $lkCheck '8 check, all right'
@@ -241,6 +241,12 @@ try {
         $lkCheck = New-CheckBox
         Save-Box $lkCheck '9 check, light'
         $lkCheck.Close()
+        $lkFov = New-FovBox
+        Save-Box $lkFov '9 fov, light'
+        $lkFov.Close()
+        $lkAsk = New-AskBox
+        Save-Box $lkAsk '9 ask Claude, light'
+        $lkAsk.Close()
         $script:Look = @{ Light = $false; Match = $false }
         Reset-Look
         $lkHelp = New-TriplesHelpBox

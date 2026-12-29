@@ -3104,6 +3104,7 @@ function Complete-ModeSound {
     $end = (Get-Date).AddSeconds($SoundWaitSeconds)
     while ($script:SoundWait -and (Get-Date) -lt $end) {
         Update-ModeSound
+        [void](Test-ReturnNow -Hidden)
         if ($script:SoundWait) { Start-Sleep -Milliseconds 500 }
     }
     Update-ModeSound -Last
@@ -5233,6 +5234,7 @@ function Update-BorderWatch {
 function Complete-BorderWatch {
     while ($script:BorderWatch) {
         try { Update-BorderWatch } catch { break }
+        [void](Test-ReturnNow -Hidden)
         Start-Sleep -Milliseconds 500
     }
 }
@@ -7517,6 +7519,7 @@ function New-AskBox {
     foreach ($name in 'Problem', 'Preview') {
         $frame = $box.FindName("${name}Frame")
         Copy-Look $script:Ui.ModeNameBox.Parent $frame ($border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty)
+        Set-BoxField $frame
         # A thin line, so that you see where to type in every style.
         if ($frame.BorderThickness.Top -lt 1) { $frame.BorderThickness = New-Object System.Windows.Thickness(1); $frame.SetResourceReference($border::BorderBrushProperty, 'Soft') }
         if ($frame.CornerRadius.TopLeft -gt 10) { $frame.CornerRadius = New-Object System.Windows.CornerRadius(10) }
@@ -7755,23 +7758,43 @@ function Restore-Taskbar {
 
 # ===================== WHEN THE SIM CLOSES =====================
 
-# With the tick in Setup, a mode ends by itself: once the sim has been closed for a little while, the normal screen
-# comes back, the same as with that button. Race Mode looks every five seconds. Is its window closed meanwhile? Then it
-# waits out of sight, and is gone after that.
+# With the tick in Setup, a mode ends by itself: once the sim has been closed for a minute, the normal screen comes back,
+# the same as with that button. Race Mode looks every five seconds. Is its window closed meanwhile? Then it waits out of
+# sight, and is gone after that.
 $script:ReturnWatch = $null
-$ReturnGrace = 3          # looks without a sim before it counts as closed: some sims start themselves again
+$ReturnGrace = 12         # looks without a sim before it counts as closed: it may have crashed, and you start it again
+$ReturnHours = 6          # how long it waits out of sight for a sim that does not come
+# These close their sim after every session. You are done once the window you start it from is closed too.
+$SimFronts = @{ iRacingSim64DX11 = @('iRacingUI'); acs = @('AssettoCorsa', 'Content Manager', 'acmanager'); acs_x86 = @('AssettoCorsa', 'Content Manager', 'acmanager') }
+
+# Only with a window you can see, or minimized: next to the clock does not count.
+function Test-FrontOpen($Names) {
+    return [bool]@(Get-Process -Name $Names -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count
+}
 
 function Start-ReturnWatch([string]$Id) {
     Stop-ReturnWatch
-    if (-not $Screens[$Id] -or -not $Screens[$Id].Return) { return }
-    $script:ReturnWatch = @{ Id = $Id; Next = (Get-Date); Seen = $false; Sim = ''; Gone = 0; Until = (Get-Date).AddMinutes(30) }
-    Write-Log 'When you close the sim, your normal screen comes back by itself.'
+    if (-not $Screens[$Id] -or -not $Screens[$Id].Return -or (Get-LastMode) -ne $Id) { return }
+    $script:ReturnWatch = @{ Id = $Id; Next = (Get-Date); Seen = $false; Sim = ''; Gone = 0; Until = (Get-Date).AddHours($ReturnHours) }
+    Write-Log 'When you close the sim, your normal screen comes back by itself, a minute later.'
     if ($script:ReturnTimer) { $script:ReturnTimer.Start() }
 }
 
 function Stop-ReturnWatch {
     $script:ReturnWatch = $null
     if ($script:ReturnTimer) { $script:ReturnTimer.Stop() }
+}
+
+# After Save: the tick can be new, or gone, for the mode that is on.
+function Update-ReturnChoice {
+    $id = Get-LastMode
+    if (-not $id -or (Test-ScreenOnly) -or -not $Screens[$id] -or -not $Screens[$id].Return) { Stop-ReturnWatch; return }
+    if (-not $script:ReturnWatch -or $script:ReturnWatch.Id -ne $id) { Start-ReturnWatch $id }
+}
+
+# Whether the tick is still there. Asked of the file, because another window can have saved something else.
+function Test-ReturnWanted([string]$Id) {
+    try { return ((Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).modes.$Id.returnAfter -eq $true) } catch { return $true }
 }
 
 # $true when it is time to go back.
@@ -7783,9 +7806,11 @@ function Test-ReturnNow([switch]$Hidden) {
     if ((Get-LastMode) -ne $watch.Id -or (Test-ScreenOnly)) { Stop-ReturnWatch; return $false }
     $game = Get-RunningGame
     if ($game) { $watch.Seen = $true; $watch.Sim = "$($game.ProcessName)"; $watch.Gone = 0; return $false }
-    if (-not $watch.Seen) { if ($Hidden -and (Get-Date) -gt $watch.Until) { Stop-ReturnWatch }; return $false }
-    # iRacing's sim closes after every session. You are done once its own window is closed too.
-    if ($watch.Sim -eq 'iRacingSim64DX11' -and @(Get-IrWindow).Count) { $watch.Gone = 0; return $false }
+    if (-not $watch.Seen) {
+        if ($Hidden -and (Get-Date) -gt $watch.Until) { Stop-ReturnWatch; Write-Log 'No sim was opened, so Race Mode stopped waiting for one to close.' }
+        return $false
+    }
+    if ($SimFronts.ContainsKey($watch.Sim) -and (Test-FrontOpen $SimFronts[$watch.Sim])) { $watch.Gone = 0; return $false }
     $watch.Gone++
     return ($watch.Gone -ge $ReturnGrace)
 }
@@ -7794,8 +7819,10 @@ function Update-ReturnWatch {
     if (-not (Test-ReturnNow)) { return }
     # Not while you are in Setup or in one of its boxes. Then it waits.
     if ($script:TopBox -or $script:Ui.HomePage.Visibility -ne 'Visible') { return }
+    $id = $script:ReturnWatch.Id
     Stop-ReturnWatch
-    Invoke-Locked { Invoke-SwitchScreen } 'The sim is closed. Back to your normal screen...'
+    if (-not (Test-ReturnWanted $id)) { return }
+    Invoke-Locked { Invoke-SwitchScreen -ByItself } 'The sim is closed. Back to your normal screen...'
 }
 
 # One Race Mode at a time changes things, also when there are two windows. $false if another one is at it.
@@ -7817,8 +7844,8 @@ function Complete-ReturnWatch {
     while ($script:ReturnWatch) {
         try {
             if (Test-ReturnNow -Hidden) {
-                Write-Log 'The sim is closed.'
-                if (Invoke-Alone { Invoke-SwitchScreen }) { Stop-ReturnWatch }
+                if (-not (Test-ReturnWanted $script:ReturnWatch.Id)) { Stop-ReturnWatch; break }
+                if (Invoke-Alone { Write-Log 'The sim is closed.'; Invoke-SwitchScreen -ByItself }) { Stop-ReturnWatch }
             }
         } catch { Write-Log "Back to normal: $(Get-PlainReason $_)"; break }
         Start-Sleep -Milliseconds 1000
@@ -7829,6 +7856,7 @@ function Complete-ReturnWatch {
 
 # Once a mode is up: does the screen have what this mode asks, and could it do better? A triples mode is checked as with
 # "Check my triples". What it finds is said here, before you open the sim.
+$TipText = 'Ready, with a tip in Activity'
 function Write-StartCheck([string]$Id) {
     if ($script:Problems) { return }          # there is something to look at already
     try {
@@ -7837,30 +7865,36 @@ function Write-StartCheck([string]$Id) {
             foreach ($row in @(Get-TriplesCheck | Where-Object { $_.Mark -eq 'bad' })) {
                 $say = "Triples: $($row.Text). $($row.More)".TrimEnd()
                 # What some people have on purpose is a tip and no problem.
-                if ($row.Mild) { Write-Log "Tip. $say"; $script:DoneText = 'Ready, with a tip in Activity' } else { Write-Problem $say }
+                if ($row.Mild) { Write-Log "Tip. $say"; $script:DoneText = $TipText } else { Write-Problem $say }
             }
             if ($script:Problems) { Write-Log 'Setup, Configure triples, Check my triples can fix most of this.'; return }
-            if ($script:DoneText -notlike '*tip*') { Write-Log 'Triples: checked, and everything is right' }
+            if ($script:DoneText -cne $TipText) { Write-Log 'Triples: checked, and everything is right' }
         }
-        if ($mode.Headset -or $mode.Screen) { return }
+        if ($mode.Headset -or $mode.Screen -or $mode.Triples) { return }
         $now = Get-CurrentScreen
         $w, $h, $hz = @($now.Split(',') | ForEach-Object { [int]$_ })
         $best = [int](@(Get-MainModes | Where-Object { $_ -like "$w,$h,*" } | ForEach-Object { [int]$_.Split(',')[2] } | Sort-Object -Descending)[0])
         if ($hz -gt 1 -and $best -gt $hz + 5) {
             Write-Log "Tip: your screen runs at $hz Hz, and it can do $best Hz. To use that, pick $w x $h at $best Hz for this mode in Setup, under Screen settings."
-            $script:DoneText = 'Ready, with a tip in Activity'
+            $script:DoneText = $TipText
         }
     } catch { }
 }
 
 # The screen settings of your normal mode and nothing else: no app is opened or closed.
-function Invoke-SwitchScreen {
+# ByItself = the sim was closed, and nobody pressed anything.
+function Invoke-SwitchScreen([switch]$ByItself) {
     if (-not (Test-Ready)) { return }
     Write-Log '--- Back to normal screen ---'
     $script:DoneText = 'Your normal screen is back'
     $id = Get-NormalMode
     if (-not (Test-NormalScreenSaved)) {
-        Write-Problem 'No screen settings are saved for a mode without a headset. Choose them in Setup. Nothing was changed.'
+        # The rest of the mode ends all the same.
+        Restore-ModeSound
+        Restore-Taskbar
+        Stop-Quiet
+        if ($ByItself) { Set-ScreenOnly; Write-Log 'Your screen was left as it is.' }
+        else { Write-Problem 'No screen settings are saved for a mode without a headset, so your screen was left as it is. Choose them in Setup.' }
         return
     }
     $want = $Screens[$id]
@@ -7960,9 +7994,8 @@ function New-CloseBox {
 
 function Read-CloseChoice {
     $ask = New-CloseBox
-    $ask.Window.Owner = $script:Window
     $ask.Window.Topmost = $true          # the taskbar icon opens both at once
-    [void]$ask.Window.ShowDialog()
+    Show-OnTop $ask.Window
     return $ask.Pick.Value
 }
 
@@ -7973,6 +8006,7 @@ function Start-CloseAll {
     # nothing happens anyway.
     if ((Test-AwayFromNormal) -and (Test-NormalScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
     if (-not $choice) { return $false }
+    Stop-ReturnWatch
     $alsoScreen = ($choice -eq 'Switch')
     Invoke-VrJob { [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...') }
     return $true
@@ -10503,9 +10537,17 @@ function Set-BoxPick($Button, [bool]$On) {
     $back = [System.Windows.Controls.Control]::BackgroundProperty
     $Button.Tag = $(if ($On) { 'On' } else { '' })
     $Button.ClearValue($back)
-    if (-not $On) { Copy-Look $script:Ui.BackupButton $Button @($back) }
 }
-function Set-TriplesPick([string]$Name, [bool]$On) { Set-BoxPick $script:Ui[$Name] $On }
+function Set-TriplesPick([string]$Name, [bool]$On) {
+    Set-BoxPick $script:Ui[$Name] $On
+    if (-not $On) { Copy-Look $script:Ui.BackupButton $script:Ui[$Name] @([System.Windows.Controls.Control]::BackgroundProperty) }
+}
+
+# A box has no panel behind its parts. In light mode a field that is white on a panel would then not show, so it gets
+# the color of the panel itself.
+function Set-BoxField($Frame) {
+    if ($script:ShownLook.Light) { $Frame.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'Panel') }
+}
 
 # With -Keep, what is typed but not right (yet) stays in its box.
 function Show-TriplesNumbers([switch]$Keep) {
@@ -10645,7 +10687,10 @@ function Set-TriplesJoined([bool]$On) {
     $script:Ui.TriplesSidesOff.Visibility = $(if (@(Get-TriplesSides).Count) { 'Visible' } else { 'Collapsed' })
 }
 
+$script:TriplesReturn = $null       # the wizard's tick for "Back to normal when the sim closes", once you touched it
+
 function Open-TriplesPage {
+    $script:TriplesReturn = $null
     $script:TriplesLined = ''
     $script:TriplesOldMain = ''
     # The modes as they are in Setup now, saved or not.
@@ -10743,6 +10788,7 @@ function Close-TriplesPage {
     foreach ($id in $script:DraftOrder) { $script:Drafts[$id].Triples = ($allow -and $picked -contains $id) }
     $new = ''
     if ($allow -and $picked -contains '+') { $new = Add-TriplesMode }
+    if ($null -ne $script:TriplesReturn) { foreach ($id in $script:DraftOrder) { if ($script:Drafts[$id].Triples) { $script:Drafts[$id].Return = $script:TriplesReturn } } }          # the tick in the wizard
 
     # Lined up here: the modes with triples use the refresh rate that all three have.
     if ($script:TriplesLined -and -not $draft.Surround) {
@@ -11263,7 +11309,7 @@ function Show-ScreenSigns($List, $Ids) {
 function Update-LineUpBox($Job) {
     $rows = $Job.Window.FindName('Rows')
     $rows.Children.Clear()
-    $plan = Get-RowPlan $Job.List $Job.Pick.Ids 'best'
+    $plan = Get-RowPlan $Job.List $Job.Pick.Ids (Get-RowWish)
     foreach ($i in 0..2) {
         $screen = @($Job.List | Where-Object { $_.Id -eq $Job.Pick.Ids[$i] })[0]
         [void]$rows.Children.Add((New-GuideText "$($i + 1) $(('Left', 'Center', 'Right')[$i]): $($screen.Name), $($screen.Width) x $($screen.Height) at $(Get-ScreenRate $screen) Hz$(if ($screen.Main) { ', main screen' })" 13.5))
@@ -11271,7 +11317,7 @@ function Update-LineUpBox($Job) {
     $Job.Window.FindName('GoButton').IsEnabled = -not $plan.Why
     $Job.Window.FindName('WillText').Text = $(if ($plan.Why) { $plan.Why }
         elseif ($plan.Same) { 'Level, the same size, and the center one is your main screen. Nothing has to change.' }
-        else { "Race Mode puts them level, makes the center one your main screen and sets all three to $($plan.Width) x $($plan.Height) at the highest refresh rate they share: $($plan.Hz) Hz." })
+        else { "Race Mode puts them level, makes the center one your main screen and sets all three to $($plan.Width) x $($plan.Height) at $(if ($script:RowAsNow) { 'the refresh rate your center screen has now' } else { 'the highest refresh rate they share' }): $($plan.Hz) Hz." })
 }
 
 # The box, not yet shown, and what comes out of it.
@@ -11281,7 +11327,7 @@ function New-LineUpBox($List, $Ids) {
     $box.FontFamily = $script:Window.FontFamily
     $job = @{ Window = $box; List = @($List); Pick = @{ Ids = @($Ids); Go = $false; Keep = $true } }
     $box.Tag = $job
-    $box.FindName('KeepTick').IsChecked = [bool]$script:TriplesDraft.Line
+    $box.FindName('KeepTick').IsChecked = [bool]($script:TriplesDraft.Line -or $script:RowAsNow)
     $box.FindName('SwapButton').Add_Click({ Invoke-Safely { Switch-LineUp ([System.Windows.Window]::GetWindow($this).Tag) 2, 1, 0 } })
     $box.FindName('TurnButton').Add_Click({ Invoke-Safely { Switch-LineUp ([System.Windows.Window]::GetWindow($this).Tag) 1, 2, 0 } })
     $box.FindName('SetButton').Add_Click({ Invoke-Safely { Switch-LineUpSet ([System.Windows.Window]::GetWindow($this).Tag) } })
@@ -11337,6 +11383,7 @@ function Update-ScreenChoices($List) {
         Open-ScreenChoices
         if (-not $script:MultiScreen) { return }
         foreach ($row in $script:Ui.AppList.Children) { $row.FindName('OpensOn').Visibility = 'Visible'; Set-ColumnWidths $row.Child }
+        Update-OpensOn
         return
     }
     foreach ($screen in @($script:ScreenList | Select-Object -First 4)) {
@@ -11347,9 +11394,23 @@ function Update-ScreenChoices($List) {
             $draft.ChipStart[$screen.Id] = $on
         }
     }
+    Update-OpensOn
+}
+
+# The screens an app can open on, as they are now. What was picked stays.
+function Update-OpensOn {
+    foreach ($row in $script:Ui.AppList.Children) {
+        $pick = $row.FindName('OpensOn')
+        Set-Choices $pick (@('As usual') + @($script:ScreenList | ForEach-Object { $_.Label })) (@('') + @($script:ScreenList | ForEach-Object { $_.Id })) (Get-Choice $pick) 'Unplugged'
+    }
 }
 
 # "Line up my screens".
+# After a "No, put it back" the highest rate is not tried again: then the center screen says which one, as you set it in
+# Windows.
+$script:RowAsNow = $false
+function Get-RowWish { if ($script:RowAsNow) { return '' } else { return 'best' } }
+
 function Start-LineUp {
     $list = @(Get-ScreenList)
     $first = "$(@($list | Where-Object { $_.Main } | ForEach-Object { $_.Id })[0])"        # asked now, because it can change below
@@ -11382,7 +11443,7 @@ function Start-LineUp {
     $draft.Order = @($pick.Ids)
     $draft.Line = [bool]$pick.Keep
     $draft.Sides = @($pick.Ids[0], $pick.Ids[2])
-    $plan = Get-RowPlan $list $pick.Ids 'best'
+    $plan = Get-RowPlan $list $pick.Ids (Get-RowWish)
     if ($plan.Why) { Show-TriplesNote $plan.Why; return }
     $next = $(if ($script:NoteBox) { '' }
         elseif ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked) { 'Press Done, then Save, so that Race Mode remembers it.' }
@@ -11405,14 +11466,19 @@ function Start-LineUp {
     } finally { $script:Busy = $false; $script:Ui.TriplesPage.IsEnabled = $true }
     # Windows says it is done, but only you can see whether every screen shows a picture.
     if (-not $wrong -and -not (Read-KeepScreens)) {
-        $wrong = 'Your screens are back as they were. Was one black? Give all three a lower refresh rate in Windows, then line them up again.'
+        $wrong = 'Your screens are back as they were. Was one black? In Windows, Settings, System, Display, Advanced display, pick a lower refresh rate for each. Then line them up again, and Race Mode goes by that.'
+        $script:RowAsNow = $true
+        $draft.Line = $false          # nor does a triples mode try it again by itself
         $script:Busy = $true
         $script:Ui.TriplesPage.IsEnabled = $false
         try {
-            if ($script:RowBefore) { $back = Set-ScreenPlaces $script:RowBefore; Wait-Seconds 3; if ($back -ne 0) { $wrong = "Windows did not put your screens back (code $back). Look at Settings > System > Display." } }
-            if ($woken.Count) { [void](Switch-LineUpScreens @() $woken) }
+            if ($script:RowBefore) { $back = Set-ScreenPlaces $script:RowBefore; $script:ScreenChanged = $true; Wait-Seconds 3; if ($back -ne 0) { $wrong = "Windows did not put your screens back (code $back). Look at Settings > System > Display." } }
             Update-StartMenu
         } finally { $script:Busy = $false; $script:Ui.TriplesPage.IsEnabled = $true }
+    }
+    if ($wrong -and $woken.Count) {
+        $script:Busy = $true
+        try { [void](Switch-LineUpScreens @() $woken) } finally { $script:Busy = $false }          # back to how it was
     }
     # Another main screen can mean other side screens, so Done goes through the modes again.
     Update-ScreenChoices @(Get-ScreenList)
@@ -11564,7 +11630,7 @@ $WizardXaml = @'
           <Button x:Name="OffButton" Style="{DynamicResource Tab}" Content="Turn them off: only the center screen" Height="46" Width="400" Margin="0,34,0,0" HorizontalAlignment="Center"/>
           <Button x:Name="OnButton" Style="{DynamicResource Tab}" Content="Keep all three screens on" Height="46" Width="400" Margin="0,12,0,0" HorizontalAlignment="Center"/>
           <CheckBox x:Name="ReturnTick" Style="{DynamicResource Tick}" Content="Go back to normal by itself when I close the sim" Margin="0,30,0,0"/>
-          <TextBlock Text="Then you do not have to press Back to normal screen. With iRacing it waits until you close iRacing's own window too." FontSize="13" TextWrapping="Wrap" Margin="2,6,0,0" Foreground="{DynamicResource Soft}"/>
+          <TextBlock Text="Then you do not have to press Back to normal screen. It happens a minute after you close it. With iRacing it waits until you close iRacing's own window too." FontSize="13" TextWrapping="Wrap" Margin="2,6,0,0" Foreground="{DynamicResource Soft}"/>
         </StackPanel>
         <StackPanel Uid="Done">
           <StackPanel x:Name="Lines"/>
@@ -11618,8 +11684,33 @@ function Get-AngleFromAcross($Set, [double]$Across, [double]$Width = 16, [double
 function Test-LinedUp($List = @(Get-ScreenList)) {
     $order = Get-RowOrder $List $script:TriplesDraft.Order
     if (-not $order -or -not $order.Sure) { return $false }
+    foreach ($wish in 'best', '') {
+        $plan = Get-RowPlan $List $order.Ids $wish
+        if ($plan.Why -or -not $plan.Same) { continue }
+        # Level at a lower rate is right too, as long as it is the same one.
+        $rates = @($List | Where-Object { $order.Ids -contains $_.Id } | ForEach-Object { Get-ScreenRate $_ }) | Measure-Object -Maximum -Minimum
+        if ($wish -or $rates.Maximum - $rates.Minimum -le 1) { return $true }
+    }
+    return $false
+}
+
+# The refresh rate all three could have, if that is more than they have now. Else 0.
+function Get-MoreRate($List = @(Get-ScreenList)) {
+    $order = Get-RowOrder $List $script:TriplesDraft.Order
+    if ($script:RowAsNow -or -not $order) { return 0 }
     $plan = Get-RowPlan $List $order.Ids 'best'
-    return [bool](-not $plan.Why -and $plan.Same)
+    $center = @($List | Where-Object { $_.Id -eq $order.Ids[1] })[0]
+    if (-not $plan.Why -and $plan.Hz -gt (Get-ScreenRate $center) + 1) { return $plan.Hz }
+    return 0
+}
+
+# $true if the triples mode will turn the side screens on and line them up by itself.
+function Test-LinesUpLater {
+    $set = $script:TriplesDraft
+    $list = @($script:TriplesList)
+    if ($set.Order.Count -ne 3 -or -not $set.Line -or @($list | Where-Object { $_.Shared }).Count) { return $false }
+    if (@($set.Order | Where-Object { $id = $_; @($list | Where-Object { $_.Id -eq $id }).Count }).Count -ne 3) { return $false }
+    return [bool]@($list | Where-Object { $_.Main -and $_.Id -eq $set.Order[1] }).Count
 }
 
 # What the triples screen has now, in the boxes of the wizard.
@@ -11693,7 +11784,7 @@ function Show-WizardStep($Box, [string]$Step) {
     $next = 'Next'
     if ($Step -eq 'Screens') {
         $job.Lined = Test-LinedUp
-        $Box.FindName('LinedText').Text = $(if ($job.Lined) { 'They are lined up now. Not sure they are the right way around? Press the button to see.' } else { 'Side screens that are off are turned on for it. Nothing changes until you say that they are right.' })
+        $Box.FindName('LinedText').Text = $(if ($job.Lined) { $more = Get-MoreRate; if ($more) { "They are lined up now, but they can run faster: $more Hz. Press the button for that." } else { 'They are lined up now. Not sure they are the right way around? Press the button to see.' } } else { 'Side screens that are off are turned on for it. Nothing changes until you say that they are right.' })
         if (-not $job.Lined) { $next = 'Skip for now' }
     } elseif ($Step -eq 'Done') {
         $next = 'Save and finish'
@@ -11717,7 +11808,7 @@ function Get-WizardLines($Job) {
     "+ Sim: $($sims -join ' and ')"
     if ($set.Surround) { "+ Screens: joined by Surround or Eyefinity, $($script:TriplesView.Width) x $($script:TriplesView.Height)" }
     elseif (Test-LinedUp) { "+ Screens: lined up, $($script:TriplesView.Width) x $($script:TriplesView.Height) together" }
-    elseif ($script:TriplesView.Why -and $set.Order.Count -eq 3) { '+ Screens: your triples mode turns the side screens on and lines them up' }
+    elseif ($script:TriplesView.Why -and (Test-LinesUpLater)) { '+ Screens: your triples mode turns the side screens on and lines them up' }
     else { '- Screens: not lined up yet. Go back and press Line up my screens, or do it later on the triples screen.' }
     "+ Yours: $([math]::Round($set.Size, 1)) inch screens, eyes $([math]::Round($set.Distance / (Get-TriplesUnit 'Distance'), 1)) $unit away, sides at $([math]::Round($set.Angle, 1)) degrees, $([math]::Round($set.Gap / (Get-TriplesUnit 'Gap'), 2)) $unit bezel"
     $names = @(Get-PickedTriplesModes)
@@ -11726,7 +11817,9 @@ function Get-WizardLines($Job) {
     if (-not $set.Surround -and $script:Ui.TriplesSidesOff.IsChecked) { '+ In your other monitor modes the side screens are off' }
     'Save and finish saves this, and anything else you changed in Setup. Then, to race:'
     "1. Press $name on the main screen, then start your sim."
-    $(if ($Job.Return) { '2. Done racing? Close the sim, and everything goes back to normal by itself.' } else { '2. Done racing? Close the sim and press Back to normal screen.' })
+    # With no other mode for the monitor there is nothing to go back to.
+    $flat = @($script:DraftOrder | Where-Object { -not $script:Drafts[$_].Headset -and $names -notcontains $_ })
+    $(if (-not $flat.Count) { '2. Done racing? Close the sim.' } elseif ($Job.Return) { '2. Done racing? Close the sim, and everything goes back to normal by itself.' } else { '2. Done racing? Close the sim and press Back to normal screen.' })
     '3. Is something not right? Setup, Configure triples, Check my triples tells you what, and can fix most of it.'
 }
 
@@ -11756,8 +11849,13 @@ function Get-WizardProblem([string]$Step, $Box) {
     $parts = @{ Monitor = @('Size', 'Gap'); Eyes = @('Distance'); Angle = @('Angle') }[$Step]
     if ($parts) {
         [void](Read-TriplesBoxes)
+        if ($Step -eq 'Angle' -and $Box -and $Box.FindName('AcrossBox').Text.Trim() -and $null -eq $Box.Tag.Across) {
+            Read-WizardAcross $Box          # the size may be another one by now
+            if ($null -ne $Box.Tag.Across) { return '' }
+            if ($null -eq (Read-TypedNumber $Box.FindName('AcrossBox').Text)) { return 'Fill in a number for the distance straight across, or empty that box and fill in the angle.' }
+            return "$WizardFar Or empty that box and fill in the angle."
+        }
         foreach ($part in $parts) { if ($null -eq $script:TriplesDraft[$part]) { return (Get-TriplesWrong $part) } }
-        if ($Step -eq 'Angle' -and $Box -and $Box.FindName('AcrossBox').Text.Trim() -and $null -eq $Box.Tag.Across) { return "$WizardFar Or empty that box and fill in the angle." }
     }
     if ($Step -eq 'Done' -and -not @(Get-PickedTriplesModes).Count) { return "You have $MaxModes modes, and there is no room for a new one. Close this wizard and tick one of yours under Use three screens in." }
     return ''
@@ -11849,11 +11947,12 @@ function Set-WizardUnit($Box, [bool]$Cm) {
 function New-WizardBox {
     $box = New-StyledBox $WizardXaml
     $box.Tag = @{ Step = 'Sim'; Go = $false; Loading = $false; Lined = $false; Across = $null
-        Return = [bool]@($script:DraftOrder | Where-Object { $script:Drafts[$_].Triples -and $script:Drafts[$_].Return }).Count }
+        Return = $(if ($null -ne $script:TriplesReturn) { $script:TriplesReturn } else { [bool]@($script:DraftOrder | Where-Object { $script:Drafts[$_].Triples -and $script:Drafts[$_].Return }).Count }) }
     $border = [System.Windows.Controls.Border]
     $field = [System.Windows.Controls.TextBox]
     foreach ($name in 'Size', 'Gap', 'Eyes', 'Angle', 'Across') {
         Copy-Look $script:Ui.TriplesFrame1 $box.FindName("${name}Frame") ($border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty, $border::HeightProperty, $border::PaddingProperty)
+        Set-BoxField $box.FindName("${name}Frame")
         Copy-Look $script:Ui.TriplesSize $box.FindName("${name}Box") ($field::BackgroundProperty, $field::BorderThicknessProperty, $field::ForegroundProperty, $field::CaretBrushProperty, $field::VerticalAlignmentProperty)
     }
     $box.FindName('NextButton').Add_Click({ Invoke-Safely { Step-Wizard ([System.Windows.Window]::GetWindow($this)) 1 } })
@@ -11861,7 +11960,7 @@ function New-WizardBox {
     $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     $box.FindName('LmuTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
     $box.FindName('IrTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesIrAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
-    $box.FindName('ReturnTick').Add_Click({ Invoke-Safely { [System.Windows.Window]::GetWindow($this).Tag.Return = [bool]$this.IsChecked } })
+    $box.FindName('ReturnTick').Add_Click({ Invoke-Safely { $script:TriplesReturn = [bool]$this.IsChecked; [System.Windows.Window]::GetWindow($this).Tag.Return = $script:TriplesReturn } })
     $box.FindName('LmuBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-LmuIni }; Update-WizardBox $own } })
     $box.FindName('IrBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-IrIni }; Update-WizardBox $own } })
     $box.FindName('WhyButton').Add_Click({ Invoke-Safely { Show-TriplesGuide 'Choose' } })
@@ -11898,7 +11997,6 @@ function New-WizardBox {
     # Not halfway while the screens change.
     $box.Add_Closing({ if ($script:Busy) { $_.Cancel = $true } })
     Initialize-Dialog @('NextButton', 'BackButton', 'NoButton', 'LmuBrowse', 'IrBrowse', 'WhyButton', 'FpsButton', 'LineUpButton', 'AlignButton', 'InchButton', 'CmButton', 'MakerButton', 'OffButton', 'OnButton' | ForEach-Object { $box.FindName($_) })
-    foreach ($name in 'LmuBrowse', 'IrBrowse', 'WhyButton', 'FpsButton', 'AlignButton', 'MakerButton') { Copy-Look $script:Ui.BackupButton $box.FindName($name) @([System.Windows.Controls.Control]::BackgroundProperty) }
     Show-WizardStep $box 'Sim'
     $box.Add_Loaded({ try { Set-BoxFit $this } catch { } })
     return $box
@@ -11908,7 +12006,6 @@ function New-WizardBox {
 function Read-Wizard {
     $box = New-WizardBox
     try { Show-OnTop $box } finally { Close-Alignment }
-    $script:WizardReturn = [bool]$box.Tag.Return
     return [bool]$box.Tag.Go
 }
 
@@ -11927,8 +12024,6 @@ function Show-Wizard {
          Show-TriplesNote 'The wizard is closed and nothing is saved yet. What you filled in is here. Go on with it, or open the wizard again.'; return }
     Close-TriplesPage
     if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { return }          # it says there what is missing
-    foreach ($id in $script:DraftOrder) { if ($script:Drafts[$id].Triples) { $script:Drafts[$id].Return = [bool]$script:WizardReturn } }
-    Show-ModeDraft $script:SetupMode
     Save-Setup
     if ($script:Ui.SetupPage.Visibility -eq 'Visible') { Show-Note 'Your triples are filled in, but not saved yet. Put that app right first, then press Save.' }
 }
@@ -11980,10 +12075,10 @@ function Get-FovLines($Fov, [double]$DistanceCm) {
     $high = [int][math]::Round($Fov.High)
     $wide = [int][math]::Round($Fov.Wide)
     "Le Mans Ultimate`t$high`tSettings, Graphics, Vertical FOV"
-    "Assetto Corsa`t$high`tand Competizione, rFactor 2: vertical"
-    "Automobilista 2`t$wide`tand Project CARS: horizontal"
+    "Assetto Corsa`t$high`tVertical. The same in Competizione and rFactor 2."
+    "Automobilista 2`t$wide`tHorizontal. The same in Project CARS."
     "iRacing`t`tSettings, Display, Monitor: viewing distance $([math]::Round($DistanceCm * 10)) mm, screen width $([math]::Round($Fov.Mm)) mm, then press Compute"
-    "Another sim`t`tvertical $high, horizontal $wide. Look which one it asks for."
+    "Another sim`t`tvertical $high, horizontal $wide. See which one it asks for."
 }
 
 function Update-FovBox($Box) {
@@ -12039,6 +12134,7 @@ function New-FovBox {
     $field = [System.Windows.Controls.TextBox]
     foreach ($name in 'Size', 'Eyes') {
         Copy-Look $script:Ui.TriplesFrame1 $box.FindName("${name}Frame") ($border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty, $border::HeightProperty, $border::PaddingProperty)
+        Set-BoxField $box.FindName("${name}Frame")
         Copy-Look $script:Ui.TriplesSize $box.FindName("${name}Box") ($field::BackgroundProperty, $field::BorderThicknessProperty, $field::ForegroundProperty, $field::CaretBrushProperty, $field::VerticalAlignmentProperty)
     }
     $inches = $null
@@ -12376,7 +12472,7 @@ function Repair-LmuTriples {
     # The three views as they are in the file now belong to these screens and numbers? Then they are yours.
     $store = Read-TriplesStore
     $tuned = $null
-    if ($store.InPlace -eq 'triples' -and $store.File -eq $file -and $store.For -ceq (Get-TriplesFor $script:Triples $view)) { $tuned = (Read-LmuIni $file).Values }
+    if ($store.InPlace -eq 'triples' -and $store.File -eq $file -and $store.For -ceq (Get-TriplesFor $script:Triples $view)) { $tuned = (Read-LmuIni $file).Values; if ($tuned.SubViews -eq '0') { $tuned = $null } }
     $before = $script:Problems
     Enter-LmuTriples
     $store = Read-TriplesStore
@@ -12405,7 +12501,9 @@ function Repair-TriplesRow {
     $id = Get-ModeInEffect
     if ($order -and $order.Sure -and $Screens[$id] -and @($list | Where-Object { $_.Main -and $_.Id -eq $order.Ids[1] }).Count) {
         $script:Busy = $true          # not closed halfway
-        try { [void](Invoke-Alone { Set-TriplesRow $Screens[$id] -Always; Update-StartMenu }) } finally { $script:Busy = $false }
+        $alone = $false
+        try { $alone = Invoke-Alone { Set-TriplesRow $Screens[$id] -Always; Update-StartMenu } } finally { $script:Busy = $false }
+        if (-not $alone) { $script:FixWhy = 'Race Mode is working in another window. Try again in a moment.'; return }
         if (-not @(Get-TriplesCheck | Where-Object { $_.Fix -eq 'LineUp' }).Count) { return }
     }
     Start-LineUp
@@ -12457,7 +12555,6 @@ function Add-CheckLine($Box, $Row) {
         [System.Windows.Controls.DockPanel]::SetDock($button, 'Right')
         $button.Add_Click({ Invoke-Safely { Invoke-CheckFix ([System.Windows.Window]::GetWindow($this)) $this.Uid } })
         Initialize-Dialog @($button)
-        Copy-Look $script:Ui.BackupButton $button @([System.Windows.Controls.Control]::BackgroundProperty)
         [void]$line.Children.Add($button)
     }
     $words = New-Object System.Windows.Controls.StackPanel
@@ -12530,7 +12627,6 @@ function New-CheckBox {
     $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     $box.Add_Closing({ if ($script:Busy) { $_.Cancel = $true } })
     Initialize-Dialog @('AgainButton', 'AlignButton', 'NoButton' | ForEach-Object { $box.FindName($_) })
-    foreach ($name in 'AgainButton', 'AlignButton') { Copy-Look $script:Ui.BackupButton $box.FindName($name) @([System.Windows.Controls.Control]::BackgroundProperty) }
     Update-CheckBox $box
     $box.Add_Loaded({ try { Set-BoxFit $this } catch { } })
     return $box
@@ -13007,6 +13103,7 @@ function Save-Setup {
     $script:TriplesSaved.IrTold = [bool]$triplesBefore.IrTold
     Save-Triples (Copy-Triples $script:TriplesSaved)
     Import-Settings
+    Update-ReturnChoice
     Close-Setup
     $script:Ui.StatusText.Text = 'Setup saved. Pick a mode'
     Write-Log 'Setup saved.'
@@ -13176,6 +13273,9 @@ $script:Window.Add_Closed({
     foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:SoundTimer, $script:BorderTimer, $script:ReturnTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
     Close-ScreenNumbers
     Close-Alignment
+    # An update that is still coming in does not start later, out of sight.
+    $script:UpdateDownload = $null
+    $script:UpdateTask = $null
 })
 $windowIcon = Get-Picture "Race Mode $IconTag.png"
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
@@ -13188,7 +13288,7 @@ $Tips = @{
     LogTab          = "What Race Mode did, step by step. Look here when something did not work."
     ModeNameBox     = "Shows on the main screen, and is the name of this mode's desktop icon"
     ModeSim         = "Starts CrewChief and SimHub ready for this sim.`n`"Leave as it is`" changes nothing in them."
-    ReturnTick      = "Close the sim, and your normal screen comes back by itself: the same as that button.`nWorks with every sim. With iRacing it waits until you close iRacing's own window too.`nYour apps stay open."
+    ReturnTick      = "Close the sim, and your normal screen comes back by itself a minute later: the same as the button Back to normal screen.`niRacing and Assetto Corsa close after every race, so there it waits until you also close`niRacing's own window, or the launcher or Content Manager. Your apps stay open."
     BarTick         = "While this mode is on, the taskbar only shows when you move the mouse to the edge of the screen.`nKeeps it off a sim that runs in a window, and spares an OLED screen."
     FovButton       = "The right field of view for your screen and where you sit, with the number for each sim"
     SimStart        = "Opens the sim last, once your apps are up. Off unless you tick it."
@@ -13425,7 +13525,7 @@ $script:Window.Add_ContentRendered({
         }
         # Started from a desktop shortcut: close the window if everything worked.
         if (-not $script:Problems) {
-            Wait-Seconds 3
+            Wait-Seconds $(if ($script:DoneText -ceq $TipText) { 7 } else { 3 })
             # You started something in the window meanwhile.
             if ($script:Ui.HomePage.Visibility -ne 'Visible' -or $script:UpdateDownload) { return }
             if (Test-NewNotice) { $script:Ui.StatusText.Text = 'New version available. See the top of the window.' }
@@ -13474,5 +13574,5 @@ if (-not $NoShow) {
     Complete-MinimizeWatch
     Complete-ModeSound
     Complete-BorderWatch
-    Complete-ReturnWatch
+    if ($script:ReturnWatch) { Complete-ReturnWatch; Complete-ModeSound }
 }

@@ -3299,7 +3299,6 @@ public static class RaceTestSize {
 
                 # Finished: it is saved, and the new mode is there.
                 $script:stWizard = $true
-                $script:WizardReturn = $box.Tag.Return
                 $script:stHelped = 0
                 Invoke-Click $script:Ui.TriplesWizard
                 Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible' -and $script:Triples.Allow -and $script:Triples.Angle -eq 55 -and [math]::Abs($script:Triples.Distance - 60.96) -lt 0.01) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)) $($script:Ui.TriplesNote.Text)"
@@ -3503,7 +3502,7 @@ public static class RaceTestSize {
                 # Started from there: Setup closes, the mode starts and the check comes back.
                 Set-LastMode 'Monitor'
                 $script:stStarted = @()
-                function Start-Mode([string]$Id) { $script:stStarted += $Id; Set-LastMode $Id }
+                function Start-Mode([string]$Id) { $script:stStarted += $Id; $script:Problems = 0; Set-LastMode $Id }
                 $script:stChecks = 0
                 function Read-TriplesCheck { $script:stChecks++; if ($script:stChecks -eq 1) { return 'Start' } else { return '' } }
                 Invoke-Click $script:Ui.TriplesCheck
@@ -3531,7 +3530,9 @@ public static class RaceTestSize {
             $script:stGame = ''
             function Get-RunningGame { if ($script:stGame) { return @{ ProcessName = $script:stGame } } }
             $script:stBack = 0
-            function Invoke-SwitchScreen { $script:stBack++; Set-ScreenOnly }
+            $script:stFront = $false
+            function Test-FrontOpen($Names) { return $script:stFront }
+            function Invoke-SwitchScreen([switch]$ByItself) { $script:stBack++; Set-ScreenOnly }
             function Step-Return([int]$Times) { foreach ($i in 1..$Times) { if ($script:ReturnWatch) { $script:ReturnWatch.Next = (Get-Date).AddSeconds(-1) }; Update-ReturnWatch } }
             function Reset-Return([string]$Id) { $script:stBack = 0; $script:stGame = ''; Set-LastMode $Id; Remove-Item -LiteralPath (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue; Start-ReturnWatch $Id }
             try {
@@ -3544,9 +3545,9 @@ public static class RaceTestSize {
                 Step-Return 6
                 Assert-That (-not $script:stBack -and $script:ReturnWatch) 'It goes back before the sim was open'
                 $script:stGame = 'Le Mans Ultimate'; Step-Return 2
-                $script:stGame = ''; Step-Return 2
+                $script:stGame = ''; Step-Return ($ReturnGrace - 1)
                 $script:stGame = 'Le Mans Ultimate'; Step-Return 1          # it started itself again
-                $script:stGame = ''; Step-Return 2
+                $script:stGame = ''; Step-Return ($ReturnGrace - 1)
                 Assert-That (-not $script:stBack) 'A restart of the sim counts as closed'
                 Step-Return 1
                 Assert-That ($script:stBack -eq 1 -and $null -eq $script:ReturnWatch -and -not $script:Busy) "It went back $($script:stBack) times"
@@ -3554,29 +3555,47 @@ public static class RaceTestSize {
                 Reset-Return 'Monitor'
                 $script:stGame = 'acs'; Step-Return 1; $script:stGame = ''
                 Open-Setup
-                Step-Return 6
+                Step-Return ($ReturnGrace + 2)
                 Assert-That (-not $script:stBack -and $script:ReturnWatch) 'It goes back while you are in Setup'
                 Close-Setup
                 Step-Return 1
                 Assert-That ($script:stBack -eq 1) 'It forgot about it after Setup'
-                # iRacing's sim closes after every session.
+                # iRacing's and Assetto Corsa's sim close after every session.
+                foreach ($sim in 'iRacingSim64DX11', 'acs') {
+                    Reset-Return 'Monitor'
+                    $script:stGame = $sim; Step-Return 1; $script:stGame = ''
+                    $script:stFront = $true
+                    Step-Return ($ReturnGrace + 2)
+                    Assert-That (-not $script:stBack) "It goes back between two sessions of $sim"
+                    $script:stFront = $false
+                    Step-Return $ReturnGrace
+                    Assert-That ($script:stBack -eq 1) "It does not go back after $sim"
+                }
+                # The tick is changed while the mode is on.
                 Reset-Return 'Monitor'
-                $script:stGame = 'iRacingSim64DX11'; Step-Return 1; $script:stGame = ''
-                $script:stIrWindow = @(@{ Id = 5 })
-                Step-Return 6
-                Assert-That (-not $script:stBack) 'It goes back between two iRacing sessions'
-                $script:stIrWindow = @()
-                Step-Return 3
-                Assert-That ($script:stBack -eq 1) 'It does not go back after iRacing'
+                $Screens['Monitor'].Return = $false
+                Update-ReturnChoice
+                Assert-That ($null -eq $script:ReturnWatch) 'It goes on without the tick'
+                $Screens['Monitor'].Return = $true
+                Update-ReturnChoice
+                Assert-That ($null -ne $script:ReturnWatch) 'A new tick does nothing until the mode starts again'
+                $script:ReturnWatch.Seen = $true
+                Update-ReturnChoice
+                Assert-That $script:ReturnWatch.Seen 'Save makes it forget that the sim was open'
+                Set-Content -LiteralPath $SettingsFile -Value '{ "modes": { "Monitor": { "returnAfter": false } } }'
+                $script:ReturnWatch.Gone = 50
+                Step-Return 1
+                Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'It does not see that another window took the tick away'
+                Remove-Item -LiteralPath $SettingsFile -Force
                 # Another mode, or back already.
                 Reset-Return 'Monitor'
                 $script:stGame = 'acs'; Step-Return 1; $script:stGame = ''
                 Set-LastMode 'VR'
-                Step-Return 4
+                Step-Return $ReturnGrace
                 Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'It goes on in another mode'
                 # With the window closed it goes on out of sight, and always ends.
                 Reset-Return 'Monitor'
-                $script:ReturnWatch.Seen = $true; $script:ReturnWatch.Gone = 5
+                $script:ReturnWatch.Seen = $true; $script:ReturnWatch.Gone = 50
                 Complete-ReturnWatch
                 Assert-That ($script:stBack -eq 1 -and $null -eq $script:ReturnWatch) 'Out of sight it does not go back'
                 Reset-Return 'Monitor'
@@ -3585,7 +3604,6 @@ public static class RaceTestSize {
                 Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'Out of sight it waits forever'
             } finally {
                 $script:ReturnWatch = $null
-                $script:stIrWindow = @()
                 Remove-Item -LiteralPath $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
                 Reset-Screens
                 Update-Cards
@@ -3619,6 +3637,7 @@ public static class RaceTestSize {
                 Reset-Screens
                 $script:Problems = 0
                 foreach ($try in @('2560,1440,60', '', 'Monitor', $true), @('2560,1440,239', '', 'Monitor', $false), @('2560,1440,60', '2560,1440,60', 'Monitor', $false), @('2560,1440,60', '', 'VR', $false), @('800,600,60', '', 'Monitor', $false)) {
+                    $Screens['Monitor'].Triples = $false
                     $script:stNow = $try[0]
                     $Screens['Monitor'].Screen = $try[1]
                     $script:DoneText = 'x'
@@ -3707,9 +3726,17 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.TriplesLineUp
                 Assert-That ($script:stPlaced.Count -eq 2 -and $script:stPlaced[0][0].Hz -eq 240 -and $script:stPlaced[1][0].Hz -eq 60) "Placed $($script:stPlaced.Count) times"
                 Assert-That (-not $script:TriplesLined -and $script:Ui.TriplesNote.Text -match '^Your screens are back' -and $script:Ui.TriplesPage.IsEnabled -and -not $script:Busy) "It says: $($script:Ui.TriplesNote.Text)"
+                # Next time it goes by what you set in Windows, and no longer by the highest rate.
+                Assert-That ($script:RowAsNow -and -not $script:TriplesDraft.Line) 'It would try the same again'
+                $script:stKeep = $true
+                $script:stRow[2].Y = 30
+                $script:stPlaced = @()
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:stPlaced.Count -eq 1 -and $script:stPlaced[0][0].Hz -eq 60 -and $script:TriplesLined -eq '2560,1440,60' -and $script:TriplesDraft.Line) "The second time: $($script:TriplesLined)"
                 Exit-TriplesPage
                 Close-Setup
             } finally {
+                $script:RowAsNow = $false
                 $script:stKeep = $true
                 $script:stLineUp = $null
                 $script:ScreenChanged = $false
