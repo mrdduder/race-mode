@@ -116,6 +116,10 @@ off until you set it up: Setup > Configure triples.
     not: are the screens level and at the same refresh rate, is LMU on Windowed, at the right
     resolution and with Multiview on. Most of it has a "Fix it" button. Your triples mode has
     to be on for all of it. It cannot see your FPS cap.
+  - That same check runs each time a triples mode starts, before the sim opens. What is not
+    right shows on the main screen.
+  - After "Line up my screens" it asks whether all three show a picture. Without an answer in
+    15 seconds everything goes back, so a black screen never stays.
   - "Lines across my screens", in that same box, draws lines and a row of colors over all three
     screens. Raise, lower or tilt your side screens until the lines run on from one to the
     next. Esc or a click closes it.
@@ -148,6 +152,29 @@ In Setup, pick the speakers and the microphone for each mode.
   - A headset that is still starting: Race Mode keeps looking for its sound for a little
     over a minute, then leaves things as they are.
   - Most programs follow at once. One where you picked a device yourself keeps that one.
+
+
+BACK TO NORMAL WHEN THE SIM CLOSES (optional)
+Tick "Back to normal when the sim closes" under Sim in Setup. Each mode has its own tick.
+  - Close the sim, and about 15 seconds later your normal screen comes back by itself, the
+    same as with the button "Back to normal screen". Your apps stay open.
+  - It works with every sim Race Mode knows, on one screen, triples and in VR.
+  - iRacing closes its sim after every session, so there it waits until you close iRacing's
+    own window too.
+  - You can close Race Mode while you race. It then waits out of sight until the sim closes,
+    and is gone after that.
+
+
+HIDE THE TASKBAR (optional)
+Tick "Hide the Windows taskbar" under Sim in Setup. In that mode the taskbar only shows when
+you move the mouse to the edge of the screen. It comes back with every other mode, Back to
+normal screen and Close All Apps. Did you hide it in Windows yourself? Then it stays that way.
+
+
+FOV CALCULATOR
+Setup > Options > FOV calculator. For one screen, normal or ultrawide: fill in how far your
+eyes are from it, and it gives the field of view for Le Mans Ultimate, Assetto Corsa,
+Competizione, rFactor 2, Automobilista 2, Project CARS and iRacing. It changes nothing.
 
 
 START THE SIM TOO (optional)

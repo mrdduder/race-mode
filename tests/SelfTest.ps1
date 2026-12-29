@@ -149,6 +149,13 @@ if ($stLoaded) {
     $script:stNoCopy = $false
     $script:stOpened = @()
     function Open-GuideTarget([string]$Target) { $script:stOpened += $Target }
+    $script:stBar = $false
+    $stRealBar = (Get-Item 'function:Test-BarHidden').ScriptBlock
+    function Test-BarHidden { return $script:stBar }
+    function Set-BarHidden([bool]$Hide) { $script:stBar = $Hide }
+    $script:stKeep = $true
+    function Read-KeepScreens { return $script:stKeep }
+    function Show-FovBox { $script:stGuided += 'Fov' }
     $stRealAlign = (Get-Item 'function:Show-Alignment').ScriptBlock
     function Show-Alignment { return '' }
     $script:stWizard = $false
@@ -3260,12 +3267,24 @@ public static class RaceTestSize {
                 Assert-That ($box.FindName('Say').Text -match 'cannot stand that far') "It says: $($box.FindName('Say').Text)"
                 $box.UpdateLayout()
                 Test-Step 'Angle' 'With a wrong distance.'
+                Invoke-Click $next
+                Assert-That ($box.Tag.Step -eq 'Angle' -and $box.FindName('Say').Text -match 'cannot stand that far') 'It goes on with a distance that cannot be'
+                # Another size gives another angle for the same distance.
+                $box.FindName('AcrossBox').Text = '48'
+                $was = $box.FindName('AngleBox').Text
+                $box.FindName('SizeBox').Text = '32'
+                Assert-That ([int]$box.FindName('AngleBox').Text -gt [int]$was -and $box.FindName('AcrossBox').Text -eq '48') "Another size: $was becomes $($box.FindName('AngleBox').Text)"
+                $box.FindName('SizeBox').Text = '27'
+                Assert-That ($box.FindName('AngleBox').Text -eq $was) "And back: $($box.FindName('AngleBox').Text)"
                 $box.FindName('AngleBox').Text = '55'
+                Assert-That (-not $box.FindName('AcrossBox').Text) 'The distance stays with an angle you typed'
                 Assert-That ($script:Ui.TriplesAngle.Text -eq '55' -and $box.FindName('Say').Text -eq '') 'The angle does not reach the triples screen'
                 Invoke-Click $next
                 Test-Step 'After' 'After the angle.'
                 Invoke-Click $box.FindName('OffButton')
                 Assert-That ($script:Ui.TriplesSidesOff.IsChecked -and $box.FindName('OffButton').Tag -eq 'On' -and -not $box.FindName('OnButton').Tag) 'The side screens do not go off'
+                $box.FindName('ReturnTick').IsChecked = $true
+                Invoke-Click $box.FindName('ReturnTick')
                 Invoke-Click $next
                 Test-Step 'Done' 'After the last question.'
                 Assert-That ($next.Content -eq 'Save and finish' -and $box.FindName('Lines').Children.Count -ge 8) 'The last step is not complete'
@@ -3280,11 +3299,12 @@ public static class RaceTestSize {
 
                 # Finished: it is saved, and the new mode is there.
                 $script:stWizard = $true
+                $script:WizardReturn = $box.Tag.Return
                 $script:stHelped = 0
                 Invoke-Click $script:Ui.TriplesWizard
                 Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible' -and $script:Triples.Allow -and $script:Triples.Angle -eq 55 -and [math]::Abs($script:Triples.Distance - 60.96) -lt 0.01) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)) $($script:Ui.TriplesNote.Text)"
                 $made = @($ModeNames | Where-Object { $Screens[$_].Triples })
-                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Name -eq 'Triples' -and @($Screens['Monitor'].Off | Where-Object { $_ }).Count -eq 2 -and -not @($Screens[$made[0]].Off | Where-Object { $_ }).Count) "The modes: $(@($ModeNames | ForEach-Object { "$($Screens[$_].Name) off $(@($Screens[$_].Off) -join ',')" }) -join ' ; ')"
+                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Name -eq 'Triples' -and @($Screens['Monitor'].Off | Where-Object { $_ }).Count -eq 2 -and -not @($Screens[$made[0]].Off | Where-Object { $_ }).Count -and $Screens[$made[0]].Return -and -not $Screens['Monitor'].Return) "The modes: $(@($ModeNames | ForEach-Object { "$($Screens[$_].Name) off $(@($Screens[$_].Off) -join ',')" }) -join ' ; ')"
                 Assert-That ($script:stHelped -eq 1) 'The steps in LMU do not show the first time'
                 Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIni) "LMU's file was changed by the wizard"
                 # Closed halfway: nothing is saved, and what you filled in is still there.
@@ -3297,7 +3317,7 @@ public static class RaceTestSize {
                 Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible' -and $script:Ui.TriplesAngle.Text -eq '40' -and $script:Ui.TriplesNote.Text -match 'nothing is saved yet' -and (Get-Content -LiteralPath (Get-TriplesFile) -Raw) -ceq $before) "Closed: $($script:Ui.TriplesNote.Text)"
                 # With Surround there are fewer steps. No screen at all is no reason to crash.
                 Set-TriplesJoined $true
-                Assert-That ((@(Get-WizardSteps) -join ' ') -eq 'Sim Monitor Eyes Angle Done') "With Surround: $(@(Get-WizardSteps) -join ' ')"
+                Assert-That ((@(Get-WizardSteps) -join ' ') -eq 'Sim Monitor Eyes Angle After Done') "With Surround: $(@(Get-WizardSteps) -join ' ')"
                 Set-TriplesJoined $false
                 foreach ($few in 0, 1, 2) {
                     $script:stRow = @(New-FakeRow | Select-Object -First $few)
@@ -3388,12 +3408,42 @@ public static class RaceTestSize {
                 Assert-That ((Get-Bad) -eq "LMU's resolution is 5760 x 1080 [Lmu]") "Resolution: $(Get-Bad)"
                 Invoke-CheckFix $box 'Lmu'
                 Assert-That (-not (Get-Bad)) "All fixed: $(Get-Bad)"
+                # New numbers in Setup have to go in.
+                $script:Triples.Angle = 40
+                Assert-That ((Get-Bad) -eq 'Your numbers from Setup are not in LMU yet [Lmu]') "Another angle: $(Get-Bad)"
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad) -and [System.IO.File]::ReadAllText($file) -match '(?m)^LeftView=\([^)]*, 40\.000, ') "The angle is in: $(Get-Bad)"
+                $script:Triples.Angle = 55
+                Invoke-CheckFix $box 'Lmu'
+                # Fine-tuned in LMU, and never seen by Race Mode since: that stays when something else is put right.
+                Set-Line 'LeftView' '(0.111, 0.222, 0.333, 44.000, 0.005) '
+                Set-Line 'SubViews' '0'
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad) -and [System.IO.File]::ReadAllText($file) -match '(?m)^LeftView=\(0\.111, 0\.222') "Fine-tuned: $(Get-Bad)"
+                # The list is old: another mode was started meanwhile. Then nothing is done.
+                Set-Line 'SubViews' '0'
+                Update-CheckBox $box
+                Set-LastMode 'Monitor'
+                $was = [System.IO.File]::ReadAllText($file)
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $was -and $box.FindName('Say').Text -match 'nothing was done') "An old list: $($box.FindName('Say').Text)"
+                Set-LastMode 'm1'
+                # A file that cannot be written is said, and the box goes on.
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
+                Invoke-CheckFix $box 'Lmu'
+                Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false
+                Assert-That ($box.FindName('Say').Text -match 'not right yet' -and $box.Content.IsEnabled -and -not $script:Busy) "Read-only: $($box.FindName('Say').Text)"
+                $stNotes.Clear()
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad)) "After read-only: $(Get-Bad)"
                 # With LMU open its file is left alone, and its window counts.
                 $script:stLmuOpen = @(@{ Id = 1 })
                 $script:stGame = $true
-                Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'window is not there yet' }).Count) "LMU loading: $(Get-Bad)"
+                Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'window does not show yet' }).Count) "LMU loading: $(Get-Bad)"
                 $script:stFrame = @{ Window = 1; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
                 Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'has a border' }).Count) "LMU with a border: $(Get-Bad)"
+                $script:stFrame = @{ Window = 1; X = 880; Y = 495; Width = 800; Height = 450; Framed = $false }
+                Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'still opening' }).Count) "The small window while it loads: $(Get-Bad)"
                 $script:stFrame = @{ Window = 1; X = 0; Y = 0; Width = 2560; Height = 1440; Framed = $false }
                 Assert-That ((Get-Bad) -eq "LMU's window does not fill your three screens []") "LMU on one screen: $(Get-Bad)"
                 Set-Line 'SubViews' '0'
@@ -3414,6 +3464,9 @@ public static class RaceTestSize {
                 Invoke-CheckFix $box 'LineUp'
                 Assert-That (-not (Get-Bad) -and $script:stHz['test-screen-2'] -eq 240) "The same rate: $(Get-Bad)"
                 $script:Triples.Line = $true
+                $script:Triples.Order = @('test-screen-3', 'test-screen-1', 'test-screen-2')
+                Assert-That ((Get-Bad) -eq 'Your left and right screen are swapped in Windows [LineUp]') "Swapped: $(Get-Bad)"
+                $script:Triples.Order = @()
                 $script:stHz['test-screen-2'] = 239
                 Assert-That (-not (Get-Bad)) "239 and 240 are the same: $(Get-Bad)"
                 $script:stHz['test-screen-2'] = 240
@@ -3425,7 +3478,7 @@ public static class RaceTestSize {
                 $script:stRow[0].Width = 7680; $script:stRow[0].Height = 1440
                 Assert-That ((Get-Bad) -match '^NVIDIA Surround or Eyefinity is on \[Nvidia\]') "Surround on: $(Get-Bad)"
                 $script:Triples.Surround = $true
-                Assert-That (-not (Get-Bad)) "With Surround: $(Get-Bad)"
+                Assert-That ((Get-Bad) -notmatch 'Surround|resolution|Borderless|full screen|Multiview') "With Surround: $(Get-Bad)"
                 $script:stRow = @(New-FakeRow)
                 Assert-That ((Get-Bad) -match '^NVIDIA Surround or Eyefinity is not on \[Nvidia\]') "Surround off: $(Get-Bad)"
                 $script:Triples.Surround = $false
@@ -3469,6 +3522,198 @@ public static class RaceTestSize {
                 $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
                 $script:Triples = New-Triples
                 Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile), (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'Back to normal when the sim closes: only with the tick, after a little while, and not in Setup' {
+            $script:stGame = ''
+            function Get-RunningGame { if ($script:stGame) { return @{ ProcessName = $script:stGame } } }
+            $script:stBack = 0
+            function Invoke-SwitchScreen { $script:stBack++; Set-ScreenOnly }
+            function Step-Return([int]$Times) { foreach ($i in 1..$Times) { if ($script:ReturnWatch) { $script:ReturnWatch.Next = (Get-Date).AddSeconds(-1) }; Update-ReturnWatch } }
+            function Reset-Return([string]$Id) { $script:stBack = 0; $script:stGame = ''; Set-LastMode $Id; Remove-Item -LiteralPath (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue; Start-ReturnWatch $Id }
+            try {
+                Reset-Screens
+                $script:Configured = $true
+                Reset-Return 'Monitor'
+                Assert-That ($null -eq $script:ReturnWatch) 'It watches without the tick'
+                $Screens['Monitor'].Return = $true
+                Reset-Return 'Monitor'
+                Step-Return 6
+                Assert-That (-not $script:stBack -and $script:ReturnWatch) 'It goes back before the sim was open'
+                $script:stGame = 'Le Mans Ultimate'; Step-Return 2
+                $script:stGame = ''; Step-Return 2
+                $script:stGame = 'Le Mans Ultimate'; Step-Return 1          # it started itself again
+                $script:stGame = ''; Step-Return 2
+                Assert-That (-not $script:stBack) 'A restart of the sim counts as closed'
+                Step-Return 1
+                Assert-That ($script:stBack -eq 1 -and $null -eq $script:ReturnWatch -and -not $script:Busy) "It went back $($script:stBack) times"
+                # In Setup it waits until you are out of it.
+                Reset-Return 'Monitor'
+                $script:stGame = 'acs'; Step-Return 1; $script:stGame = ''
+                Open-Setup
+                Step-Return 6
+                Assert-That (-not $script:stBack -and $script:ReturnWatch) 'It goes back while you are in Setup'
+                Close-Setup
+                Step-Return 1
+                Assert-That ($script:stBack -eq 1) 'It forgot about it after Setup'
+                # iRacing's sim closes after every session.
+                Reset-Return 'Monitor'
+                $script:stGame = 'iRacingSim64DX11'; Step-Return 1; $script:stGame = ''
+                $script:stIrWindow = @(@{ Id = 5 })
+                Step-Return 6
+                Assert-That (-not $script:stBack) 'It goes back between two iRacing sessions'
+                $script:stIrWindow = @()
+                Step-Return 3
+                Assert-That ($script:stBack -eq 1) 'It does not go back after iRacing'
+                # Another mode, or back already.
+                Reset-Return 'Monitor'
+                $script:stGame = 'acs'; Step-Return 1; $script:stGame = ''
+                Set-LastMode 'VR'
+                Step-Return 4
+                Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'It goes on in another mode'
+                # With the window closed it goes on out of sight, and always ends.
+                Reset-Return 'Monitor'
+                $script:ReturnWatch.Seen = $true; $script:ReturnWatch.Gone = 5
+                Complete-ReturnWatch
+                Assert-That ($script:stBack -eq 1 -and $null -eq $script:ReturnWatch) 'Out of sight it does not go back'
+                Reset-Return 'Monitor'
+                $script:ReturnWatch.Until = (Get-Date).AddSeconds(-1)
+                Complete-ReturnWatch
+                Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'Out of sight it waits forever'
+            } finally {
+                $script:ReturnWatch = $null
+                $script:stIrWindow = @()
+                Remove-Item -LiteralPath $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'The taskbar: hidden in a mode that wants it, back after it, and yours is left alone' {
+            [void](& $stRealBar)          # asking Windows works
+            try {
+                Reset-Screens
+                $Screens['Monitor'].HideBar = $true
+                $script:stBar = $false
+                Switch-Taskbar 'Monitor'
+                Assert-That ($script:stBar -and (Test-Path -LiteralPath (Get-BarFile))) 'It is not hidden'
+                Switch-Taskbar 'Monitor'
+                Switch-Taskbar 'VR'
+                Assert-That (-not $script:stBar -and -not (Test-Path -LiteralPath (Get-BarFile))) 'It does not come back'
+                # You hide it yourself: it stays hidden.
+                $script:stBar = $true
+                Switch-Taskbar 'Monitor'
+                Switch-Taskbar 'VR'
+                Assert-That $script:stBar 'Your own choice was undone'
+            } finally { $script:stBar = $false; Remove-Item -LiteralPath (Get-BarFile) -Force -ErrorAction SilentlyContinue; Reset-Screens }
+        }
+
+        Invoke-Case 'A look at every start: a screen that can do more gets a tip, triples that are not right a problem' {
+            $script:stNow = '2560,1440,60'
+            function Get-CurrentScreen { return $script:stNow }
+            function Get-MainModes { return '2560,1440,60', '2560,1440,240', '1920,1080,360' }
+            try {
+                Reset-Screens
+                $script:Problems = 0
+                foreach ($try in @('2560,1440,60', '', 'Monitor', $true), @('2560,1440,239', '', 'Monitor', $false), @('2560,1440,60', '2560,1440,60', 'Monitor', $false), @('2560,1440,60', '', 'VR', $false), @('800,600,60', '', 'Monitor', $false)) {
+                    $script:stNow = $try[0]
+                    $Screens['Monitor'].Screen = $try[1]
+                    $script:DoneText = 'x'
+                    $script:Ui.LogBox.Clear()
+                    Write-StartCheck $try[2]
+                    Assert-That ((($script:Ui.LogBox.Text -match 'it can do 240 Hz') -eq $try[3]) -and (($script:DoneText -ne 'x') -eq $try[3]) -and -not $script:Problems) "$($try -join ' ; '): $($script:Ui.LogBox.Text)"
+                }
+                $script:stRows = @()
+                function Get-TriplesCheck { return $script:stRows }
+                $Screens['Monitor'].Triples = $true
+                $Screens['Monitor'].Screen = '2560,1440,240'
+                $script:Triples.Allow = $true
+                $script:Ui.LogBox.Clear()
+                Write-StartCheck 'Monitor'
+                Assert-That ($script:Ui.LogBox.Text -match 'everything is right' -and -not $script:Problems) "All right: $($script:Ui.LogBox.Text)"
+                $script:stRows = @((New-CheckRow 'bad' 'A small thing' 'x' '' 'y' -Mild), (New-CheckRow 'info' 'Just so'))
+                $script:DoneText = 'x'
+                Write-StartCheck 'Monitor'
+                Assert-That (-not $script:Problems -and $script:DoneText -match 'tip' -and $script:Ui.LogBox.Text -match 'Tip\. Triples: A small thing') "A tip: $($script:Ui.LogBox.Text)"
+                $script:stRows = @(New-CheckRow 'bad' 'A big thing')
+                Write-StartCheck 'Monitor'
+                Assert-That ($script:Problems -eq 1 -and $script:Ui.LogBox.Text -match 'A big thing') "A problem: $($script:Ui.LogBox.Text)"
+            } finally { $script:Problems = 0; $script:Triples = New-Triples; Reset-Screens; $script:Ui.LogBox.Clear() }
+        }
+
+        Invoke-Case 'FOV calculator: the right numbers, in inches and cm, and everything fits' {
+            # 27 inch, 16:9, 60 cm away: 53 across and 31 high.
+            $fov = Get-Fov 27 2560 1440 60
+            Assert-That ([math]::Abs($fov.Wide - 52.96) -lt 0.05 -and [math]::Abs($fov.High - 31.30) -lt 0.05 -and [math]::Abs($fov.Mm - 597.7) -lt 0.5) "27 inch: $($fov.Wide) x $($fov.High), $($fov.Mm) mm"
+            $fov = Get-Fov 49 5120 1440 70
+            Assert-That ([math]::Abs($fov.Wide - 81.1) -lt 0.2 -and [math]::Abs($fov.High - 27.1) -lt 0.2) "49 inch ultrawide: $($fov.Wide) x $($fov.High)"
+            function Get-ScreenList { return @(New-FakeRow | Select-Object -First 1) }
+            function Get-MonitorFacts($Screen) { return @{ Name = 'x'; Code = ''; Inches = 27.0 } }
+            $box = New-FovBox
+            $box.Show()
+            $box.UpdateLayout()
+            Update-Ui
+            Assert-That ($box.FindName('SizeBox').Text -eq '27' -and $box.FindName('Lines').Children.Count -eq 1) "Before you fill it in: $($box.FindName('SizeBox').Text)"
+            $box.FindName('EyesBox').Text = (23.6).ToString()
+            $box.UpdateLayout()
+            Update-Ui
+            $cut = @(Get-CutText $box.Content)
+            Assert-That (-not $cut.Count -and $box.FindName('Lines').Children.Count -eq 5) "Cut off: $($cut -join ' ; ')"
+            Assert-That ($box.FindName('Lines').Children[0].Children[1].Text -eq '31' -and $box.FindName('Lines').Children[2].Children[1].Text -eq '53') "LMU $($box.FindName('Lines').Children[0].Children[1].Text), AMS2 $($box.FindName('Lines').Children[2].Children[1].Text)"
+            Invoke-Click $box.FindName('CmButton')
+            Assert-That ((Read-TypedNumber $box.FindName('EyesBox').Text) -eq 59.9 -and $box.FindName('Lines').Children[0].Children[1].Text -eq '31') "In cm: $($box.FindName('EyesBox').Text)"
+            Invoke-Click $box.FindName('InchButton')
+            Assert-That ((Read-TypedNumber $box.FindName('EyesBox').Text) -eq 23.6) "And back: $($box.FindName('EyesBox').Text)"
+            foreach ($bad in '', 'x', '1', '9999') { $box.FindName('EyesBox').Text = $bad; Assert-That ($box.FindName('Lines').Children.Count -eq 1) "'$bad' gives numbers" }
+            Assert-That ($box.ActualHeight -le 640) "It is $($box.ActualHeight) high"
+            Invoke-Click $box.FindName('OkButton')
+            Assert-That (-not $box.IsVisible) 'The button does not close it'
+        }
+
+        Invoke-Case 'Do all three show a picture: no answer puts everything back' {
+            $box = New-KeepBox 2
+            $box.Show()
+            $box.UpdateLayout()
+            Update-Ui
+            $cut = @(Get-CutText $box.Content)
+            Assert-That (-not $cut.Count -and $box.FindName('Left').Text -match 'in 2 seconds') "It says: $($box.FindName('Left').Text) $($cut -join ' ; ')"
+            Update-KeepBox $box
+            Assert-That ($box.FindName('Left').Text -match 'in 1 second\.') "Then: $($box.FindName('Left').Text)"
+            Update-KeepBox $box
+            Assert-That (-not $box.IsVisible -and -not $box.Tag.Keep) 'Without an answer it stays'
+            $box = New-KeepBox
+            $box.Show()
+            Invoke-Click $box.FindName('KeepButton')
+            Assert-That ($box.Tag.Keep -and -not $box.IsVisible) 'Yes is not taken'
+            # From the button: what the screens had comes back.
+            function Get-ScreenRate($Screen) { return 60 }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 240 }
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Test-RowPlan($Plan, $List) { return $true }
+            try {
+                $script:Triples = New-Triples
+                Reset-Screens
+                $script:Configured = $true
+                Save-Settings
+                Open-Setup
+                Open-TriplesPage
+                $script:stKeep = $false
+                $script:stPlaced = @()
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $true; Keep = $true } }
+                Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That ($script:stPlaced.Count -eq 2 -and $script:stPlaced[0][0].Hz -eq 240 -and $script:stPlaced[1][0].Hz -eq 60) "Placed $($script:stPlaced.Count) times"
+                Assert-That (-not $script:TriplesLined -and $script:Ui.TriplesNote.Text -match '^Your screens are back' -and $script:Ui.TriplesPage.IsEnabled -and -not $script:Busy) "It says: $($script:Ui.TriplesNote.Text)"
+                Exit-TriplesPage
+                Close-Setup
+            } finally {
+                $script:stKeep = $true
+                $script:stLineUp = $null
+                $script:ScreenChanged = $false
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile) -Force -ErrorAction SilentlyContinue
                 Clear-Settings
                 Update-Cards
             }
@@ -3547,9 +3792,10 @@ public static class RaceTestSize {
                 Invoke-Click $box.FindName('NoButton')
                 Assert-That (-not $box.IsVisible) 'The button does not close it'
                 $script:stGuided = @()
+                Invoke-Click $script:Ui.FovButton
                 Invoke-Click $script:Ui.OptionsAsk
                 Invoke-Click $script:Ui.TriplesAsk
-                Assert-That (($script:stGuided -join ' ') -eq 'Ask Ask') 'The buttons do nothing'
+                Assert-That (($script:stGuided -join ' ') -eq 'Fov Ask Ask') 'The buttons do nothing'
             } finally {
                 $env:USERNAME = $keepName
                 $script:stNoCopy = $false
@@ -5453,7 +5699,7 @@ public static class RaceTestSize {
                     $draft = $script:Drafts[$id]
                     $name = Get-FreeName $draft.Name $taken
                     $taken += $name
-                    "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$([bool]($draft.SimStart -and $draft.Sim))|$($draft.SoundOut.Id)|$($draft.SoundIn.Id)|$(Format-ProfileSet $draft.Profiles)"
+                    "$id $name|$($draft.Icon)|$($draft.Headset)|$([bool]$draft.Quiet)|$($draft.Screen)|$($draft.Scale)|$($draft.Sim)|$([bool]($draft.SimStart -and $draft.Sim))|$([bool]$draft.Return)|$([bool]$draft.HideBar)|$($draft.SoundOut.Id)|$($draft.SoundIn.Id)|$(Format-ProfileSet $draft.Profiles)"
                     "$id triples=$([bool]($draft.Triples -and -not $draft.Headset))"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }

@@ -25,6 +25,10 @@ Rather have no installer? **RaceMode-5.4.zip** is there too. Extract it, put the
   Turn it on yourself or with a mode. Everything comes back with Close All Apps
 - **Sound per mode**: its own speakers and microphone, or the Windows default. Close All Apps puts back what you had
 - **Start the sim too**: opens the mode's sim last, once your apps are up (off until you tick it)
+- **Back to normal when the sim closes**: a tick for each mode. Close the sim and your normal screen comes back by itself
+- **FOV calculator**: the right field of view for your screen and where you sit, with the number for each sim
+- **A look at every start**: tells you when your screen runs slower than it can, or when something about your triples is not right
+- **Hide the Windows taskbar** in the modes you pick
 - **Triples in Le Mans Ultimate and iRacing**, with or without Surround: Race Mode finds your monitor's size and bezel, you
   enter distance and angle once, and one click sets the sims for three screens. One click on another mode sets them back. Your original settings files are kept.
   It also lines up your screens, and a guide in the app explains Surround or not, what to set in the NVIDIA Control Panel, and which FPS cap to pick.

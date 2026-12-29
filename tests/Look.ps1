@@ -205,6 +205,7 @@ try {
             function Get-TriplesModeList { return 'm1' }
             function Get-LastMode { return $script:lkLast }
             function Get-RunningGame { }
+            function Get-LmuProcess { return @() }
             $lkCheck = New-CheckBox
             Save-Box $lkCheck '8 check, things to fix'
             function Get-ScreenRate($Screen) { return 240 }
@@ -216,6 +217,14 @@ try {
             Set-Content -LiteralPath $script:TriplesFile -Value $lkIni
             $script:Triples = New-Triples
         }
+        $script:Triples.Distance = 61
+        $lkFov = New-FovBox
+        Save-Box $lkFov '8 fov'
+        $lkFov.Close()
+        $script:Triples = New-Triples
+        $lkKeep = New-KeepBox
+        Save-Box $lkKeep '8 keep'
+        $lkKeep.Close()
         $lkAsk = New-AskBox
         Save-Box $lkAsk '8 ask Claude'
         $lkAsk.Close()
