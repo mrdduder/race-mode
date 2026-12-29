@@ -3221,6 +3221,9 @@ public static class RaceTestSize {
                 Invoke-Click $next
                 Test-Step 'Screens' 'The sim is not enough.'
                 Assert-That ($next.Content -eq 'Skip for now') 'One screen runs at another rate, and it says they are lined up'
+                $script:stHz['test-screen-3'] = 120; $script:stHz['test-screen-1'] = 120; $script:stHz['test-screen-2'] = 120
+                Assert-That ((Test-LinedUp) -and (Get-MoreRate) -eq 240) "All at 120: $(Test-LinedUp), more: $(Get-MoreRate)"
+                $script:stHz['test-screen-1'] = 240; $script:stHz['test-screen-2'] = 240; $script:stHz['test-screen-3'] = 60
                 $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $false; Keep = $true } }
                 Invoke-Click $box.FindName('LineUpButton')
                 Assert-That ($next.Content -eq 'Skip for now' -and $box.FindName('Say').Text -eq '' -and $box.Content.IsEnabled) "After Cancel: $($box.FindName('Say').Text)"
@@ -3460,8 +3463,11 @@ public static class RaceTestSize {
                 Assert-That (-not (Get-Bad) -and $script:stRow[2].Y -eq 0) "Level: $(Get-Bad)"
                 $script:stHz['test-screen-2'] = 60
                 Assert-That ((Get-Bad) -eq 'Your screens do not run at the same refresh rate [LineUp]' -and @(Get-TriplesCheck | Where-Object { $_.More -match '60, 240, 240 Hz' }).Count) "Another rate: $(Get-Bad)"
+                # With "Check this each time" off it asks which one is where.
                 $script:Triples.Line = $false
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $true; Keep = $true } }
                 Invoke-CheckFix $box 'LineUp'
+                $script:stLineUp = $null
                 Assert-That (-not (Get-Bad) -and $script:stHz['test-screen-2'] -eq 240) "The same rate: $(Get-Bad)"
                 $script:Triples.Line = $true
                 $script:Triples.Order = @('test-screen-3', 'test-screen-1', 'test-screen-2')
@@ -3516,6 +3522,9 @@ public static class RaceTestSize {
                 Close-Setup
                 $script:Problems = 0
             } finally {
+                if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { Exit-TriplesPage }
+                if ($script:Ui.SetupPage.Visibility -eq 'Visible') { Close-Setup }
+                $script:stLineUp = $null
                 $script:stYes = $false
                 $script:stPlace = ''
                 $script:stLmuOpen = @()
@@ -3734,6 +3743,7 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.TriplesLineUp
                 Assert-That ($script:stPlaced.Count -eq 2 -and $script:stPlaced[0][0].Hz -eq 240 -and $script:stPlaced[1][0].Hz -eq 60) "Placed $($script:stPlaced.Count) times"
                 Assert-That (-not $script:TriplesLined -and $script:Ui.TriplesNote.Text -match '^Your screens are back' -and $script:Ui.TriplesPage.IsEnabled -and -not $script:Busy) "It says: $($script:Ui.TriplesNote.Text)"
+                Assert-That ($script:RowAsNow -and -not $script:TriplesDraft.Line) 'It would try the same again'
                 # The check does not bring it back without asking.
                 $script:Triples = New-Triples
                 $script:Triples.Allow = $true
@@ -3741,10 +3751,9 @@ public static class RaceTestSize {
                 Set-LastMode 'Monitor'
                 $script:stPlaced = @()
                 Repair-TriplesRow
-                Assert-That ($script:stPlaced.Count -ne 1) "The check set it without asking"
+                Assert-That (-not @($script:stPlaced | Where-Object { $_[0].Hz -gt 60 }).Count) 'The check set it without asking'
                 $script:Triples = New-Triples
                 # Next time it goes by what you set in Windows, and no longer by the highest rate.
-                Assert-That ($script:RowAsNow -and -not $script:TriplesDraft.Line) 'It would try the same again'
                 $script:stKeep = $true
                 $script:stRow[2].Y = 30
                 $script:stPlaced = @()

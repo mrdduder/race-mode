@@ -1116,7 +1116,7 @@ $OtherSettingsDirs = @(
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
     'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json',
-    'triples.json', 'triples-state.json', 'triples-iracing.json', 'triples-sides.json')
+    'triples.json', 'triples-state.json', 'triples-iracing.json', 'triples-sides.json', 'taskbar.txt')
 $LmuBackups = 'LMU backups'
 $EarlierLogs = 'Earlier logs'     # the folder with the logs from before the last one
 
@@ -11482,11 +11482,11 @@ function Start-LineUp {
         # Windows itself refused it, so the same is not tried again.
         $script:RowAsNow = $true
         $draft.Line = $false
-        $wrong += ' In Windows, Settings, System, Display, Advanced display, pick a lower refresh rate for your center screen. Then line them up again.'
+        $wrong += " In Windows, Settings, System, Display, Advanced display, pick a refresh rate below $($plan.Hz) Hz for your center screen. Then line them up again."
     }
     # Windows says it is done, but only you can see whether every screen shows a picture.
     if (-not $wrong -and -not (Read-KeepScreens)) {
-        $wrong = 'Your screens are back as they were. Was one black? In Windows, Settings, System, Display, Advanced display, pick a lower refresh rate for your center screen. Then line them up again, and Race Mode goes by that.'
+        $wrong = "Your screens are back as they were. Was one black? In Windows, Settings, System, Display, Advanced display, pick a refresh rate below $($plan.Hz) Hz for your center screen. Then line them up again, and Race Mode goes by that."
         $script:RowAsNow = $true
         $draft.Line = $false          # nor does a triples mode try it again by itself
         $script:Busy = $true
@@ -11707,7 +11707,9 @@ function Test-LinedUp($List = @(Get-ScreenList)) {
     # Level at a lower rate is right too, as long as it is the same one.
     foreach ($wish in 'best', 'now') {
         $plan = Get-RowPlan $List $order.Ids $wish
-        if (-not $plan.Why -and $plan.Same) { return $true }
+        if ($plan.Why -or -not $plan.Same) { continue }
+        $rates = @($plan.Places | Select-Object -First 3 | ForEach-Object { $_.Hz }) | Measure-Object -Maximum -Minimum
+        if ($rates.Maximum - $rates.Minimum -le 1) { return $true }
     }
     return $false
 }

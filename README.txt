@@ -119,9 +119,9 @@ off until you set it up: Setup > Configure triples.
   - That same check runs each time a triples mode starts, before the sim opens. What is not
     right shows on the main screen.
   - After "Line up my screens" it asks whether all three show a picture. Without an answer in
-    15 seconds everything goes back, so a black screen never stays. Pick a lower
-    refresh rate for your center screen in Windows then, and line them up again: until you
-    close Race Mode it goes by that one.
+    15 seconds everything goes back, so a black screen never stays. Then pick a
+    refresh rate below the one it tried for your center screen, in Windows, and line them up
+    again: until you close Race Mode it goes by that one.
   - "Lines across my screens", in that same box, draws lines and a row of colors over all three
     screens. Raise, lower or tilt your side screens until the lines run on from one to the
     next. Esc or a click closes it.
