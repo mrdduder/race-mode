@@ -3468,6 +3468,9 @@ public static class RaceTestSize {
                 $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $true; Keep = $true } }
                 Invoke-CheckFix $box 'LineUp'
                 $script:stLineUp = $null
+                Assert-That (Test-TriplesUnsaved) 'It does not say that this has to be saved'
+                $script:TriplesLined = ''
+                $script:TriplesDraft = Copy-Triples $script:TriplesSaved
                 Assert-That (-not (Get-Bad) -and $script:stHz['test-screen-2'] -eq 240) "The same rate: $(Get-Bad)"
                 $script:Triples.Line = $true
                 $script:Triples.Order = @('test-screen-3', 'test-screen-1', 'test-screen-2')
