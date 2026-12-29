@@ -87,8 +87,8 @@ off until you set it up: Setup > Configure triples.
   - Not found? Press "Show where it is" and pick it. LMU, in Steam: right-click Le Mans
     Ultimate > Manage > Browse local files > UserData. iRacing: Documents\iRacing.
   - Race Mode looks up your monitor and fills in its size and bezel gap, and says so.
-    Is it not in the list, or did you measure your own? Type over the numbers (0 for
-    the gap with a bezel-free kit). They stay as you type them.
+    Those numbers can be wrong, so measure your own to be 100% sure and type over them (0
+    for the gap with a bezel-free kit). They stay as you type them.
   - Fill in how far your eyes are from the center screen and the angle of the side
     screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
@@ -97,7 +97,8 @@ off until you set it up: Setup > Configure triples.
     and right. Race Mode puts them level, makes the center one your main screen and gives
     them the same refresh rate. It checks that each time a triples mode starts, unless you
     untick that. All three have to be able to run the same resolution. A mode without
-    triples gives the side screens back the resolution and refresh rate they had.
+    triples gives the side screens back the resolution and refresh rate they had. What the
+    button itself changes stays, like a change in Windows' own settings.
   - LMU without Surround runs in a window. Tick "Take the border off LMU's window" and its
     title bar and edges go once LMU is open. With "Start the sim too" ticked that goes by
     itself. If you start LMU yourself, press the triples mode once more when it is open.

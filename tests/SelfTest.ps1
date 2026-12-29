@@ -2618,7 +2618,7 @@ public static class RaceTestSize {
                 Reset-Screens
                 $script:Triples = New-Triples
                 Open-Page
-                Assert-Shown '26.5' '0.35' '^Found Gigabyte GO27Q24G\. Its size and bezel are filled in\. Measured yours'
+                Assert-Shown '26.5' '0.35' '^Found Gigabyte GO27Q24G\. Its size and bezel are filled in\. They can be wrong\. To be 100% sure, measure yours'
                 Assert-That ((Get-Choice $script:Ui.TriplesMonitor) -ceq 'Gigabyte GO27Q24G') 'It is not the one in the list'
                 Invoke-Click $script:Ui.TriplesCm
                 Assert-Shown '26.5' '0.88' '^Found Gigabyte'
@@ -2790,7 +2790,11 @@ public static class RaceTestSize {
             # A fourth screen stays where it is next to them, or moves out of the way.
             $four = $good + @((New-One 4 0 1440 1920 1080 $false 60 @(60)))
             Assert-That ((Show-Plan (Get-RowPlan $four 's2', 's1', 's3' '')) -match '; s4 0,1440 1920x1080@60$') 'The fourth screen was moved'
-            $four = $good + @((New-One 4 5120 0 1920 1080 $false 60 @(60)))
+            $order = Get-RowOrder ($good + @((New-One 4 5120 0 1920 1080 $false 60 @(60)))) @()
+            Assert-That ($order.Sure -and ($order.Ids -join ' ') -eq 's2 s1 s3') 'Another kind of screen beside them gets in the way'
+            $order = Get-RowOrder @($good[0], $good[2], (New-One 4 -1920 0 1920 1080 $false 60 @(60)), (New-One 5 5120 0 2560 1440 $false 240 $newer)) @()
+            Assert-That (-not $order.Sure -and $order.Ids -notcontains 's4') "The other kind of screen is proposed: $($order.Ids -join ' ')"
+            $four = $good + @((New-One 4 5120 0 2560 1440 $false 240 $newer))
             Assert-That (-not (Get-RowOrder $four @()).Sure -and (Get-RowOrder $four @('s2', 's1', 's3')).Sure) 'Four in a row: it cannot know which three, until you say so'
             $four = $fresh + @((New-One 4 -1920 -1300 1920 1080 $false 60 @(60)))
             Assert-That (-not (Get-RowOrder $four @()).Sure) 'A screen above them is taken for the left one'
@@ -2877,6 +2881,37 @@ public static class RaceTestSize {
                 $script:stRow[1].Active = $true; $script:stRow[2].Active = $true
                 [void](Set-RigDisplay @{ Screen = ''; Scale = '' })
                 Assert-That ($script:stRow[1].Width -eq 3840 -and $script:stRow[1].X -eq -3840 -and $script:stHz['test-screen-2'] -eq 60 -and $script:stHz['test-screen-3'] -eq 240 -and -not (Test-Path -LiteralPath (Get-SidesFile))) "After: $($script:stRow[1].Width) at $($script:stHz['test-screen-2']) $($script:Ui.LogBox.Text)"
+                # One side is on and the other off: the one that is off is not forgotten.
+                Set-TriplesRow $mode
+                $script:stHz['test-screen-3'] = 240
+                $script:stRow[2].Active = $true
+                $kept = '{ "sides": [ { "id": "test-screen-2", "width": 3840, "height": 2160, "hz": 60, "setWidth": 2560, "setHeight": 1440, "setHz": 240 }, { "id": "test-screen-3", "width": 2560, "height": 1440, "hz": 120, "setWidth": 2560, "setHeight": 1440, "setHz": 240 } ] }'
+                Set-Content -LiteralPath (Get-SidesFile) -Value $kept
+                $script:stRow[1].Active = $false
+                Restore-TriplesSides
+                Assert-That ($script:stHz['test-screen-3'] -eq 120 -and @(Read-TriplesSides).Count -eq 1 -and @(Read-TriplesSides)[0].id -eq 'test-screen-2') "One of two: $(Get-Content -LiteralPath (Get-SidesFile) -Raw -ErrorAction SilentlyContinue)"
+                $script:stRow[1].Active = $true
+                Restore-TriplesSides
+                Assert-That ($script:stRow[1].Width -eq 3840 -and -not (Test-Path -LiteralPath (Get-SidesFile))) 'The other one did not follow'
+                # A fourth screen is the main one for the desk: the center of the three while racing, and back after it.
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[0].Main = $false
+                foreach ($one in $script:stRow) { $one.X += 5120 }
+                $desk = @(New-FakeScreens 1)[0]
+                $desk.Id = 'desk'
+                $script:stRow += $desk
+                $script:stHz['desk'] = 60
+                foreach ($id in 'test-screen-1', 'test-screen-2', 'test-screen-3') { $script:stHz[$id] = 240 }
+                $script:Triples.Order = @('test-screen-2', 'test-screen-1', 'test-screen-3')
+                Set-TriplesRow $mode
+                Assert-That ($script:stRow[0].Main -and -not $desk.Main -and (Read-TriplesMain).was -eq 'desk') 'The center did not become the main one'
+                $Screens['Monitor'] = New-Mode 'Monitor Gaming' 'monitor'
+                [void](Set-RigScreens 'Monitor')
+                Assert-That ($desk.Main -and -not $script:stRow[0].Main -and $null -eq (Read-TriplesMain) -and -not (Test-Path -LiteralPath (Get-SidesFile))) "The desk screen is not the main one again: $($script:Ui.LogBox.Text)"
+                $script:Triples.Order = @()
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[1].Width = 3840; $script:stRow[1].Height = 2160; $script:stRow[1].X = -3840
+                $script:stHz['test-screen-2'] = 60
                 # Changed by yourself since then: that stays.
                 Set-TriplesRow $mode
                 $script:stHz['test-screen-2'] = 120
@@ -2927,7 +2962,20 @@ public static class RaceTestSize {
             $job.Window.FindName('KeepTick').IsChecked = $false
             Invoke-Click $job.Window.FindName('GoButton')
             Assert-That ($job.Pick.Go -and -not $job.Pick.Keep -and -not $job.Window.IsVisible) 'The button does not take it over'
+            # Four screens: every three of them can be picked.
+            $desk = @(New-FakeScreens 1)[0]
+            $desk.Id = 'desk'; $desk.X = -5000; $desk.Main = $false
+            $job = New-LineUpBox (@($script:stRow) + $desk) 'desk', 'test-screen-1', 'test-screen-3'
+            $job.Window.Show()
+            $job.Window.UpdateLayout()
+            Update-Ui
+            $cut = @(Get-CutText $job.Window.Content)
+            Assert-That (-not $cut.Count -and $job.Window.FindName('SetButton').Visibility -eq 'Visible') "Four screens, cut off: $($cut -join ' ; ')"
+            $seen = @(foreach ($i in 1..4) { Invoke-Click $job.Window.FindName('SetButton'); $job.Pick.Ids -join ' ' })
+            Assert-That (@($seen | Select-Object -Unique).Count -eq 4 -and $seen -contains 'test-screen-2 test-screen-1 test-screen-3') "Every three: $($seen -join ' ; ')"
+            $job.Window.Close()
             $job = New-LineUpBox $script:stRow 'test-screen-2', 'test-screen-1', 'test-screen-3'
+            Assert-That ($job.Window.FindName('SetButton').Visibility -eq 'Collapsed') 'With three screens there is no other three'
             $job.Window.Show()
             Invoke-Click $job.Window.FindName('NoButton')
             Assert-That (-not $job.Pick.Go -and -not $job.Window.IsVisible) 'Cancel does not cancel'
@@ -2950,9 +2998,11 @@ public static class RaceTestSize {
                 $script:stLineUp = { param($Ids) @{ Ids = @($Ids[2], $Ids[1], $Ids[0]); Go = $true; Keep = $false } }
                 Invoke-Click $script:Ui.TriplesLineUp
                 Assert-That ($script:stPlans -eq 1 -and $script:Ui.TriplesNote.Text -match '^Lined up: three times 2560 x 1440 at 240 Hz' -and $script:Ui.TriplesPage.IsEnabled) "It says: $($script:Ui.TriplesNote.Text)"
+                Assert-That ($script:TriplesLined -eq '2560,1440,240') "For the modes: $($script:TriplesLined)"
                 Assert-That (($script:TriplesDraft.Order -join ' ') -eq 'test-screen-3 test-screen-1 test-screen-2' -and -not $script:TriplesDraft.Line) 'It is not kept'
                 $script:stWrong = 'It went wrong.'
                 Invoke-Click $script:Ui.TriplesLineUp
+                Assert-That (-not $script:TriplesLined) 'The modes would get what did not work'
                 Assert-That ($script:Ui.TriplesNote.Text -eq 'It went wrong.' -and $script:Ui.TriplesPage.IsEnabled) 'A problem is not said'
                 # The two buttons for the guide, and the border.
                 $script:stGuided = @()
@@ -2987,10 +3037,10 @@ public static class RaceTestSize {
         }
 
         Invoke-Case 'The guide for triples: every tab fits, its buttons work, and the numbers suit the screen' {
-            foreach ($pair in @(240, '120 80'), @(239, '120 80'), @(144, '144 72'), @(360, '120 90'), @(180, '90 60'), @(60, '60'), @(100, '100'), @(165, ''), @(0, '')) {
+            foreach ($pair in @(240, '120 80'), @(239, '120 80'), @(144, '144 72'), @(360, '120 90'), @(180, '90 60'), @(60, '60'), @(100, '100'), @(165, ''), @(50, '50'), @(1, ''), @(0, '')) {
                 Assert-That ((@((Get-FpsCaps $pair[0]).Caps) -join ' ') -eq $pair[1]) "$($pair[0]) Hz: $(@((Get-FpsCaps $pair[0]).Caps) -join ' ')"
             }
-            foreach ($rate in 0, 59, 60, 75, 100, 144, 165, 175, 240, 360, 480) {
+            foreach ($rate in 0, 50, 59, 60, 75, 100, 144, 165, 175, 240, 360, 480) {
                 function Get-CurrentScreen { return "2560,1440,$rate" }
                 $box = New-TriplesGuideBox
                 $box.Show()
@@ -3038,10 +3088,12 @@ public static class RaceTestSize {
             Assert-That (-not $box.IsVisible) 'The button does not close it'
             # On a small screen it is drawn smaller, so the buttons stay on it.
             $box = New-TriplesGuideBox
-            Set-BoxFit $box (New-Object System.Windows.Rect(0, 0, 1024, 500))
             $box.Show()
             $box.UpdateLayout()
+            Set-BoxFit $box (New-Object System.Windows.Rect(0, 0, 1024, 500))
+            Update-Ui
             Assert-That ($box.ActualHeight -le 500) "On a small screen it is $($box.ActualHeight) high"
+            Assert-That ($box.Top -ge 0 -and $box.Top + $box.ActualHeight -le 501) "On a small screen it is at $($box.Top)"
             $box.Close()
         }
 
