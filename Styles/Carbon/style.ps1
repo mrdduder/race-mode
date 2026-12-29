@@ -1125,7 +1125,7 @@ function Initialize-StyleWindow {
             'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
     foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'VrKeyButton', 'TriplesButton', 'BackupButton', 'RestoreButton', 'ShareButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
-    foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'TriplesTop', 'TriplesLeft', 'TriplesRight', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
+    foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'TriplesTop', 'TriplesLeft', 'TriplesRight', 'TriplesStrip', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
 }
 
 # ---------------- modes on the main screen ----------------

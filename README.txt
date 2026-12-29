@@ -96,7 +96,8 @@ off until you set it up: Setup > Configure triples.
   - Without Surround: press "Line up my screens" once and say which one is left, center
     and right. Race Mode puts them level, makes the center one your main screen and gives
     them the same refresh rate. It checks that each time a triples mode starts, unless you
-    untick that. It stays that way in Windows, like a change in its own settings.
+    untick that. All three have to be able to run the same resolution. A mode without
+    triples gives the side screens back the resolution and refresh rate they had.
   - LMU without Surround runs in a window. Tick "Take the border off LMU's window" and its
     title bar and edges go once LMU is open. With "Start the sim too" ticked that goes by
     itself. If you start LMU yourself, press the triples mode once more when it is open.

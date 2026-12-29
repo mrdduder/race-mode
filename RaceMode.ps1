@@ -549,15 +549,16 @@ public static class RaceRow
 
     // All screens in one go. Each row of "places" is x, y, width, height, refresh rate. The first one is
     // the main screen, at 0, 0. Nothing changes unless Windows accepts every one of them.
-    // Returns 0, or what Windows answered.
+    // Returns 0, or what Windows answered. 1000 lower when part of it was saved already, so that it has to be undone.
     public static int Set(string[] devices, int[][] places)
     {
         for (int pass = 0; pass < 2; pass++)
         {
+            int saved = pass == 0 ? 0 : -1000;
             for (int i = 0; i < devices.Length; i++)
             {
                 RaceDisplay.DEVMODE dm = Blank();
-                if (!EnumDisplaySettingsW(devices[i], -1, ref dm)) return -100;
+                if (!EnumDisplaySettingsW(devices[i], -1, ref dm)) return -100 + saved;
                 dm.dmPositionX = places[i][0];
                 dm.dmPositionY = places[i][1];
                 dm.dmPelsWidth = places[i][2];
@@ -571,10 +572,11 @@ public static class RaceRow
                     flags = 0x10000000 | 1 | (i == 0 ? 0x10 : 0);        // not yet | save | main screen
                 }
                 int answer = ChangeDisplaySettingsExW(devices[i], ref dm, IntPtr.Zero, flags, IntPtr.Zero);
-                if (answer != 0) return answer;
+                if (answer != 0) return answer + saved;
             }
         }
-        return ApplyAll(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        int last = ApplyAll(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        return last == 0 ? 0 : last - 1000;
     }
 }
 
@@ -1075,7 +1077,7 @@ $OtherSettingsDirs = @(
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
     'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json',
-    'triples.json', 'triples-state.json', 'triples-iracing.json')
+    'triples.json', 'triples-state.json', 'triples-iracing.json', 'triples-sides.json')
 $LmuBackups = 'LMU backups'
 $EarlierLogs = 'Earlier logs'     # the folder with the logs from before the last one
 
@@ -3961,8 +3963,19 @@ $script:NumberWindows = @()
 function Set-RigDisplay($Want) {
     try {
         Set-TriplesRow $Want           # first, because it can make another screen the main one
-        return (Set-MainScreen $Want)
+        $right = Set-MainScreen $Want
+        if (-not $Want.Triples) { Restore-TriplesSides }
+        return $right
     } finally { Update-StartMenu }
+}
+
+# Monitors write the same refresh rate in more than one way: 239 and 240, or 59 and 60.
+function Test-SameScreen([string]$One, [string]$Two) {
+    if ($One -eq $Two) { return $true }
+    if ($One -notmatch '^\d+,\d+,\d+\z' -or $Two -notmatch '^\d+,\d+,\d+\z') { return $false }
+    $a = @($One.Split(',') | ForEach-Object { [int]$_ })
+    $b = @($Two.Split(',') | ForEach-Object { [int]$_ })
+    return ($a[0] -eq $b[0] -and $a[1] -eq $b[1] -and [math]::Abs($a[2] - $b[2]) -le 1)
 }
 
 function Set-MainScreen($Want) {
@@ -3974,6 +3987,14 @@ function Set-MainScreen($Want) {
         } else {
             $w, $h, $hz = $Want.Screen.Split(',')
             $result = [RaceDisplay]::SetMode([int]$w, [int]$h, [int]$hz)
+            if ($result -ne 0) {
+                # Another monitor of the same kind can be the main one now, and call that refresh rate 239 instead of 240.
+                $near = @([RaceDisplay]::Modes() | Where-Object { Test-SameScreen $_ $Want.Screen })[0]
+                if ($near) {
+                    if ((Get-CurrentScreen) -eq $near) { $result = 0; $label = Format-Screen $near }
+                    else { $w, $h, $hz = $near.Split(','); $result = [RaceDisplay]::SetMode([int]$w, [int]$h, [int]$hz); $label = Format-Screen $near }
+                }
+            }
             if ($result -ne 0) {
                 Write-Problem "Screen: could NOT set $label (code $result). Check Setup."
                 return $false
@@ -4781,9 +4802,11 @@ function Get-RowOrder($List, $Order = $script:Triples.Order) {
     $known = @($Order | Where-Object { $_ -and $ids -contains $_ })
     if ($known.Count -eq 3) { return @{ Ids = $known; Sure = $true } }
     $others = @($on | Where-Object { -not $_.Main } | Sort-Object -Property @{ Expression = { [math]::Abs($_.Y - $main.Y) -ge $main.Height / 2 } }, @{ Expression = { [math]::Abs($_.X - $main.X) } })
-    $left = @($others | Where-Object { $_.X + $_.Width / 2 -lt $main.X })
-    $right = @($others | Where-Object { $_.X + $_.Width / 2 -gt $main.X + $main.Width })
-    if ($left.Count -and $right.Count) { return @{ Ids = @($left[0].Id, $main.Id, $right[0].Id); Sure = $true } }
+    # With more than three, those above or below do not count.
+    if ($on.Count -gt 3) { $beside = @($others | Where-Object { [math]::Abs($_.Y - $main.Y) -lt $main.Height / 2 }) } else { $beside = $others }
+    $left = @($beside | Where-Object { $_.X + $_.Width / 2 -lt $main.X })
+    $right = @($beside | Where-Object { $_.X + $_.Width / 2 -gt $main.X + $main.Width })
+    if ($left.Count -eq 1 -and $right.Count -eq 1) { return @{ Ids = @($left[0].Id, $main.Id, $right[0].Id); Sure = $true } }
     $two = @($others | Select-Object -First 2 | Sort-Object -Property X)
     return @{ Ids = @($two[0].Id, $main.Id, $two[1].Id); Sure = $false }
 }
@@ -4823,6 +4846,10 @@ function Get-RowPlan($List, $Ids, [string]$Wanted = '') {
         $screen = $three[$i]
         $now = Get-ScreenRate $screen
         $hz = Find-ScreenRate $rates[$i] $goal
+        if ($screen.Width -eq $w -and $screen.Height -eq $h) {
+            if ([math]::Abs($now - $hz) -le 1) { $hz = $now }                      # the same one, written differently
+            elseif (-not $Wanted -and $i -ne 1 -and $now -gt $hz) { $hz = $now }      # the mode leaves the screen as it is, so nothing goes down
+        }
         $x = ($i - 1) * $w
         $places += @{ Id = $screen.Id; Device = "$($screen.Device)"; X = $x; Y = 0; Width = $w; Height = $h; Hz = $hz }
         if ($screen.Width -ne $w -or $screen.Height -ne $h -or $now -ne $hz) { $same = $false; $say += "$($names[$i]) from $($screen.Width) x $($screen.Height) at $now Hz to $w x $h at $hz Hz" }
@@ -4855,6 +4882,12 @@ function Set-RowPlan($Plan, $List) {
         @{ Id = $_.Id; Device = "$($_.Device)"; X = $_.X; Y = $_.Y; Width = $_.Width; Height = $_.Height; Hz = (Get-ScreenRate $_) }
     })
     $answer = Set-ScreenPlaces $Plan.Places
+    if ($answer -lt -900) {
+        # Refused halfway, for example because the graphics card cannot do all of it at once.
+        [void](Set-ScreenPlaces $before)
+        Wait-Seconds 3
+        return "Windows would not do it (code $($answer + 1000)), so your screens are back as they were."
+    }
     if ($answer -ne 0) { return "Windows would not do it (code $answer). Your screens are as they were." }
     $script:ScreenChanged = $true
     Wait-Seconds 4
@@ -4863,6 +4896,75 @@ function Set-RowPlan($Plan, $List) {
     Wait-Seconds 3
     if ($back -ne 0) { return "Windows did not put them all where they belong, and not back either (code $back). Look at Settings > System > Display." }
     return 'Windows did not put them all where they belong, so they are back as they were.'
+}
+
+# ---- What the side screens had before ----
+
+# Another mode only sets the main screen. So what the side screens had is remembered when a triples mode changes them,
+# and a mode without triples puts it back. What you changed yourself since then is left alone.
+function Get-SidesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples-sides.json') }
+
+function Read-TriplesSides {
+    try {
+        if (-not (Test-Path -LiteralPath (Get-SidesFile))) { return }
+        foreach ($one in @((Get-Content -LiteralPath (Get-SidesFile) -Raw -Encoding UTF8 | ConvertFrom-Json).sides)) {
+            if ($one.id -is [string] -and @('width', 'height', 'hz', 'setWidth', 'setHeight', 'setHz' | Where-Object { [int]$one.$_ -le 0 }).Count -eq 0) { $one }
+        }
+    } catch { }
+}
+
+# What has to be remembered, asked before anything changes.
+function Get-ChangedSides($Plan, $List) {
+    $kept = @(Read-TriplesSides)
+    foreach ($place in @($Plan.Places | Select-Object -Skip 1 -First 2)) {
+        $now = @($List | Where-Object { $_.Id -eq $place.Id })[0]
+        $hz = Get-ScreenRate $now
+        # From one triples mode to the next: what it had before the first one is what counts, unless you changed it since.
+        $was = @($kept | Where-Object { $_.id -eq $place.Id -and [int]$_.setWidth -eq $now.Width -and [int]$_.setHeight -eq $now.Height -and [math]::Abs([int]$_.setHz - $hz) -le 1 })[0]
+        if ($was) { [ordered]@{ id = $place.Id; width = [int]$was.width; height = [int]$was.height; hz = [int]$was.hz; setWidth = $place.Width; setHeight = $place.Height; setHz = $place.Hz } }
+        elseif ($now.Width -ne $place.Width -or $now.Height -ne $place.Height -or [math]::Abs($hz - $place.Hz) -gt 1) {
+            [ordered]@{ id = $place.Id; width = $now.Width; height = $now.Height; hz = $hz; setWidth = $place.Width; setHeight = $place.Height; setHz = $place.Hz }
+        }
+    }
+}
+
+function Save-TriplesSides($Sides) {
+    if (-not @($Sides).Count) { return }
+    [void][System.IO.Directory]::CreateDirectory($SettingsDir)
+    Set-Content -LiteralPath (Get-SidesFile) -Value (ConvertTo-Json ([ordered]@{ sides = @($Sides) }) -Depth 4) -Encoding UTF8
+}
+
+function Remove-SidesFile { Remove-Item -LiteralPath (Get-SidesFile) -Force -ErrorAction SilentlyContinue }
+
+function Restore-TriplesSides {
+    try {
+        $kept = @(Read-TriplesSides)
+        if (-not $kept.Count) { return }
+        $list = @(Get-ScreenList | Where-Object { $_.Active })
+        $main = @($list | Where-Object { $_.Main })[0]
+        if (-not $main -or (Test-JoinedScreen $list) -or @($list | Where-Object { $_.Shared }).Count) { return }
+        $sides = @($list | Where-Object { $id = $_.Id; @($kept | Where-Object { $_.id -eq $id }).Count })
+        if (-not $sides.Count) { return }                        # off in this mode: it waits until they are on
+        $places = @(@{ Id = $main.Id; Device = "$($main.Device)"; X = 0; Y = 0; Width = $main.Width; Height = $main.Height; Hz = (Get-ScreenRate $main) })
+        $change = $false
+        foreach ($screen in @($list | Where-Object { -not $_.Main })) {
+            $was = @($kept | Where-Object { $_.id -eq $screen.Id })[0]
+            $place = @{ Id = $screen.Id; Device = "$($screen.Device)"; X = $screen.X; Y = $screen.Y; Width = $screen.Width; Height = $screen.Height; Hz = (Get-ScreenRate $screen) }
+            if ($was -and $place.Width -eq $was.setWidth -and $place.Height -eq $was.setHeight -and [math]::Abs($place.Hz - $was.setHz) -le 1) {
+                $change = $true
+                if ($place.X -lt 0) { $place.X = -[int]$was.width } else { $place.X = $main.Width }
+                $place.Width = [int]$was.width
+                $place.Height = [int]$was.height
+                $place.Hz = [int]$was.hz
+            }
+            $places += $place
+        }
+        if (-not $change) { Remove-SidesFile; return }
+        $wrong = Set-RowPlan @{ Places = $places } $list
+        if ($wrong) { Write-Log "Side screens: they still have what the triples mode gave them. $wrong"; return }
+        Remove-SidesFile
+        Write-Log 'Side screens: back to the resolution and refresh rate they had before triples'
+    } catch { Write-Log "Side screens: $(Get-PlainReason $_)" }
 }
 
 # Part of starting a triples mode. Never stops it: without this the sims say what is not right.
@@ -4878,8 +4980,10 @@ function Set-TriplesRow($Want) {
         $plan = Get-RowPlan $list $order.Ids "$($Want.Screen)"
         if ($plan.Why) { Write-Log "Triples: your screens were not lined up. $($plan.Why)"; return }
         if ($plan.Same) { Write-Log 'Triples: your screens are lined up already'; return }
+        $sides = @(Get-ChangedSides $plan $list)
         $wrong = Set-RowPlan $plan $list
         if ($wrong) { Write-Problem "Triples: your screens were not lined up. $wrong"; return }
+        Save-TriplesSides $sides
         Write-Log "Triples: your screens are lined up$(if ($plan.Say.Count) { ". Changed: $($plan.Say -join '; ')" })"
     } catch { Write-Problem "Triples: your screens were not lined up. $(Get-PlainReason $_)" }
 }
@@ -5001,7 +5105,7 @@ function Start-BorderWatch([string]$Id) {
     }
     $view = Get-TripleView
     if ($view.Why) { Write-Log "LMU's window border was left as it is. $($view.Why)"; return }
-    $script:BorderWatch = @{ Id = $Id; X = $view.X; Y = $view.Y; Width = $view.Width; Height = $view.Height; Until = (Get-Date).AddSeconds($(if ($open) { 30 } else { 300 })); Next = (Get-Date); Seen = $false; Was = ''; Still = 0; Right = 0; Tries = 0 }
+    $script:BorderWatch = @{ Id = $Id; X = $view.X; Y = $view.Y; Width = $view.Width; Height = $view.Height; Until = (Get-Date).AddSeconds($(if ($open) { 60 } else { 300 })); Next = (Get-Date); Seen = $false; Was = ''; Still = 0; Right = 0; Tries = 0 }
     if ($asked) { Write-Log "LMU's window border: comes off as soon as LMU is open" }
     if ($script:BorderTimer) { $script:BorderTimer.Start() }
 }
@@ -5021,7 +5125,7 @@ function Update-BorderWatch {
     if (($last -and $last -ne $watch.Id) -or (Test-ScreenOnly)) { Stop-BorderWatch; return }
     $now = Get-LmuWindow
     if (-not $now -and $watch.Seen -and -not @(Get-LmuProcess).Count) { Stop-BorderWatch; return }       # closed again
-    if ((Get-Date) -gt $watch.Until) { Stop-BorderWatch "LMU's window border: LMU did not open across your three screens in time, so nothing was changed. The ? in Setup, Configure triples has the steps to do in LMU."; return }
+    if ((Get-Date) -gt $watch.Until) { Stop-BorderWatch "LMU's window border: LMU did not open across your three screens in time, or did not answer, so nothing was changed. The ? in Setup, Configure triples has the steps to do in LMU."; return }
     if (-not $now) { return }
     $watch.Seen = $true
     # The small window while it loads, or LMU on one screen, is left alone.
@@ -5039,9 +5143,9 @@ function Update-BorderWatch {
     if ($watch.Still -lt 2) { return }
     if ($watch.Tries -ge 5) { Stop-BorderWatch "LMU's window border was left: LMU puts it back every time."; return }
     $watch.Still = 0
+    if (-not (Remove-LmuFrame $now.Window $watch)) { return }          # too busy loading to answer: again in a moment
     $watch.Tries++
     if ($watch.Until -lt (Get-Date).AddSeconds(40)) { $watch.Until = (Get-Date).AddSeconds(40) }
-    [void](Remove-LmuFrame $now.Window $watch)
 }
 
 # Run after the window has closed: finishes that out of sight, then Race Mode exits.
@@ -7269,7 +7373,7 @@ function Test-Ready {
 
 function Invoke-RigMode([string]$ModeName) {
     # LMU is open and the mode is the one in use: only its window border is looked at.
-    if ($script:Configured -and (Test-BorderMode $ModeName) -and (Get-LastMode) -eq $ModeName -and @(Get-LmuProcess).Count) {
+    if ($script:Configured -and (Test-BorderMode $ModeName) -and (Get-LastMode) -eq $ModeName -and -not (Test-ScreenOnly) -and @(Get-LmuProcess).Count) {
         Write-Log "--- $($Screens[$ModeName].Name) ---"
         $script:DoneText = "Checking LMU's window"
         Write-Log "LMU is open, so only its window border is taken off."
@@ -7315,7 +7419,7 @@ function Invoke-RigMode([string]$ModeName) {
     }
 
     # Already in this mode: close nothing and leave the screen alone. Only open what is not running.
-    if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Get-CurrentScreen) -eq $want.Screen) -and (Test-RigScreens $ModeName)) {
+    if ((Get-LastMode) -eq $ModeName -and (-not $want.Screen -or (Test-SameScreen (Get-CurrentScreen) $want.Screen)) -and (Test-RigScreens $ModeName)) {
         Switch-LmuGraphics $ModeName
         Set-TriplesRow $want
         Update-StartMenu
@@ -7450,7 +7554,7 @@ function Test-AwayFromNormal {
     $usual = $Screens[$normal]
     foreach ($id in @($ModeNames | Where-Object { $_ -ne $normal })) {
         $mode = $Screens[$id]
-        if ($mode.Screen -and $mode.Screen -ne $usual.Screen) { if ((Get-CurrentScreen) -eq $mode.Screen) { return $true } }
+        if ($mode.Screen -and $mode.Screen -ne $usual.Screen) { if (Test-SameScreen (Get-CurrentScreen) $mode.Screen) { return $true } }
         elseif ($mode.Scale -and $mode.Scale -ne $usual.Scale) { if ("$(Get-CurrentScale)" -eq "$($mode.Scale)") { return $true } }
     }
     # Or a sim is still on three screens.
@@ -10166,6 +10270,10 @@ function Close-TriplesPage {
     $new = ''
     if ($allow -and $picked -contains '+') { $new = Add-TriplesMode }
 
+    # The main screen is always on, also when it was a side screen until now.
+    foreach ($id in @($script:ScreenList | Where-Object { $_.Main } | ForEach-Object { $_.Id })) {
+        foreach ($mode in $script:Drafts.Values) { if ($mode.Chips.ContainsKey($id)) { $mode.Chips[$id] = $true } }
+    }
     # Triples need all three screens on. In the other modes the side screens follow the tick.
     $sides = @(Get-TriplesSides)
     $off = [bool]$script:Ui.TriplesSidesOff.IsChecked
@@ -10185,6 +10293,7 @@ function Close-TriplesPage {
 # "Cancel". Without the permission no mode can have three screens.
 function Exit-TriplesPage {
     if (-not (Test-TriplesOn $script:TriplesSaved)) { Clear-TriplesModes }
+    Show-ModeDraft $script:SetupMode           # another screen can be the main one now
     Show-SetupPart 'SetupPage'
 }
 
@@ -10337,6 +10446,8 @@ function Get-FpsCaps([int]$Hz) {
     return @{ Hz = $Hz; Caps = @($caps | Select-Object -First 2) }
 }
 
+# Its files turn MPO (Multiplane Overlay) off and on again.
+$MpoPage = 'https://nvidia.custhelp.com/app/answers/detail/a_id/5157'
 $GuideTabs = [ordered]@{ Choose = 'Surround or not?'; Nvidia = 'NVIDIA settings'; Fps = 'FPS cap'; Gsync = 'G-SYNC'; Setup = 'Set it up' }
 
 # What one tab says: a line on top, two columns and a line below. "+ " and "- " are for and against, "1. " is a step.
@@ -10355,7 +10466,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
                 '- G-SYNC can work this way too, but NVIDIA does not officially support it. Try it: some PCs run it fine, others flicker.'
                 '- Only for games that can do it themselves. LMU and iRacing can.')
             RightLines = @(
-                '+ NVIDIA supports G-SYNC across all three screens.'
+                '+ NVIDIA supports G-SYNC across all three screens, if they are the same model.'
                 '+ Fills three screens in games that know nothing of triples. The sides look stretched there.'
                 '+ A game can run full screen, which is smoother on some PCs.'
                 '- Windows becomes one very wide desktop, until you turn it off again.'
@@ -10371,7 +10482,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
             LeftLines = @(
                 '1. Configure Surround, PhysX: untick Span displays with Surround.'
                 '2. Set up multiple displays: tick all three screens.'
-                '3. Change resolution: click each screen in turn. Pick its own resolution and the highest refresh rate all three have.'
+                '3. Change resolution: click each screen in turn. Give all three the same resolution, and the highest refresh rate they all have.'
                 '4. Adjust desktop color settings: this counts for one screen at a time, so give all three the same numbers.'
                 "5. Manage 3D settings, Program Settings: pick your sim and set Max Frame Rate to $cap."
                 '6. Set up G-SYNC: only if you want to try it. See the G-SYNC tab.')
@@ -10387,9 +10498,9 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
     }
     if ($Tab -eq 'Fps') {
         $numbers = $(if (-not $fps.Hz) { @('Pick a number that goes into your refresh rate evenly: 120 or 80 at 240 Hz, 72 at 144 Hz.') }
-            elseif (-not $fps.Caps.Count) { @("Your center screen runs at $($fps.Hz) Hz. Pick about half of that: $cap.") }
-            elseif ($fps.Caps.Count -eq 1) { @("Your center screen runs at $($fps.Hz) Hz. Pick $cap, which goes into that evenly. Every frame then stays up equally long, so motion looks even.") }
-            else { @("Your center screen runs at $($fps.Hz) Hz. Pick $cap, or $($fps.Caps[1]) if your PC cannot hold that.", 'Both go into that evenly. Every frame then stays up equally long, so motion looks even.') })
+            elseif (-not $fps.Caps.Count) { @("Your main screen runs at $($fps.Hz) Hz. Pick about half of that: $cap.") }
+            elseif ($fps.Caps.Count -eq 1) { @("Your main screen runs at $($fps.Hz) Hz. Pick $cap, which goes into that evenly. Every frame then stays up equally long, so motion looks even.") }
+            else { @("Your main screen runs at $($fps.Hz) Hz. Pick $cap, or $($fps.Caps[1]) if your PC cannot hold that.", 'Both go into that evenly. Every frame then stays up equally long, so motion looks even.') })
         return @{
             Top = 'Three screens are a lot of work for a graphics card. A frame rate that stays the same looks smoother than a higher one that jumps up and down.'
             Left = 'Where to set it'; Right = 'Which number'
@@ -10397,12 +10508,12 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
                 '1. Open the NVIDIA Control Panel with the button below.'
                 '2. On the left, under 3D Settings, click Manage 3D settings.'
                 '3. Open the Program Settings tab.'
-                '4. Pick your sim: Le Mans Ultimate or iRacing. Not there? Press Add and pick it.'
+                '4. Pick your sim, such as Le Mans Ultimate. Not there? Press Add and pick it.'
                 "5. In the list below, click Max Frame Rate, choose On and set it to $cap."
                 '6. Press Apply, then start the sim again.')
-            RightLines = $numbers + @(
+            RightLines = @($numbers) + @(
                 'Take one you can hold in a full field, at night and in the rain.'
-                'Cannot hold it? Take the lower one, or turn the graphics down in the sim.'
+                $(if ($fps.Caps.Count -eq 2) { 'Cannot hold it? Take the lower one, or turn the graphics down in the sim.' } else { 'Cannot hold it? Turn the graphics down in the sim, or take half of it.' })
                 'Set it here and not in the sim too, so that only one of them is at work.')
             Bottom = 'AMD card? In AMD Software the same thing is called Frame Rate Target Control.'
         }
@@ -10419,11 +10530,11 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
                 '5. Click each of your three screens there and tick Enable settings for the selected display model. Not validated? You can tick it all the same.'
                 '6. Press Apply, then drive a few laps, also at night.')
             RightLines = @(
-                '+ Smooth, and no flicker: keep it on, together with your FPS cap.'
-                '- Flicker, stutter, or a screen that goes black: turn it off and keep the FPS cap.'
+                '+ Smooth, and no flicker: keep it on, together with your FPS cap. Is that cap the same as your refresh rate? Then set it 3 lower.'
+                '- Flicker or stutter: some people got rid of it by turning off MPO, a part of Windows. The button below opens the page of NVIDIA with a small file for that, and one to undo it. Restart your PC after it.'
+                '- Still not right? Turn G-SYNC off and keep the FPS cap.'
                 'OLED screens can flicker with it when the frame rate jumps. Dark scenes show that best.'
-                'Without Surround it can work, but NVIDIA does not officially support it on several screens, so it differs from PC to PC.'
-                'Your PC cannot hold a steady frame rate, and G-SYNC only works well with Surround? Then Surround is the better pick for you.')
+                'Without Surround NVIDIA does not officially support it, so it differs from PC to PC. If yours cannot hold a steady frame rate and G-SYNC only works well with Surround, Surround is the better pick.')
             Bottom = 'AMD card? There it is called FreeSync. It is in AMD Software, under Display.'
         }
     }
@@ -10433,14 +10544,14 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
         LeftLines = @(
             '1. Press Windows key + P and pick Extend, so that all three screens are on.'
             '2. Open the display settings with the button below, then Advanced display.'
-            '3. Pick each screen at the top there, and give it its highest refresh rate.'
+            '3. Pick each screen at the top there, and give all three the highest refresh rate they share.'
             '4. In the NVIDIA Control Panel, give all three the same colors. See the NVIDIA settings tab.')
         RightLines = @(
             '1. Press Line up my screens. It puts them level and makes the center one your main screen.'
             '2. Fill in your eye distance and the angle of your side screens.'
             '3. Tick your sim and the mode for triples. Only want the center screen when you are not racing? Tick Turn the side screens off in other modes.'
             '4. Press Done, then Save.'
-            '5. To race: press your triples mode, then start the sim.'
+            '5. To race: press your triples mode, then start the sim. Did you tick the border of LMU? Press the mode once more when LMU is open.'
             '6. Done racing: press Back to normal screen.')
         Bottom = 'Leave LMU on Windowed. Its Borderless squashes the picture across three screens without Surround. Race Mode sets this for you.'
     }
@@ -10459,7 +10570,10 @@ $TriplesGuideXaml = @'
       <DockPanel Margin="0,14,0,0" LastChildFill="False">
         <Button x:Name="OkButton" Style="{DynamicResource Primary}" Height="42" Width="130" Content="Got it" DockPanel.Dock="Right" IsCancel="True"/>
         <Grid DockPanel.Dock="Left">
-          <Button x:Name="NvidiaButton" Style="{DynamicResource Pill}" Height="42" Content="Open NVIDIA Control Panel" HorizontalAlignment="Left"/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="NvidiaButton" Style="{DynamicResource Pill}" Height="42" Content="Open NVIDIA Control Panel"/>
+            <Button x:Name="MpoButton" Style="{DynamicResource Pill}" Height="42" Content="MPO: NVIDIA's page" Margin="8,0,0,0"/>
+          </StackPanel>
           <Button x:Name="DisplayButton" Style="{DynamicResource Pill}" Height="42" Content="Open display settings" HorizontalAlignment="Left"/>
         </Grid>
       </DockPanel>
@@ -10467,6 +10581,15 @@ $TriplesGuideXaml = @'
   </Border>
 </Window>
 '@
+
+# On a small screen a box is drawn smaller, so that its buttons stay on it.
+function Set-BoxFit($Box, $Room = [System.Windows.SystemParameters]::WorkArea) {
+    $Box.Content.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+    $need = $Box.Content.DesiredSize
+    if ($need.Width -lt 1 -or $need.Height -lt 1) { return }
+    $scale = [math]::Min(1, [math]::Min(($Room.Width - 16) / $need.Width, ($Room.Height - 16) / $need.Height))
+    if ($scale -lt 1) { $Box.Content.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale) }
+}
 
 function New-GuideText([string]$Text, [double]$Size, [string]$Color = 'Text') {
     $line = New-Object System.Windows.Controls.TextBlock
@@ -10523,6 +10646,7 @@ function Show-GuideTab($Box, [string]$Tab) {
     # Hidden and not gone, so that the box keeps its size.
     foreach ($page in $Box.FindName('Pages').Children) { $page.Visibility = $(if ($page.Uid -eq $Tab) { 'Visible' } else { 'Hidden' }) }
     $Box.FindName('NvidiaButton').Visibility = $(if ('Nvidia', 'Fps', 'Gsync' -contains $Tab) { 'Visible' } else { 'Hidden' })
+    $Box.FindName('MpoButton').Visibility = $(if ($Tab -eq 'Gsync') { 'Visible' } else { 'Hidden' })
     $Box.FindName('DisplayButton').Visibility = $(if ($Tab -eq 'Setup') { 'Visible' } else { 'Hidden' })
 }
 
@@ -10549,9 +10673,11 @@ function New-TriplesGuideBox([string]$Tab = 'Choose') {
     }
     $box.FindName('OkButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     $box.FindName('NvidiaButton').Add_Click({ Invoke-Safely { Open-NvidiaPanel } })
+    $box.FindName('MpoButton').Add_Click({ Invoke-Safely { Open-GuideTarget $MpoPage } })
     $box.FindName('DisplayButton').Add_Click({ Invoke-Safely { Open-GuideTarget 'ms-settings:display' } })
-    Initialize-Dialog (@($box.FindName('Tabs').Children) + @('OkButton', 'NvidiaButton', 'DisplayButton' | ForEach-Object { $box.FindName($_) }))
+    Initialize-Dialog (@($box.FindName('Tabs').Children) + @('OkButton', 'NvidiaButton', 'MpoButton', 'DisplayButton' | ForEach-Object { $box.FindName($_) }))
     Show-GuideTab $box $Tab
+    Set-BoxFit $box
     return $box
 }
 
@@ -10593,7 +10719,7 @@ $LineUpXaml = @'
   <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
     <StackPanel Width="440">
       <TextBlock Text="Line up my screens" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
-      <TextBlock Text="Look at your three screens. Do LEFT, CENTER and RIGHT show on the right ones?" FontSize="14" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Text}"/>
+      <TextBlock Text="Look at your three screens. Do 1 LEFT, 2 CENTER and 3 RIGHT show where they should?" FontSize="14" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Text}"/>
       <StackPanel x:Name="Rows" Margin="0,8,0,0"/>
       <Grid Margin="0,14,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -10633,7 +10759,7 @@ function Show-ScreenSigns($List, $Ids) {
     foreach ($i in 0..2) {
         $screen = @($List | Where-Object { $_.Id -eq $Ids[$i] })[0]
         $box = [System.Windows.Markup.XamlReader]::Parse($SignXaml)
-        $box.FindName('Word').Text = ('LEFT', 'CENTER', 'RIGHT')[$i]
+        $box.FindName('Word').Text = ('1 LEFT', '2 CENTER', '3 RIGHT')[$i]
         $box.Show()
         $script:SignWindows += $box
         $handle = (New-Object System.Windows.Interop.WindowInteropHelper($box)).Handle
@@ -10648,7 +10774,7 @@ function Update-LineUpBox($Job) {
     $plan = Get-RowPlan $Job.List $Job.Pick.Ids 'best'
     foreach ($i in 0..2) {
         $screen = @($Job.List | Where-Object { $_.Id -eq $Job.Pick.Ids[$i] })[0]
-        [void]$rows.Children.Add((New-GuideText "$(('Left', 'Center', 'Right')[$i]): $($screen.Name), $($screen.Width) x $($screen.Height) at $(Get-ScreenRate $screen) Hz$(if ($screen.Main) { ', main screen' })" 13.5))
+        [void]$rows.Children.Add((New-GuideText "$($i + 1) $(('Left', 'Center', 'Right')[$i]): $($screen.Name), $($screen.Width) x $($screen.Height) at $(Get-ScreenRate $screen) Hz$(if ($screen.Main) { ', main screen' })" 13.5))
     }
     $Job.Window.FindName('GoButton').IsEnabled = -not $plan.Why
     $Job.Window.FindName('WillText').Text = $(if ($plan.Why) { $plan.Why }
@@ -10670,6 +10796,7 @@ function New-LineUpBox($List, $Ids) {
     $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     Initialize-Dialog @('SwapButton', 'TurnButton', 'GoButton', 'NoButton' | ForEach-Object { $box.FindName($_) })
     Update-LineUpBox $job
+    Set-BoxFit $box
     return $job
 }
 
@@ -10712,10 +10839,10 @@ function Start-LineUp {
     } finally { $script:Ui.TriplesPage.IsEnabled = $true }
     # Another main screen can mean other side screens, so Done goes through the modes again.
     $script:ScreenList = @(Get-ScreenList)
-    if (-not $wrong) { $script:TriplesSidesWas = $null }
+    if (-not $wrong -and $script:Ui.TriplesSidesOff.IsChecked) { $script:TriplesSidesWas = $null }
     Set-TriplesJoined $false
     Update-TriplesHint
-    Show-TriplesNote $(if ($wrong) { $wrong } else { "Lined up: three times $($plan.Width) x $($plan.Height) at $($plan.Hz) Hz. Press Done, then Save." })
+    Show-TriplesNote $(if ($wrong) { $wrong } else { "Lined up: three times $($plan.Width) x $($plan.Height) at $($plan.Hz) Hz. Press Done, then Save, so that Race Mode remembers it." })
 }
 
 function Show-TriplesHelp {
@@ -11355,7 +11482,7 @@ $Tips = @{
     TriplesWhich    = "What Surround does, and why you would or would not want it"
     TriplesLineUp   = "Puts your three screens level, makes the center one your main screen and gives them the same refresh rate"
     TriplesSmooth   = "Where to cap your frame rate in the NVIDIA Control Panel, what number to pick, and whether to use G-SYNC"
-    TriplesBorder   = "Without Surround LMU runs in a window. This takes its title bar and edges off once LMU is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
+    TriplesBorder   = "Without Surround LMU runs in a window. This takes its title bar and edges off once LMU is open.`nDo you start LMU yourself? Then press your triples mode once more when it is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
     TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
     TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."

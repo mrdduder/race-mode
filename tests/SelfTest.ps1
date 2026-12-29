@@ -2743,7 +2743,7 @@ public static class RaceTestSize {
 
         Invoke-Case 'Lining up: which screen is where, and what has to change' {
             # One screen: number, x, y, width, height, main, refresh rate now, refresh rates it has.
-            function New-One($N, $X, $Y, $W, $H, $Main, $Hz, $Rates) {
+            function New-One($N, [int]$X, [int]$Y, $W, $H, $Main, $Hz, $Rates) {
                 $script:stHz["s$N"] = $Hz
                 $script:stRates["s$N"] = $Rates
                 return New-Object PSObject -Property @{ Id = "s$N"; Name = "Test $N"; Device = "s$N"; Number = $N; Label = "Screen $N"; Active = $true; Main = $Main; Shared = $false; X = $X; Y = $Y; Width = $W; Height = $H }
@@ -2775,6 +2775,15 @@ public static class RaceTestSize {
             $order = Get-RowOrder $fresh @('s3', 's1', 's2')
             Assert-That ($order.Sure -and ($order.Ids -join ' ') -eq 's3 s1 s2') 'What you said is not used'
             Assert-That ((Show-Plan (Get-RowPlan $fresh $order.Ids '')) -match '^s1 0,0 .*; s3 -2560,0 .*; s2 2560,0 ') "Fresh: $(Show-Plan (Get-RowPlan $fresh $order.Ids ''))"
+            # A mode that leaves the screen as it is: a side that runs faster is not slowed down.
+            $slow = @((New-One 1 0 0 2560 1440 $true 60 $newer), (New-One 2 -2560 0 2560 1440 $false 240 $newer), (New-One 3 2560 0 2560 1440 $false 60 $newer))
+            Assert-That (Get-RowPlan $slow 's2', 's1', 's3' '').Same 'It slows a side screen down'
+            # Windows can list 239 and 240 and go on saying 239.
+            $both = @((New-One 1 0 0 2560 1440 $true 239 (60, 239, 240)), (New-One 2 -2560 0 2560 1440 $false 239 (60, 239, 240)), (New-One 3 2560 0 2560 1440 $false 240 $newer))
+            Assert-That (Get-RowPlan $both 's2', 's1', 's3' '2560,1440,240').Same 'It would change the screens at every start'
+            foreach ($pair in @('2560,1440,239', '2560,1440,240', $true), @('2560,1440,144', '2560,1440,240', $false), @('1920,1080,240', '2560,1440,240', $false), @('', '2560,1440,240', $false)) {
+                Assert-That ((Test-SameScreen $pair[0] $pair[1]) -eq $pair[2]) "Same screen: $($pair[0]) and $($pair[1])"
+            }
             # The main one is on the left: the center one becomes the main one.
             $plan = Get-RowPlan $fresh 's1', 's2', 's3' ''
             Assert-That ((Show-Plan $plan) -match '^s2 0,0 .*; s1 -2560,0 .*; s3 2560,0 ' -and $plan.Say[0] -match 'main screen now') "Another center: $(Show-Plan $plan)"
@@ -2782,7 +2791,12 @@ public static class RaceTestSize {
             $four = $good + @((New-One 4 0 1440 1920 1080 $false 60 @(60)))
             Assert-That ((Show-Plan (Get-RowPlan $four 's2', 's1', 's3' '')) -match '; s4 0,1440 1920x1080@60$') 'The fourth screen was moved'
             $four = $good + @((New-One 4 5120 0 1920 1080 $false 60 @(60)))
-            Assert-That ((Show-Plan (Get-RowPlan $four 's1', 's3', 's4' '')) -notmatch 'nothing' -and (Get-RowOrder $four @('s2', 's1', 's3')).Sure) 'Four screens go wrong'
+            Assert-That (-not (Get-RowOrder $four @()).Sure -and (Get-RowOrder $four @('s2', 's1', 's3')).Sure) 'Four in a row: it cannot know which three, until you say so'
+            $four = $fresh + @((New-One 4 -1920 -1300 1920 1080 $false 60 @(60)))
+            Assert-That (-not (Get-RowOrder $four @()).Sure) 'A screen above them is taken for the left one'
+            $four = $good + @((New-One 4 -1920 -1300 1920 1080 $false 60 @(60)))
+            $order = Get-RowOrder $four @()
+            Assert-That ($order.Sure -and ($order.Ids -join ' ') -eq 's2 s1 s3') 'A screen above them gets in the way'
             # One of the three is gone, off or duplicated.
             Assert-That ($null -eq (Get-RowOrder @($good[0], $good[1]) @('s2', 's1', 's3'))) 'Two screens are enough for it'
             $good[2].Shared = $true
@@ -2843,6 +2857,35 @@ public static class RaceTestSize {
                 $script:stPlaced = @()
                 Set-TriplesRow $mode
                 Assert-That ($script:stPlaced.Count -eq 1 -and $script:Problems -eq 2 -and $script:Ui.LogBox.Text -match 'code -2') 'A no from Windows is not said'
+                # Windows says no halfway: everything is put back.
+                $script:stAnswer = -1002
+                $script:stPlaced = @()
+                Set-TriplesRow $mode
+                Assert-That ($script:stPlaced.Count -eq 2 -and $script:Problems -eq 3 -and $script:Ui.LogBox.Text -match 'code -2\), so your screens are back') 'A no halfway is not undone'
+                # The side screens get back what they had, but only in a mode without triples, when they are on.
+                Remove-SidesFile
+                $script:stAnswer = 0
+                $script:stObey = $true
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[1].Width = 3840; $script:stRow[1].Height = 2160; $script:stRow[1].X = -3840
+                $script:stHz['test-screen-1'] = 240; $script:stHz['test-screen-2'] = 60; $script:stHz['test-screen-3'] = 240
+                Set-TriplesRow $mode
+                Assert-That ($script:stRow[1].Width -eq 2560 -and $script:stHz['test-screen-2'] -eq 240 -and (Test-Path -LiteralPath (Get-SidesFile))) "Before: $($script:stRow[1].Width) at $($script:stHz['test-screen-2'])"
+                $script:stRow[1].Active = $false; $script:stRow[2].Active = $false
+                Restore-TriplesSides
+                Assert-That (Test-Path -LiteralPath (Get-SidesFile)) 'Forgotten while they are off'
+                $script:stRow[1].Active = $true; $script:stRow[2].Active = $true
+                [void](Set-RigDisplay @{ Screen = ''; Scale = '' })
+                Assert-That ($script:stRow[1].Width -eq 3840 -and $script:stRow[1].X -eq -3840 -and $script:stHz['test-screen-2'] -eq 60 -and $script:stHz['test-screen-3'] -eq 240 -and -not (Test-Path -LiteralPath (Get-SidesFile))) "After: $($script:stRow[1].Width) at $($script:stHz['test-screen-2']) $($script:Ui.LogBox.Text)"
+                # Changed by yourself since then: that stays.
+                Set-TriplesRow $mode
+                $script:stHz['test-screen-2'] = 120
+                $script:stPlaced = @()
+                Restore-TriplesSides
+                Assert-That (-not $script:stPlaced.Count -and $script:stHz['test-screen-2'] -eq 120 -and -not (Test-Path -LiteralPath (Get-SidesFile))) 'Your own change was undone'
+                Set-Content -LiteralPath (Get-SidesFile) -Value '{ "sides": [ { "id": 5 }, "x" ] }'
+                Assert-That (-not @(Read-TriplesSides).Count) 'A damaged file is believed'
+                Remove-SidesFile
                 # Not sure which one is where: nothing moves.
                 $script:stAnswer = 0
                 $script:stRow = @(New-FakeRow)
@@ -2859,7 +2902,7 @@ public static class RaceTestSize {
                 $script:stRow[2].Y = 50
                 $said = @(Set-RigDisplay $mode)
                 Assert-That ($said.Count -eq 1 -and $said[0] -eq $true -and $script:stPlaced.Count -eq 1) "Set-RigDisplay: $($said -join ',') $($script:stPlaced.Count)"
-            } finally { $script:Triples = New-Triples; $script:Problems = 0; $script:ScreenChanged = $false; $script:stPlaced = @() }
+            } finally { $script:Triples = New-Triples; $script:Problems = 0; $script:ScreenChanged = $false; $script:stPlaced = @(); Remove-SidesFile }
         }
 
         Invoke-Case 'Lining up yourself: the box fits, swaps and turns, and the triples screen keeps it' {
@@ -2959,6 +3002,12 @@ public static class RaceTestSize {
                     Assert-That (-not $cut.Count) "$tab at $rate Hz, cut off: $($cut -join ' ; ')"
                     Assert-That (@($box.FindName('Pages').Children | Where-Object { $_.Visibility -eq 'Visible' }).Count -eq 1) "$tab does not show alone"
                 }
+                foreach ($tab in $GuideTabs.Keys) {
+                    $guide = Get-TriplesGuide $tab $rate
+                    foreach ($side in 'LeftLines', 'RightLines') {
+                        Assert-That ($guide[$side].Count -ge 4 -and -not @($guide[$side] | Where-Object { $_ -isnot [string] -or $_.Length -gt 260 }).Count) "$tab at $rate Hz: $side has $($guide[$side].Count) lines"
+                    }
+                }
                 Assert-That ($box.ActualHeight -le 700 -and $box.ActualWidth -le 900) "The guide is $($box.ActualWidth) x $($box.ActualHeight)"
                 $box.Close()
             }
@@ -2981,8 +3030,19 @@ public static class RaceTestSize {
             Assert-That ($box.FindName('DisplayButton').Visibility -eq 'Visible') 'The tab does not open'
             Invoke-Click $box.FindName('DisplayButton')
             Assert-That ($script:stOpened[1] -eq 'ms-settings:display') "Opened: $($script:stOpened -join ', ')"
+            Show-GuideTab $box 'Gsync'
+            Assert-That ($box.FindName('MpoButton').Visibility -eq 'Visible') 'The MPO button is not there'
+            Invoke-Click $box.FindName('MpoButton')
+            Assert-That ($script:stOpened[2] -like 'https://nvidia.custhelp.com/*') "Opened: $($script:stOpened -join ', ')"
             Invoke-Click $box.FindName('OkButton')
             Assert-That (-not $box.IsVisible) 'The button does not close it'
+            # On a small screen it is drawn smaller, so the buttons stay on it.
+            $box = New-TriplesGuideBox
+            Set-BoxFit $box (New-Object System.Windows.Rect(0, 0, 1024, 500))
+            $box.Show()
+            $box.UpdateLayout()
+            Assert-That ($box.ActualHeight -le 500) "On a small screen it is $($box.ActualHeight) high"
+            $box.Close()
         }
 
         Invoke-Case "The border of LMU's window: only with your tick, only across three screens, and then it stops" {
@@ -2991,8 +3051,10 @@ public static class RaceTestSize {
             $script:stWindow = $null
             function Get-LmuWindow { return $script:stWindow }
             $script:stStubborn = $false
+            $script:stBusy = $false
             $script:stTaken = 0
             function Remove-LmuFrame($Window, $Place) {
+                if ($script:stBusy) { return $false }
                 $script:stTaken++
                 if (-not $script:stStubborn) { $script:stWindow = @{ Window = $Window; X = $Place.X; Y = $Place.Y; Width = $Place.Width; Height = $Place.Height; Framed = $false } }
                 return $true
@@ -3048,6 +3110,16 @@ public static class RaceTestSize {
                 Start-BorderWatch 'm1'
                 Step-Watch 20
                 Assert-That (-not $script:stTaken -and $null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'has no border') 'A window without a border was changed'
+                # Too busy loading to answer: that does not count, and it goes on.
+                $script:stBusy = $true
+                $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                Start-BorderWatch 'm1'
+                Step-Watch 40
+                Assert-That ($null -ne $script:BorderWatch) 'It gives up while LMU is loading'
+                $script:stBusy = $false
+                Step-Watch 4
+                Assert-That ($script:stTaken -eq 1 -and -not $script:stWindow.Framed) 'It did not come off after loading'
+                $script:stTaken = 0
                 # LMU keeps putting it back: it gives up.
                 $script:stStubborn = $true
                 $script:stWindow = @{ Window = 5; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
