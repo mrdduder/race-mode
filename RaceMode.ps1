@@ -10575,7 +10575,7 @@ function Show-TriplesNumbers([switch]$Keep) {
 # A number as it was typed, with a comma or a point, whichever you are used to. $null if it is not one.
 function Read-TypedNumber([string]$Text) {
     $number = 0.0
-    $Text = $Text.Trim()
+    $Text = $Text.Trim().Replace([System.Globalization.CultureInfo]::CurrentCulture.NumberFormat.NumberDecimalSeparator, '.')
     if ($Text -match '^(\d{1,4}([.,]\d*)?|[.,]\d+)\z' -and [double]::TryParse($Text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $number }
     return $null
 }
@@ -11830,7 +11830,8 @@ function Get-WizardLines($Job) {
     elseif (Test-LinedUp) { "+ Screens: lined up, $($script:TriplesView.Width) x $($script:TriplesView.Height) together" }
     elseif ($script:TriplesView.Why -and (Test-LinesUpLater)) { '+ Screens: your triples mode turns the side screens on and lines them up' }
     else { '- Screens: not lined up yet. Go back and press Line up my screens, or do it later on the triples screen.' }
-    "+ Yours: $([math]::Round($set.Size, 1)) inch screens, eyes $([math]::Round($set.Distance / (Get-TriplesUnit 'Distance'), 1)) $unit away, sides at $([math]::Round($set.Angle, 1)) degrees, $([math]::Round($set.Gap / (Get-TriplesUnit 'Gap'), 2)) $unit bezel"
+    $say = { param($Value, $Digits) ([math]::Round([double]$Value, $Digits)).ToString('0.##') }
+    "+ Yours: $(& $say $set.Size 1) inch screens, eyes $(& $say ($set.Distance / (Get-TriplesUnit 'Distance')) 1) $unit away, sides at $(& $say $set.Angle 1) degrees, $(& $say ($set.Gap / (Get-TriplesUnit 'Gap')) 2) $unit bezel"
     $names = @(Get-PickedTriplesModes)
     $name = $(if ($names -contains '+') { Get-FreeName 'Triples' @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() }) } elseif ($names.Count) { Get-FreeName $script:Drafts[$names[0]].Name @() } else { 'your triples mode' })
     if ($names -contains '+') { "+ Race Mode makes a new mode called $name, with an icon on your desktop" } elseif ($names.Count) { "+ Mode: $name" }
@@ -12116,7 +12117,7 @@ function Update-FovBox($Box) {
     Set-BoxPick $Box.FindName('InchButton') (-not $job.Cm)
     $lines = $Box.FindName('Lines')
     $lines.Children.Clear()
-    if ($null -eq $size -or $size -lt 10 -or $size -gt 100 -or $null -eq $far -or $far -lt 20 -or $far -gt 400) {
+    if ($null -eq $size -or $size -lt 10 -or $size -gt 200 -or $null -eq $far -or $far -lt 20 -or $far -gt 400) {
         $hint = New-GuideText 'Fill in both. Measure from your eyes to the middle of the screen, sitting the way you race.' 14
         $hint.Margin = New-Object System.Windows.Thickness(2, 10, 0, 0)
         [void]$lines.Children.Add($hint)
@@ -13523,7 +13524,7 @@ $script:Window.Add_ContentRendered({
         Start-UpdateCheck
         $script:Ui.StatusText.Text = 'Pick a mode'
         if ($Restyled) { $script:Ui.StatusText.Text = 'Style changed. Pick a mode' }
-        if ($Updated) { $script:Ui.StatusText.Text = "Updated to $AppVersion. Pick a mode"; Remove-OldUpdates }
+        if ($Updated) { $script:Ui.StatusText.Text = "Updated to $AppVersion. Pick a mode"; Remove-OldUpdates; if (-not (Test-FreshStart)) { Update-ReturnChoice } }
         try { [void](Update-Shortcuts) } catch { Write-Log "Could not update the shortcuts: $($_.Exception.Message)" }
 
         Update-Cards

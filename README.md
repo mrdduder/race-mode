@@ -65,7 +65,7 @@ Rather have no installer? **RaceMode-5.4.zip** is there too. Extract it, put the
 - Pressing the mode you are in only opens what is missing
 - Closes nothing and does not switch modes while a supported game is running
 - Desktop shortcuts for one-click switching
-- Nothing keeps running in the background: Race Mode quits when it is done
+- Nothing keeps running in the background: Race Mode quits when it is done. With **Back to normal when the sim closes** ticked it waits until you close the sim
 - Settings are saved in a **Settings** folder inside the Race Mode folder
 
 ## Apps it knows
