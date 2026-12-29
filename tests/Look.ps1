@@ -185,6 +185,9 @@ try {
         $lkJob = New-LineUpBox $script:TriplesList (Get-RowOrder $script:TriplesList @()).Ids
         Save-Box $lkJob.Window '8 line up'
         $lkJob.Window.Close()
+        $lkAsk = New-AskBox
+        Save-Box $lkAsk '8 ask Claude'
+        $lkAsk.Close()
         $script:Look = @{ Light = $true; Match = $false }
         Reset-Look
         Save-Look '9 triples, light'

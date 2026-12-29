@@ -29,6 +29,7 @@ Rather have no installer? **RaceMode-5.3.zip** is there too. Extract it, put the
   enter distance and angle once, and one click sets the sims for three screens. One click on another mode sets them back. Your original settings files are kept.
   It also lines up your screens, and a guide in the app explains Surround or not, what to set in the NVIDIA Control Panel, and which FPS cap to pick
 - **Separate graphics for VR and monitor** in Le Mans Ultimate, Assetto Corsa, Assetto Corsa Competizione and RaceRoom
+- **Having trouble? Ask Claude**: copies a text with the manual and your setup, to paste into Claude for step by step help
 - **Backup and share**: all your settings in one file, or one mode in a file for a friend, without your name and folders
 - **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V or keys you pick, also from a button box or Stream Deck, and quits when you are done
 - **Back to normal screen**: puts your normal screen settings back without opening or closing any apps

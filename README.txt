@@ -81,6 +81,13 @@ off until you set it up: Setup > Configure triples.
   - Choose at the top whether you use Surround or Eyefinity. Not sure? Press "Which one?".
     The guide there tells what each of them is good for, what to set in the NVIDIA Control
     Panel for either one, and which FPS cap to pick.
+  - Without Surround: press "Line up my screens" once and say which one is left, center
+    and right. Race Mode turns them on if they are off, puts them level, makes the
+    center one your main screen and gives them the same refresh rate. It checks that
+    each time a triples mode starts, unless you untick that. All three have to be able
+    to run the same resolution. A mode without triples gives the side screens back the
+    resolution and refresh rate they had. What the button itself changes stays, like a
+    change in Windows' own settings.
   - Tick the sims Race Mode may edit. That is Config_DX11.ini for LMU, and
     rendererDX11Monitor.ini plus the field of view in app.ini for iRacing. Your
     originals are saved first, next to them, with _old behind their names.
@@ -93,12 +100,6 @@ off until you set it up: Setup > Configure triples.
     screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
   - Those modes set the sims for three screens. Every other mode puts back what you had.
-  - Without Surround: press "Line up my screens" once and say which one is left, center
-    and right. Race Mode turns them on if they are off, puts them level, makes the center one your main screen and gives
-    them the same refresh rate. It checks that each time a triples mode starts, unless you
-    untick that. All three have to be able to run the same resolution. A mode without
-    triples gives the side screens back the resolution and refresh rate they had. What the
-    button itself changes stays, like a change in Windows' own settings.
   - LMU without Surround runs in a window. Tick "Take the border off LMU's window" and its
     title bar and edges go once LMU is open. With "Start the sim too" ticked that goes by
     itself. If you start LMU yourself, press the triples mode once more when it is open.
@@ -168,6 +169,18 @@ In Setup > Options:
     keeps a copy of that in Settings > Before loading. A shared mode is added next to yours,
     and Race Mode looks for its apps on your PC. Look it over, then press Save.
   - Apps that a friend added by hand are never ticked for you.
+
+
+HAVING TROUBLE? ASK CLAUDE
+The button "Having trouble? Ask Claude", in Setup > Options and under Configure triples,
+makes a text for Claude, an AI assistant. It has this manual, how your Race Mode is set up
+and the last lines of its Activity log, without your user name and PC name.
+  - Type what you need help with, or leave that empty.
+  - Press "Copy and open Claude", press Ctrl + V there and send it. You need a Claude
+    account. A free one will do.
+  - You see the whole text before you copy it. Race Mode itself sends nothing.
+  - Claude can make mistakes. Not sure about a step it gives you? Ask it, or ask in the
+    Race Mode Discord.
 
 
 REPORT A PROBLEM

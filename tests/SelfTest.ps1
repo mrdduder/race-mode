@@ -143,6 +143,10 @@ if ($stLoaded) {
     # The guide opens nothing, no screen is moved, and an LMU that is open on this PC is left alone.
     $script:stGuided = @()
     function Show-TriplesGuide([string]$Tab = 'Choose') { $script:stGuided += $Tab }
+    function Show-AskBox { $script:stGuided += 'Ask' }
+    $script:stCopied = ''
+    function Copy-HelpText([string]$Text) { $script:stCopied = $Text; return (-not $script:stNoCopy) }
+    $script:stNoCopy = $false
     $script:stOpened = @()
     function Open-GuideTarget([string]$Target) { $script:stOpened += $Target }
     $script:stLineUp = $null
@@ -3037,6 +3041,8 @@ public static class RaceTestSize {
                 $script:Drafts['Monitor'].Screen = '1920,1080,60'
                 $script:Drafts['VR'].Screen = '2560,1440,60'
                 foreach ($id in 'test-screen-2', 'test-screen-3') { $script:Drafts['VR'].Chips[$id] = $false }
+                Show-ModeDraft 'VR'
+                function Get-MainModes { return '2560,1440,60', '2560,1440,240' }
                 function Set-RowPlan($Plan, $List) { foreach ($one in $script:stRow) { $one.Main = ($one.Id -eq $Plan.Places[0].Id); $one.X += 2560 }; return '' }
                 $script:stLineUp = { param($Ids) @{ Ids = @($Ids[1], $Ids[0], $Ids[2]); Go = $true; Keep = $true } }
                 Invoke-Click $script:Ui.TriplesLineUp
@@ -3047,6 +3053,7 @@ public static class RaceTestSize {
                 Assert-That ($chips['test-screen-2'] -and -not $chips['test-screen-1'] -and -not $chips['test-screen-3']) "VR has on: $(@($chips.Keys | Where-Object { $chips[$_] }) -join ' ')"
                 $script:stRow = @(New-FakeRow)
                 $script:stLineUp = $null
+                $script:TriplesSaved = New-Triples
                 Open-TriplesPage
                 # The two buttons for the guide, and the border.
                 $script:stGuided = @()
@@ -3137,6 +3144,57 @@ public static class RaceTestSize {
             Assert-That ($box.ActualHeight -le 500) "On a small screen it is $($box.ActualHeight) high"
             Assert-That ($box.Top -ge 0 -and $box.Top + $box.ActualHeight -le 501) "On a small screen it is at $($box.Top)"
             $box.Close()
+        }
+
+        Invoke-Case 'Ask Claude: the text has what is needed and not your name, and the box copies it' {
+            $keepName = $env:USERNAME
+            try {
+                Reset-Screens
+                $script:Configured = $true
+                $env:USERNAME = 'Janneke'
+                $Screens['Monitor'].Name = 'League night'
+                $Screens['Monitor'].Sim = 'LMU'
+                $script:Ui.LogBox.Clear()
+                Write-Log 'Screen: set for Janneke'
+                $facts = Get-HelpFacts
+                Assert-That ($facts -match "Race Mode $([regex]::Escape($AppVersion))" -and $facts -match 'Mode "League night": monitor.*sim Le Mans Ultimate' -and $facts -match 'set for USER') "The setup: $facts"
+                $manual = Get-HelpManual
+                Assert-That ($manual -match '^RACE MODE' -and $manual.Length -gt 5000) 'The manual is not in it'
+                $text = Get-HelpPrompt '' $facts $manual
+                Assert-That ($text -match 'Begin by asking me' -and $text -notmatch 'Janneke' -and $text -match '(?s)HOW TO HELP ME.*MY QUESTION.*MY SETUP.*THE MANUAL') 'The text is not complete'
+                $script:CloseAi = $false
+                Assert-That ((Get-HelpPrompt 'My  screens flicker ' $facts $manual) -match '(?s)Begin with what I wrote.*MY QUESTION\s+My  screens flicker\r\n' -and (Get-HelpPrompt '' $facts $manual) -notmatch 'closes the Claude app') 'Your question is not in it'
+                $script:CloseAi = $true
+                $box = New-AskBox
+                $box.Show()
+                $box.UpdateLayout()
+                Update-Ui
+                $box.FindName('Problem').Text = 'It does not span'
+                Assert-That ($box.FindName('Preview').Text -match 'It does not span') 'What you type does not come into the text'
+                $script:stOpened = @()
+                Invoke-Click $box.FindName('CopyButton')
+                Assert-That ($script:stCopied -match 'It does not span' -and -not $script:stOpened.Count -and $box.FindName('Told').Text -match '^Copied') 'Just copy does not just copy'
+                $box.UpdateLayout()
+                $cut = @(Get-CutText $box.Content | Where-Object { $_ -notlike "'I need help*" })
+                Assert-That (-not $cut.Count) "Cut off: $(($cut -join ' ; ').Substring(0, [math]::Min(300, ($cut -join ' ; ').Length)))"
+                Invoke-Click $box.FindName('OpenButton')
+                Assert-That (($script:stOpened -join '') -eq 'https://claude.ai/new') "Opened: $($script:stOpened -join ', ')"
+                $script:stNoCopy = $true
+                Invoke-Click $box.FindName('OpenButton')
+                Assert-That ($script:stOpened.Count -eq 1 -and $box.FindName('Told').Text -match 'did not let') 'It says copied while it is not'
+                Assert-That ($box.ActualHeight -le 760) "The box is $($box.ActualHeight) high"
+                Invoke-Click $box.FindName('NoButton')
+                Assert-That (-not $box.IsVisible) 'The button does not close it'
+                $script:stGuided = @()
+                Invoke-Click $script:Ui.OptionsAsk
+                Invoke-Click $script:Ui.TriplesAsk
+                Assert-That (($script:stGuided -join ' ') -eq 'Ask Ask') 'The buttons do nothing'
+            } finally {
+                $env:USERNAME = $keepName
+                $script:stNoCopy = $false
+                $script:CloseAi = $true
+                Reset-Screens
+            }
         }
 
         Invoke-Case "The border of LMU's window: only with your tick, only across three screens, and then it stops" {
