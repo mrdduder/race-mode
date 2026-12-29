@@ -7468,6 +7468,8 @@ function New-AskBox {
     foreach ($name in 'Problem', 'Preview') {
         $frame = $box.FindName("${name}Frame")
         Copy-Look $script:Ui.ModeNameBox.Parent $frame ($border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty)
+        # A thin line, so that you see where to type in every style.
+        if ($frame.BorderThickness.Top -lt 1) { $frame.BorderThickness = New-Object System.Windows.Thickness(1); $frame.SetResourceReference($border::BorderBrushProperty, 'Soft') }
         if ($frame.CornerRadius.TopLeft -gt 10) { $frame.CornerRadius = New-Object System.Windows.CornerRadius(10) }
         Copy-Look $script:Ui.ModeNameBox $box.FindName($name) ($field::BackgroundProperty, $field::BorderThicknessProperty, $field::ForegroundProperty, $field::CaretBrushProperty)
     }

@@ -1,6 +1,6 @@
 # Tests the real app on Windows: builds it, installs it over an older version, opens it, updates it while
 # it is open, and removes it again. Meant for GitHub. It uses folders of its own and never your Race Mode.
-param([Parameter(Mandatory)][string]$OldZip, [string]$OldSetup = '')
+param([Parameter(Mandatory)][string]$OldZip, [string]$OldSetup = '', [string]$LastZip = '')
 $ErrorActionPreference = 'Stop'
 $source = Split-Path -Parent $PSScriptRoot
 $results = Join-Path $PSScriptRoot 'results\app'
@@ -127,7 +127,8 @@ Step 'It opens at least as fast as the version from before, and so does one clic
     [void]$script:first.CloseMainWindow()
     for ($i = 0; $i -lt 40 -and (Get-App); $i++) { Start-Sleep -Milliseconds 500 }
     $was = Join-Path $base 'before'
-    Expand-Archive -LiteralPath $OldZip -DestinationPath $was -Force
+    # The last released version, so that no version is slower than the one before it.
+    Expand-Archive -LiteralPath $(if ($LastZip) { $LastZip } else { $OldZip }) -DestinationPath $was -Force
     $was = Join-Path $was 'RaceMode'
     [void][System.IO.Directory]::CreateDirectory((Join-Path $was 'Settings'))
     $plain = '{ "version": 3, "modes": { "VR": { "screen": "" }, "Monitor": { "screen": "" } }, "apps": [], "checkUpdates": false }'
