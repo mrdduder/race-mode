@@ -3997,6 +3997,64 @@ public static class RaceTestSize {
             Assert-That (-not [RaceFrame]::Look($handle).Count -and -not [RaceFrame]::Remove($handle, 0, 0, 10, 10)) 'A window that is gone is not noticed'
         }
 
+        Invoke-Case "A window as wide as LMU's across three screens: where it opens, and where Race Mode puts it" {
+            # A real window with a border, 7680 x 1440 inside. Windows normally limits a window to the
+            # screens there are, and this PC has one, so the window itself allows more.
+            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+public static class RaceWideMove
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+}
+public class RaceModeWideForm : System.Windows.Forms.Form
+{
+    protected override void WndProc(ref System.Windows.Forms.Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x24) return;                      // how large may it be
+        System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 32, 9000);
+        System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 36, 3000);
+    }
+}
+'@
+            # The left, center and right screen of three times 2560 x 1440, with the center one as the main one.
+            function Get-Shown($Look) {
+                return @(foreach ($left in -2560, 0, 2560) { [int](100 * [math]::Max(0, [math]::Min($Look[0] + $Look[2], $left + 2560) - [math]::Max($Look[0], $left)) / 2560) })
+            }
+            foreach ($how in 'at 0,0', 'where Windows puts it') {
+                $wide = New-Object RaceModeWideForm
+                try {
+                    $wide.ShowInTaskbar = $false
+                    $wide.FormBorderStyle = 'FixedSingle'
+                    $wide.StartPosition = $(if ($how -eq 'at 0,0') { 'Manual' } else { 'WindowsDefaultLocation' })
+                    $wide.Location = New-Object System.Drawing.Point(0, 0)
+                    $wide.Show()
+                    $handle = $wide.Handle.ToInt64()
+                    [void][RaceWideMove]::SetWindowPos($wide.Handle, [IntPtr]::Zero, 0, 0, 7696, 1479, 0x2 -bor 0x4 -bor 0x10)       # only the size
+                    [System.Windows.Forms.Application]::DoEvents()
+                    $look = [RaceFrame]::Look($handle)
+                    $shown = Get-Shown $look
+                    Write-Report "      Opened $how`: $($look -join ' '), so left $($shown[0])%, center $($shown[1])%, right $($shown[2])%"
+                    Assert-That ($look[2] -eq 7696 -and $look[4] -eq 1) "The window is not as wide as it should be: $($look -join ' ')"
+                    Assert-That ($shown[0] -eq 0 -and $shown[1] -gt 80 -and $shown[2] -gt 80) 'It does not leave the left screen empty'
+                    # Only moved, with its border.
+                    [void][RaceWideMove]::SetWindowPos($wide.Handle, [IntPtr]::Zero, -2560, 0, 0, 0, 0x1 -bor 0x4 -bor 0x10)
+                    [System.Windows.Forms.Application]::DoEvents()
+                    $look = [RaceFrame]::Look($handle)
+                    $shown = Get-Shown $look
+                    Write-Report "      Only moved: $($look -join ' '), so left $($shown[0])%, center $($shown[1])%, right $($shown[2])%"
+                    Assert-That (($look -join ' ') -eq '-2560 0 7696 1479 1' -and ($shown -join ' ') -eq '100 100 100') 'Moving it does not fill all three'
+                    # What Race Mode does with the border option on.
+                    Assert-That ([RaceFrame]::Remove($handle, -2560, 0, 7680, 1440)) 'Windows refused'
+                    [System.Windows.Forms.Application]::DoEvents()
+                    $look = [RaceFrame]::Look($handle)
+                    $shown = Get-Shown $look
+                    Write-Report "      Race Mode, border off: $($look -join ' '), so left $($shown[0])%, center $($shown[1])%, right $($shown[2])%"
+                    Assert-That (($look -join ' ') -eq '-2560 0 7680 1440 0' -and ($shown -join ' ') -eq '100 100 100') 'Race Mode does not fill all three'
+                } finally { $wide.Close(); $wide.Dispose() }
+            }
+        }
+
         Invoke-Case 'Windows gives the refresh rates of a real screen' {
             $main = @([RaceScreens]::List() | Where-Object { $_.Active -and $_.Main })[0]
             if (-not $main -or -not $main.Device) { Write-Report 'WARN  No screen to ask' 'Yellow'; return }
