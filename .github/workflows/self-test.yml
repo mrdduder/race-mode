@@ -10,23 +10,22 @@ jobs:
   # every check but fewer random clicks. Both are quick.
   look:
     if: contains(github.event.head_commit.message, '[look]')
-    name: Pictures of every screen
+    name: Pictures (${{ matrix.style }})
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        style: ['Minimalist', 'Lap Data', 'Dash', 'Telemetry', 'Carbon', 'Timing Tower', '80s Dash', 'Flag Wave', 'Tachometer', 'Neon Night']
     steps:
       - uses: actions/checkout@v7
       - name: Pictures
         shell: powershell
-        run: |
-          foreach ($folder in Get-ChildItem Styles -Directory) {
-            powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Look.ps1 -StyleName $folder.Name
-            if ($LASTEXITCODE) { Write-Host "FAIL  $($folder.Name)"; $bad = $true }
-          }
-          if ($bad) { exit 1 }
+        run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Look.ps1 -StyleName "${{ matrix.style }}"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: look
+          name: look-${{ matrix.style }}
           path: tests/results/look/
 
   windows:
