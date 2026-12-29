@@ -3154,12 +3154,18 @@ public static class RaceTestSize {
                 $env:USERNAME = 'Janneke'
                 $Screens['Monitor'].Name = 'League night'
                 $Screens['Monitor'].Sim = 'LMU'
+                $Apps.Clear()
+                $script:AppOrder = @('SimHub', 'Discord')
+                foreach ($key in $script:AppOrder) { $Apps[$key] = New-AppEntry $key $stDummy; foreach ($id in 'VR', 'Monitor') { $Apps[$key].On[$id] = $true } }
                 $script:Ui.LogBox.Clear()
                 Write-Log 'Screen: set for Janneke'
                 $facts = Get-HelpFacts
                 Assert-That ($facts -match "Race Mode $([regex]::Escape($AppVersion))" -and $facts -match 'Mode "League night": monitor.*sim Le Mans Ultimate' -and $facts -match 'set for USER') "The setup: $facts"
+                Assert-That ([regex]::Matches($facts, 'opens: SimHub, Discord').Count -eq 2) "Its apps: $facts"
+                function Get-TriplesFacts { return "  LMU's settings file: D:\Jan Jansen\UserData\Config_DX11.ini", '  In it now: VideoResW=7680' }
+                Assert-That ((Get-HelpFacts) -match 'settings file: \.\.\.\\Config_DX11\.ini' -and (Get-HelpFacts) -notmatch 'Jansen' -and (Get-HelpFacts) -match 'VideoResW=7680') "A folder is in it: $(Get-HelpFacts)"
                 $manual = Get-HelpManual
-                Assert-That ($manual -match '^RACE MODE' -and $manual.Length -gt 5000) 'The manual is not in it'
+                Assert-That ($manual -match '^RACE MODE' -and $manual.Length -gt 5000 -and $manual -match 'Tab "NVIDIA settings"' -and $manual -match 'Span displays with Surround') 'The manual is not in it'
                 $text = Get-HelpPrompt '' $facts $manual
                 Assert-That ($text -match 'Begin by asking me' -and $text -notmatch 'Janneke' -and $text -match '(?s)HOW TO HELP ME.*MY QUESTION.*MY SETUP.*THE MANUAL') 'The text is not complete'
                 $script:CloseAi = $false
@@ -3193,6 +3199,7 @@ public static class RaceTestSize {
                 $env:USERNAME = $keepName
                 $script:stNoCopy = $false
                 $script:CloseAi = $true
+                Clear-Settings
                 Reset-Screens
             }
         }

@@ -88,6 +88,9 @@ off until you set it up: Setup > Configure triples.
     to run the same resolution. A mode without triples gives the side screens back the
     resolution and refresh rate they had. What the button itself changes stays, like a
     change in Windows' own settings.
+  - Only that button changes which screen is your main one. A triples mode never does.
+  - Only want the center screen when you are not racing? Tick "Turn the side screens off in
+    other modes".
   - Tick the sims Race Mode may edit. That is Config_DX11.ini for LMU, and
     rendererDX11Monitor.ini plus the field of view in app.ini for iRacing. Your
     originals are saved first, next to them, with _old behind their names.
@@ -174,7 +177,7 @@ In Setup > Options:
 HAVING TROUBLE? ASK CLAUDE
 The button "Having trouble? Ask Claude", in Setup > Options and under Configure triples,
 makes a text for Claude, an AI assistant. It has this manual, how your Race Mode is set up
-and the last lines of its Activity log, without your user name and PC name.
+and the last lines of its Activity log, without your user name, PC name and folders.
   - Type what you need help with, or leave that empty.
   - Press "Copy and open Claude", press Ctrl + V there and send it. You need a Claude
     account. A free one will do.
@@ -376,7 +379,8 @@ GOOD TO KNOW
 - If Race Mode sees a common sim running, it closes nothing and does not switch
   modes (the Play button beside an app still works). Still, close your game
   before switching: not every game can be detected.
-- Screen settings apply to your Windows MAIN display only.
+- The screen settings of a mode apply to your Windows MAIN display. Only a mode with
+  triples also sets the side screens.
 - The Race Mode window never fills the screen. On a low resolution or high Windows
   scaling it draws itself smaller, leaving space around it, including right after
   a mode switch changes the screen.
