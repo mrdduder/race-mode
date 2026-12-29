@@ -3984,8 +3984,11 @@ function Set-MainScreen($Want) {
         $label = Format-Screen $Want.Screen
         $now = Get-CurrentScreen
         # Another monitor of the same kind can call that refresh rate 239 instead of 240. Then that is what it gets.
-        $has = @([RaceDisplay]::Modes())
-        $near = $(if ($has -notcontains $Want.Screen) { @($has | Where-Object { Test-SameScreen $_ $Want.Screen })[0] })
+        $near = ''
+        if ($now -ne $Want.Screen) {
+            $has = @([RaceDisplay]::Modes())
+            if ($has -notcontains $Want.Screen) { $near = "$(@($has | Where-Object { Test-SameScreen $_ $Want.Screen })[0])" }
+        }
         if ($now -eq $Want.Screen -or ($near -and $now -eq $near)) {
             Write-Log "Screen: already $(Format-Screen $now)"
         } else {
@@ -10637,7 +10640,7 @@ $TriplesGuideXaml = @'
 function Set-BoxFit($Box, $Room = [System.Windows.SystemParameters]::WorkArea) {
     $wide, $high = $Box.ActualWidth, $Box.ActualHeight
     if ($wide -lt 1 -or $high -lt 1) { return }
-    $scale = [math]::Min(1, [math]::Min(($Room.Width - 16) / $wide, ($Room.Height - 16) / $high))
+    $scale = [math]::Min([double](($Room.Width - 16) / $wide), [double](($Room.Height - 16) / $high))
     if ($scale -ge 1) { return }
     $Box.Content.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($scale, $scale)
     $Box.UpdateLayout()
