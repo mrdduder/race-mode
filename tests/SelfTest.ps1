@@ -149,6 +149,11 @@ if ($stLoaded) {
     $script:stNoCopy = $false
     $script:stOpened = @()
     function Open-GuideTarget([string]$Target) { $script:stOpened += $Target }
+    $stRealAlign = (Get-Item 'function:Show-Alignment').ScriptBlock
+    function Show-Alignment { return '' }
+    $script:stWizard = $false
+    function Read-Wizard { return $script:stWizard }
+    function Read-TriplesCheck { return '' }
     $script:stLineUp = $null
     function Read-LineUp($List, $Ids) { if ($script:stLineUp) { return (& $script:stLineUp $Ids) }; return @{ Ids = $Ids; Go = $false; Keep = $true } }
     $script:stPlaced = @()
@@ -3146,6 +3151,356 @@ public static class RaceTestSize {
             $box.Close()
         }
 
+        Invoke-Case 'The setup wizard: every step fits, says what is missing, and ends with everything saved' {
+            function Get-ScreenRate($Screen) { return $script:stHz["$($Screen.Id)"] }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 240 }
+            $script:stHz = @{ 'test-screen-1' = 240; 'test-screen-2' = 240; 'test-screen-3' = 60 }
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Set-RowPlan($Plan, $List) { foreach ($id in @($script:stHz.Keys)) { $script:stHz[$id] = 240 }; return '' }
+            $lmu = Join-Path $stTemp 'wizard lmu'
+            $file = [System.IO.Path]::Combine($lmu, 'UserData', 'Config_DX11.ini')
+            # Straight across: flat, square and in between.
+            $set = New-Triples
+            $set.Size = 27; $set.Gap = 1
+            $one = (Get-PanelSize 27 2560 1440).Width * 100 + 2
+            foreach ($angle in 0, 30, 45, 55, 60, 90) {
+                $got = Get-AngleFromAcross $set ($one * (1 + 2 * [math]::Cos($angle * [math]::PI / 180))) 2560 1440
+                Assert-That ($got -eq $angle) "$angle degrees becomes $got"
+            }
+            Assert-That ($null -eq (Get-AngleFromAcross $set ($one * 3.2) 2560 1440) -and $null -eq (Get-AngleFromAcross $set ($one * 0.8) 2560 1440) -and $null -eq (Get-AngleFromAcross (New-Triples) 150)) 'An angle for a distance that cannot be'
+            foreach ($pair in @('24,5', 24.5), @(' .5 ', 0.5), @('27.', 27), @('0', 0)) { Assert-That ((Read-TypedNumber $pair[0]) -eq $pair[1]) "'$($pair[0])' is read as $(Read-TypedNumber $pair[0])" }
+            foreach ($bad in '', 'x', '1,2,3', '-4', '12345') { Assert-That ($null -eq (Read-TypedNumber $bad)) "'$bad' is read as a number" }
+            try {
+                $script:Triples = New-Triples
+                Reset-Screens
+                $script:Configured = $true
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Save-Settings
+                Open-Setup
+                Select-NoScreenChange
+                Open-TriplesPage
+                $box = New-WizardBox
+                $box.Show()
+                $box.UpdateLayout()
+                Update-Ui
+                $high = $box.ActualHeight
+                Assert-That ($high -le 700 -and $box.ActualWidth -le 700) "The wizard is $($box.ActualWidth) x $high"
+                function Test-Step([string]$Step, [string]$Why) {
+                    $box.UpdateLayout()
+                    Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That ($box.Tag.Step -eq $Step -and -not $cut.Count) "$Why At $($box.Tag.Step), '$($box.FindName('Say').Text)', cut off: $($cut -join ' ; ')"
+                    Assert-That (@($box.FindName('Pages').Children | Where-Object { $_.Visibility -eq 'Visible' }).Count -eq 1) "$Step does not show alone"
+                }
+                $next = $box.FindName('NextButton')
+                Test-Step 'Sim' 'It does not start with the sim.'
+                Assert-That ($box.FindName('BackButton').Visibility -eq 'Hidden' -and $box.FindName('StepText').Text -eq 'Step 1 of 7') "The first step: $($box.FindName('StepText').Text)"
+                Invoke-Click $next
+                Test-Step 'Sim' 'It goes on without a sim.'
+                Assert-That ($box.FindName('Say').Text -match '^Tick the sim') "It says: $($box.FindName('Say').Text)"
+                $box.FindName('LmuTick').IsChecked = $true
+                Invoke-Click $box.FindName('LmuTick')
+                Assert-That ($script:Ui.TriplesAllow.IsChecked -and $box.FindName('Say').Text -eq '') 'The tick does not reach the triples screen'
+                Invoke-Click $next
+                Test-Step 'Sim' 'It goes on without the file.'
+                Assert-That ($box.FindName('Say').Text -match 'was not found') "It says: $($box.FindName('Say').Text)"
+                [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+                [System.IO.File]::WriteAllText($file, $stIni)
+                $script:stPlace = $file
+                Invoke-Click $box.FindName('LmuBrowse')
+                Assert-That ($script:TriplesFile -eq $file -and $box.FindName('LmuBrowse').Visibility -eq 'Collapsed' -and $box.FindName('LmuFound').Text -match '^Found' -and $box.Content.IsEnabled) "After showing it: $($box.FindName('LmuFound').Text)"
+                Invoke-Click $next
+                Test-Step 'Screens' 'The sim is not enough.'
+                Assert-That ($next.Content -eq 'Skip for now') 'One screen runs at another rate, and it says they are lined up'
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $false; Keep = $true } }
+                Invoke-Click $box.FindName('LineUpButton')
+                Assert-That ($next.Content -eq 'Skip for now' -and $box.FindName('Say').Text -eq '' -and $box.Content.IsEnabled) "After Cancel: $($box.FindName('Say').Text)"
+                $script:stLineUp = { param($Ids) @{ Ids = $Ids; Go = $true; Keep = $true } }
+                Invoke-Click $box.FindName('LineUpButton')
+                Test-Step 'Screens' 'Lining up goes somewhere.'
+                Assert-That ($next.Content -eq 'Next' -and $box.FindName('Say').Text -eq 'Lined up: three times 2560 x 1440 at 240 Hz.') "Lined up: $($next.Content), $($box.FindName('Say').Text)"
+                Invoke-Click $next
+                Test-Step 'Monitor' 'After the screens.'
+                foreach ($name in 'SizeBox', 'GapBox') { $box.FindName($name).Text = '' }
+                Invoke-Click $next
+                Test-Step 'Monitor' 'It goes on without a size.'
+                Assert-That ($box.FindName('Say').Text -match '^Fill in the size') "It says: $($box.FindName('Say').Text)"
+                $box.FindName('SizeBox').Text = '27'
+                Invoke-Click $next
+                Assert-That ($box.FindName('Say').Text -match '^Fill in the bezel gap') "It says: $($box.FindName('Say').Text)"
+                $box.FindName('GapBox').Text = '0,3'
+                $box.FindName('MonitorPick').SelectedIndex = 3
+                Assert-That ($script:Ui.TriplesMonitor.SelectedIndex -eq 3 -and $box.FindName('SizeBox').Text -eq $script:Ui.TriplesSize.Text -and $script:Ui.TriplesSize.Text) "The monitor: $($script:Ui.TriplesMonitor.SelectedIndex), $($box.FindName('SizeBox').Text)"
+                $box.FindName('SizeBox').Text = '27'
+                Assert-That ($box.FindName('MakerButton').Visibility -eq $script:Ui.TriplesMaker.Visibility) 'Use those does not follow'
+                $box.FindName('GapBox').Text = '0.3'
+                Invoke-Click $next
+                Test-Step 'Eyes' 'After the monitor.'
+                $box.FindName('EyesBox').Text = '3'
+                Invoke-Click $next
+                Assert-That ($box.Tag.Step -eq 'Eyes' -and $box.FindName('Say').Text -match '^Fill in how far') "It says: $($box.FindName('Say').Text)"
+                $box.FindName('EyesBox').Text = '24'
+                Invoke-Click $box.FindName('CmButton')
+                Assert-That ($box.FindName('EyesBox').Text -eq (60.96).ToString('0.#') -or $box.FindName('EyesBox').Text -eq (61).ToString('0.#')) "24 inches in cm: $($box.FindName('EyesBox').Text)"
+                Assert-That ($box.FindName('EyesLabel').Text -match 'cm$' -and $box.FindName('CmButton').Tag -eq 'On') 'The unit does not change'
+                Invoke-Click $box.FindName('InchButton')
+                Assert-That ($box.FindName('EyesBox').Text -eq '24') "Back to inches: $($box.FindName('EyesBox').Text)"
+                Invoke-Click $next
+                Test-Step 'Angle' 'After the eyes.'
+                Invoke-Click $next
+                Assert-That ($box.Tag.Step -eq 'Angle' -and $box.FindName('Say').Text -match '^Fill in the angle') "It says: $($box.FindName('Say').Text)"
+                $one = (Get-PanelSize 27 2560 1440).Width * 100 + 2 * 0.3 * 2.54
+                $box.FindName('AcrossBox').Text = ([math]::Round($one * 2 / 2.54, 1)).ToString([System.Globalization.CultureInfo]::InvariantCulture)
+                Assert-That ($box.FindName('AngleBox').Text -eq '60' -and $script:Ui.TriplesAngle.Text -eq '60' -and $box.FindName('AcrossBox').Text) "Straight across gives $($box.FindName('AngleBox').Text)"
+                Invoke-Click $box.FindName('CmButton')
+                Assert-That ($box.FindName('AngleBox').Text -eq '60' -and [math]::Abs((Read-TypedNumber $box.FindName('AcrossBox').Text) - $one * 2) -lt 0.4) "In cm: $($box.FindName('AcrossBox').Text)"
+                Invoke-Click $box.FindName('InchButton')
+                $box.FindName('AcrossBox').Text = '999'
+                Assert-That ($box.FindName('Say').Text -match 'cannot stand that far') "It says: $($box.FindName('Say').Text)"
+                $box.UpdateLayout()
+                Test-Step 'Angle' 'With a wrong distance.'
+                $box.FindName('AngleBox').Text = '55'
+                Assert-That ($script:Ui.TriplesAngle.Text -eq '55' -and $box.FindName('Say').Text -eq '') 'The angle does not reach the triples screen'
+                Invoke-Click $next
+                Test-Step 'After' 'After the angle.'
+                Invoke-Click $box.FindName('OffButton')
+                Assert-That ($script:Ui.TriplesSidesOff.IsChecked -and $box.FindName('OffButton').Tag -eq 'On' -and -not $box.FindName('OnButton').Tag) 'The side screens do not go off'
+                Invoke-Click $next
+                Test-Step 'Done' 'After the last question.'
+                Assert-That ($next.Content -eq 'Save and finish' -and $box.FindName('Lines').Children.Count -ge 8) 'The last step is not complete'
+                Assert-That ($box.ActualHeight -le 740) "The last step makes it $($box.ActualHeight) high"
+                Invoke-Click $box.FindName('BackButton')
+                Test-Step 'After' 'Back.'
+                Invoke-Click $next
+                $said = @(Get-WizardLines $box.Tag) -join ' | '
+                Assert-That ($said -match 'Sim: Le Mans Ultimate' -and $said -match 'lined up, 7680 x 1440' -and $said -match '27 inch screens, eyes 24 inch away, sides at 55 degrees' -and $said -match 'new mode called Triples') "It comes down to: $said"
+                Invoke-Click $next
+                Assert-That ($box.Tag.Go -and -not $box.IsVisible) 'The last button does not finish it'
+
+                # Finished: it is saved, and the new mode is there.
+                $script:stWizard = $true
+                $script:stHelped = 0
+                Invoke-Click $script:Ui.TriplesWizard
+                Assert-That ($script:Ui.HomePage.Visibility -eq 'Visible' -and $script:Triples.Allow -and $script:Triples.Angle -eq 55 -and [math]::Abs($script:Triples.Distance - 60.96) -lt 0.01) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)) $($script:Ui.TriplesNote.Text)"
+                $made = @($ModeNames | Where-Object { $Screens[$_].Triples })
+                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Name -eq 'Triples' -and @($Screens['Monitor'].Off | Where-Object { $_ }).Count -eq 2 -and -not @($Screens[$made[0]].Off | Where-Object { $_ }).Count) "The modes: $(@($ModeNames | ForEach-Object { "$($Screens[$_].Name) off $(@($Screens[$_].Off) -join ',')" }) -join ' ; ')"
+                Assert-That ($script:stHelped -eq 1) 'The steps in LMU do not show the first time'
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $stIni) "LMU's file was changed by the wizard"
+                # Closed halfway: nothing is saved, and what you filled in is still there.
+                Open-Setup
+                Open-TriplesPage
+                $before = Get-Content -LiteralPath (Get-TriplesFile) -Raw
+                $script:Ui.TriplesAngle.Text = '40'
+                $script:stWizard = $false
+                Invoke-Click $script:Ui.TriplesWizard
+                Assert-That ($script:Ui.TriplesPage.Visibility -eq 'Visible' -and $script:Ui.TriplesAngle.Text -eq '40' -and $script:Ui.TriplesNote.Text -match 'nothing is saved yet' -and (Get-Content -LiteralPath (Get-TriplesFile) -Raw) -ceq $before) "Closed: $($script:Ui.TriplesNote.Text)"
+                # With Surround there are fewer steps. No screen at all is no reason to crash.
+                Set-TriplesJoined $true
+                Assert-That ((@(Get-WizardSteps) -join ' ') -eq 'Sim Monitor Eyes Angle Done') "With Surround: $(@(Get-WizardSteps) -join ' ')"
+                Set-TriplesJoined $false
+                foreach ($few in 0, 1, 2) {
+                    $script:stRow = @(New-FakeRow | Select-Object -First $few)
+                    Set-TriplesJoined $false
+                    $box = New-WizardBox
+                    $box.Show()
+                    foreach ($step in 'Screens', 'Angle', 'Done') { Show-WizardStep $box $step; Test-Step $step "With $few screens." }
+                    $box.Close()
+                }
+                $script:stRow = @(New-FakeRow)
+                Exit-TriplesPage
+                Close-Setup
+            } finally {
+                $script:stLineUp = $null
+                $script:stWizard = $false
+                $script:stPlace = ''
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile) -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'Check my triples: finds each thing that is wrong, fixes what it can, and leaves the rest alone' {
+            function Get-ScreenRate($Screen) { return $script:stHz["$($Screen.Id)"] }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 240 }
+            $script:stHz = @{ 'test-screen-1' = 240; 'test-screen-2' = 240; 'test-screen-3' = 240 }
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Set-RowPlan($Plan, $List) {
+                foreach ($place in $Plan.Places) { $one = @($script:stRow | Where-Object { $_.Id -eq $place.Id })[0]; $one.X = $place.X; $one.Y = $place.Y; $script:stHz[$place.Id] = $place.Hz }
+                return ''
+            }
+            $script:stGame = $false
+            function Get-RunningGame { if ($script:stGame) { return @{ ProcessName = 'x' } } }
+            $script:stFrame = $null
+            function Get-LmuWindow { return $script:stFrame }
+            $lmu = Join-Path $stTemp 'check lmu'
+            $file = [System.IO.Path]::Combine($lmu, 'UserData', 'Config_DX11.ini')
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+            [System.IO.File]::WriteAllText($file, $stIni)
+            function Get-Bad { return (@(Get-TriplesCheck | Where-Object { $_.Mark -eq 'bad' } | ForEach-Object { "$($_.Text) [$($_.Fix)]" }) -join ' | ') }
+            function Set-Line([string]$Key, [string]$Value) { [System.IO.File]::WriteAllText($file, ([System.IO.File]::ReadAllText($file) -replace "(?m)^$Key=[^\r\n/]*", "$Key=$Value")) }
+            try {
+                $script:Triples = New-Triples
+                Reset-Screens
+                $script:Configured = $true
+                Assert-That ((Get-Bad) -eq 'Triples are not set up yet [Wizard]') "Not set up: $(Get-Bad)"
+                $set = $script:Triples
+                $set.Allow = $true; $set.Size = 27; $set.Distance = 60; $set.Angle = 55; $set.Gap = 1
+                $script:LmuFolderOverride = $lmu
+                $script:ModeNames = @('VR', 'Monitor', 'm1')
+                $Screens['m1'] = New-Mode 'Triples' 'wheel'
+                $Screens['m1'].Triples = $true
+                Set-LastMode 'Monitor'
+                Assert-That ((Get-Bad) -eq 'Your triples mode is not on now [Start]') "Another mode: $(Get-Bad)"
+                Set-LastMode 'm1'
+                Set-ScreenOnly
+                Assert-That ((Get-Bad) -match 'not on now') 'Back to normal screen counts as on'
+                Set-LastMode 'm1'
+                Remove-Item -LiteralPath (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Assert-That ((Get-Bad) -eq "LMU's resolution is 2560 x 1440 [Lmu] | LMU is on Borderless [Lmu] | Multiview is off in LMU [Lmu]") "LMU as it was: $(Get-Bad)"
+                Open-Setup
+                Open-TriplesPage
+                $box = New-CheckBox
+                $box.Show()
+                $box.UpdateLayout()
+                Update-Ui
+                $cut = @(Get-CutText $box.Content)
+                Assert-That (-not $cut.Count -and $box.FindName('Total').Text -eq '3 things are not right yet.') "$($box.FindName('Total').Text) Cut off: $($cut -join ' ; ')"
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad) -and $box.FindName('Say').Text -eq 'Fixed.' -and $box.FindName('Total').Text -match '^Everything is right') "After fixing: $(Get-Bad) $($box.FindName('Say').Text)"
+                Assert-That (Test-Path -LiteralPath (Get-LmuOriginal $file)) 'The original was not saved first'
+                # One thing at a time. What was fine-tuned in LMU stays.
+                Set-Line 'LeftView' '(0.111, 0.222, 0.333, 44.000, 0.005) '
+                Set-Line 'WindowedMode' '0'; Set-Line 'Borderless' '1'
+                Assert-That ((Get-Bad) -eq 'LMU is on Borderless [Lmu]') "Borderless: $(Get-Bad)"
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad) -and [System.IO.File]::ReadAllText($file) -match '(?m)^LeftView=\(0\.111, 0\.222, 0\.333, 44\.000, 0\.005\)') "Borderless fixed: $(Get-Bad) $([System.IO.File]::ReadAllText($file))"
+                Set-Line 'WindowedMode' '0'; Set-Line 'Borderless' '0'
+                Assert-That ((Get-Bad) -eq 'LMU is on full screen [Lmu]') "Full screen: $(Get-Bad)"
+                Invoke-CheckFix $box 'Lmu'
+                Set-Line 'SubViews' '0'
+                Assert-That ((Get-Bad) -eq 'Multiview is off in LMU [Lmu]') "Multiview: $(Get-Bad)"
+                Invoke-CheckFix $box 'Lmu'
+                Set-Line 'VideoResW' '5760'; Set-Line 'VideoResH' '1080'
+                Assert-That ((Get-Bad) -eq "LMU's resolution is 5760 x 1080 [Lmu]") "Resolution: $(Get-Bad)"
+                Invoke-CheckFix $box 'Lmu'
+                Assert-That (-not (Get-Bad)) "All fixed: $(Get-Bad)"
+                # With LMU open its file is left alone, and its window counts.
+                $script:stLmuOpen = @(@{ Id = 1 })
+                $script:stGame = $true
+                Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'window is not there yet' }).Count) "LMU loading: $(Get-Bad)"
+                $script:stFrame = @{ Window = 1; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true }
+                Assert-That (-not (Get-Bad) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'has a border' }).Count) "LMU with a border: $(Get-Bad)"
+                $script:stFrame = @{ Window = 1; X = 0; Y = 0; Width = 2560; Height = 1440; Framed = $false }
+                Assert-That ((Get-Bad) -eq "LMU's window does not fill your three screens []") "LMU on one screen: $(Get-Bad)"
+                Set-Line 'SubViews' '0'
+                $was = [System.IO.File]::ReadAllText($file)
+                Assert-That ((Get-Bad) -match 'Multiview is off in LMU \[\]') "A button while LMU is open: $(Get-Bad)"
+                Repair-LmuTriples
+                Assert-That ([System.IO.File]::ReadAllText($file) -ceq $was) "LMU's file was changed while it is open"
+                $script:stLmuOpen = @(); $script:stGame = $false
+                Invoke-CheckFix $box 'Lmu'
+                # The screens.
+                $script:stRow[2].Y = 40
+                Assert-That ((Get-Bad) -eq 'Your screens are not level in Windows [LineUp]') "Not level: $(Get-Bad)"
+                Invoke-CheckFix $box 'LineUp'
+                Assert-That (-not (Get-Bad) -and $script:stRow[2].Y -eq 0) "Level: $(Get-Bad)"
+                $script:stHz['test-screen-2'] = 60
+                Assert-That ((Get-Bad) -eq 'Your screens do not run at the same refresh rate [LineUp]' -and @(Get-TriplesCheck | Where-Object { $_.More -match '60, 240, 240 Hz' }).Count) "Another rate: $(Get-Bad)"
+                $script:Triples.Line = $false
+                Invoke-CheckFix $box 'LineUp'
+                Assert-That (-not (Get-Bad) -and $script:stHz['test-screen-2'] -eq 240) "The same rate: $(Get-Bad)"
+                $script:Triples.Line = $true
+                $script:stHz['test-screen-2'] = 239
+                Assert-That (-not (Get-Bad)) "239 and 240 are the same: $(Get-Bad)"
+                $script:stHz['test-screen-2'] = 240
+                $script:stRow[1].Active = $false; $script:stRow[2].Active = $false
+                Assert-That ((Get-Bad) -match '^Your three screens are not side by side \[LineUp\]') "Side screens off: $(Get-Bad)"
+                $script:stRow = @(New-FakeRow | Select-Object -First 2)
+                Assert-That ((Get-Bad) -match '^Windows sees 2 screens \[\]') "Two screens: $(Get-Bad)"
+                $script:stRow = @(New-FakeScreens 1)
+                $script:stRow[0].Width = 7680; $script:stRow[0].Height = 1440
+                Assert-That ((Get-Bad) -match '^NVIDIA Surround or Eyefinity is on \[Nvidia\]') "Surround on: $(Get-Bad)"
+                $script:Triples.Surround = $true
+                Assert-That (-not (Get-Bad)) "With Surround: $(Get-Bad)"
+                $script:stRow = @(New-FakeRow)
+                Assert-That ((Get-Bad) -match '^NVIDIA Surround or Eyefinity is not on \[Nvidia\]') "Surround off: $(Get-Bad)"
+                $script:Triples.Surround = $false
+                # What you changed and did not save is said.
+                Assert-That (-not (Test-TriplesUnsaved)) 'It says something is not saved'
+                $script:Ui.TriplesAngle.Text = '30'
+                Assert-That ((Test-TriplesUnsaved) -and @(Get-TriplesCheck | Where-Object { $_.Text -match 'not saved yet' }).Count -eq 1) 'It does not say that it is not saved'
+                # The file is gone, and shown again.
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                Assert-That ((Get-Bad) -eq "LMU's settings file was not found [File]") "No file: $(Get-Bad)"
+                $script:stPlace = $file
+                Invoke-CheckFix $box 'File'
+                Assert-That (-not (Get-Bad) -and $script:Triples.File -eq $file -and $script:Triples.Angle -eq 55) "Shown: $(Get-Bad)"
+                # Its other buttons.
+                $script:stGuided = @()
+                Invoke-CheckFix $box 'Fps'
+                Invoke-CheckFix $box 'Nvidia'
+                Assert-That (($script:stGuided -join ' ') -eq 'Fps Nvidia' -and $box.IsVisible) "The guide: $($script:stGuided -join ' ')"
+                Invoke-Click $box.FindName('AgainButton')
+                Invoke-CheckFix $box 'Start'
+                Assert-That ($box.Tag.Next -eq 'Start' -and -not $box.IsVisible) 'Start it does not start it'
+                # Started from there: Setup closes, the mode starts and the check comes back.
+                Set-LastMode 'Monitor'
+                $script:stStarted = @()
+                function Start-Mode([string]$Id) { $script:stStarted += $Id; Set-LastMode $Id }
+                $script:stChecks = 0
+                function Read-TriplesCheck { $script:stChecks++; if ($script:stChecks -eq 1) { return 'Start' } else { return '' } }
+                Invoke-Click $script:Ui.TriplesCheck
+                Assert-That (-not $script:stStarted.Count -and $script:stChecks -eq 1 -and $script:Ui.TriplesPage.Visibility -eq 'Visible') 'It starts without a yes'
+                $script:stYes = $true
+                $script:stChecks = 0
+                Invoke-Click $script:Ui.TriplesCheck
+                Assert-That (($script:stStarted -join ' ') -eq 'm1' -and $script:stChecks -eq 2 -and $script:Ui.TriplesPage.Visibility -eq 'Visible') "Started $($script:stStarted -join ' '), checked $($script:stChecks) times"
+                Exit-TriplesPage
+                Close-Setup
+                $script:Problems = 0
+            } finally {
+                $script:stYes = $false
+                $script:stPlace = ''
+                $script:stLmuOpen = @()
+                $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile), (Get-TriplesStoreFile), (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Update-Cards
+            }
+        }
+
+        Invoke-Case 'Lines across the screens: one picture on each, at the same height, and they close together' {
+            foreach ($shape in @(2560, 1440), @(3440, 1440), @(1080, 1920)) {
+                foreach ($place in 0..2) {
+                    $box = New-AlignBox $place $shape[0] $shape[1]
+                    $box.Show()
+                    $box.UpdateLayout()
+                    Assert-That ([math]::Abs($box.FindName('Sheet').Width / 900 - $shape[0] / $shape[1]) -lt 0.01 -and $box.FindName('Word').Text -eq ('LEFT', 'CENTER', 'RIGHT')[$place]) "$($shape -join ' x '), $place"
+                    Assert-That ($box.FindName('Ruler').Children.Count -eq 3 * $AlignLines.Count -and $box.FindName('Colors').Children.Count -eq $AlignColors.Count) 'Not every line is there'
+                    $box.Close()
+                }
+            }
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            $script:TriplesDraft = New-Triples
+            Assert-That ((& $stRealAlign) -eq '' -and $script:AlignWindows.Count -eq 3) "It shows on $($script:AlignWindows.Count) screens"
+            $all = @($script:AlignWindows)
+            $all[2].Close()
+            Update-Ui
+            Assert-That (-not $script:AlignWindows.Count -and -not @($all | Where-Object { $_.IsVisible }).Count) 'They do not close together'
+            $script:stRow = @(New-FakeScreens 1)
+            $script:stRow[0].Width = 7680; $script:stRow[0].Height = 1440
+            Assert-That ((& $stRealAlign) -eq '' -and $script:AlignWindows.Count -eq 3) 'Not with Surround'
+            Close-Alignment
+            $script:stRow = @(New-FakeRow $false)
+            Assert-That ((& $stRealAlign) -match 'have to be on' -and -not $script:AlignWindows.Count) 'With the side screens off it shows something'
+        }
+
         Invoke-Case 'Ask Claude: the text has what is needed and not your name, and the box copies it' {
             $keepName = $env:USERNAME
             try {
@@ -5045,6 +5400,8 @@ public static class RaceTestSize {
                 'Get-ScreenRate'      = { param($Screen) 60 }
                 'Get-ScreenRates'     = { param($Screen, $Width, $Height) 60, 120, 240 }
                 'Read-LineUp'         = { param($List, $Ids) @{ Ids = @($Ids[2], $Ids[1], $Ids[0]); Go = $true; Keep = $false } }
+                'Read-Wizard'         = { return $false }
+                'Read-TriplesCheck'   = { return '' }
                 'Set-RowPlan'         = { param($Plan, $List) return '' }
                 'Switch-LineUpScreens' = { param($On, $Off) return @(Get-ScreenList) }
                 'Read-IrIniPlace'     = { return $script:stIrPlace }

@@ -1,4 +1,4 @@
-# Race Mode 5.3 - one click switches between VR and monitor sim racing.
+# Race Mode 5.4 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.3'
+$AppVersion = '5.4'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -499,6 +499,14 @@ public static class RaceScreens
     {
         IntPtr before = Aware();
         try { SetWindowPos(window, new IntPtr(-1), left + (width - wide) / 2, top + height / 20, wide, high, 0x10); }
+        finally { Restore(before); }
+    }
+
+    // Fills a whole screen with one of Race Mode's own windows.
+    public static void Cover(IntPtr window, int left, int top, int width, int height)
+    {
+        IntPtr before = Aware();
+        try { SetWindowPos(window, new IntPtr(-1), left, top, width, height, 0x10); }
         finally { Restore(before); }
     }
 
@@ -4998,9 +5006,9 @@ function Restore-TriplesSides {
 }
 
 # Part of starting a triples mode. Never stops it: without this the sims say what is not right.
-function Set-TriplesRow($Want) {
+function Set-TriplesRow($Want, [switch]$Always) {
     $set = $script:Triples
-    if (-not $Want.Triples -or $Want.Headset -or -not $set.Line -or $set.Surround -or -not (Test-TriplesOn $set)) { return }
+    if (-not $Want.Triples -or $Want.Headset -or (-not $set.Line -and -not $Always) -or $set.Surround -or -not (Test-TriplesOn $set)) { return }
     try {
         $list = @(Get-ScreenList)
         if (Test-JoinedScreen $list) { return }
@@ -7360,6 +7368,7 @@ function Get-HelpFacts {
     $last = Get-LastMode
     if ($last) { $info += "Mode used last: $(Get-ModeName $last)$(if (Test-ScreenOnly) { ', and Back to normal screen after it' })" }
     try { $info += @(Get-TriplesFacts) } catch { }
+    try { if (Test-TriplesOn) { $info += @(Get-TriplesCheck | Where-Object { $_.Mark -ne 'ok' } | ForEach-Object { "  Check my triples says: $($_.Text). $($_.More)".TrimEnd() }) } } catch { }
     $text = $info -join "`r`n"
     try {
         $lines = @(Get-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'last-run-log.txt')) -Encoding UTF8 -ErrorAction Stop | Select-Object -Last 40)
@@ -8975,8 +8984,20 @@ function Get-Picture([string]$Name) {
     } catch { return $null }
 }
 
+# The box that is open on top of the window, or the window itself.
+$script:TopBox = $null
+function Get-TopBox { if ($script:TopBox) { return $script:TopBox } else { return $script:Window } }
+
+# Shows a box and waits until it is closed. A box opened from another box goes on top of that one.
+function Show-OnTop($Box) {
+    $under = $script:TopBox
+    $Box.Owner = Get-TopBox
+    $script:TopBox = $Box
+    try { [void]$Box.ShowDialog() } finally { $script:TopBox = $under }
+}
+
 function Show-Note([string]$Text) {
-    [void][System.Windows.MessageBox]::Show($script:Window, $Text, 'Race Mode')
+    [void][System.Windows.MessageBox]::Show((Get-TopBox), $Text, 'Race Mode')
 }
 
 # Runs a button's job, showing any error instead of closing the app.
@@ -9977,9 +9998,10 @@ $TriplesXaml = @'
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Visibility="Collapsed">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Margin="10,0,2,12" LastChildFill="False">
-    <TextBlock x:Name="TriplesTitle" Text="Configure triples for LMU and iRacing" VerticalAlignment="Center"/>
+    <TextBlock x:Name="TriplesTitle" Text="Configure triples" VerticalAlignment="Center"/>
     <Button x:Name="TriplesHelpButton" Style="{DynamicResource Pill}" Content="?" FontSize="15" Width="34" MinWidth="0" Height="34" Padding="0" Margin="12,0,0,0" VerticalAlignment="Center"/>
     <Button x:Name="TriplesAsk" Style="{DynamicResource Pill}" Content="Having trouble? Ask Claude" DockPanel.Dock="Right" Height="34" MinWidth="0" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
+    <Button x:Name="TriplesWizard" Style="{DynamicResource Primary}" Content="First time? Setup wizard" DockPanel.Dock="Right" Height="34" MinWidth="0" Padding="16,0" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
   </DockPanel>
   <Grid Grid.Row="1" VerticalAlignment="Top">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -10064,6 +10086,7 @@ $TriplesXaml = @'
         <CheckBox x:Name="TriplesBorder" Style="{DynamicResource Tick}" Content="Take the border off LMU's window" VerticalAlignment="Center"/>
         <TextBlock x:Name="TriplesStripText" Text="For a smooth picture:" FontSize="14" VerticalAlignment="Center"/>
         <Button x:Name="TriplesSmooth" Style="{DynamicResource Pill}" Content="FPS cap and G-SYNC" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5"/>
+        <Button x:Name="TriplesCheck" Style="{DynamicResource Pill}" Content="Check my triples" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="0,0,6,0"/>
         <Button x:Name="TriplesLineUp" Style="{DynamicResource Pill}" Content="Line up my screens" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="0,0,6,0"/>
       </DockPanel>
     </Border>
@@ -10081,8 +10104,8 @@ $TriplesXaml = @'
 $TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesAsk', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
     'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesMonitor', 'TriplesFound', 'TriplesMaker', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
     'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton',
-    'TriplesWhich', 'TriplesStrip', 'TriplesBorder', 'TriplesStripText', 'TriplesSmooth', 'TriplesLineUp'
-$TriplesButtons = 'TriplesAsk', 'OptionsAsk', 'TriplesWhich', 'TriplesSmooth', 'TriplesLineUp', 'TriplesHelpButton', 'TriplesApart', 'TriplesJoined', 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
+    'TriplesWhich', 'TriplesStrip', 'TriplesBorder', 'TriplesStripText', 'TriplesSmooth', 'TriplesLineUp', 'TriplesWizard', 'TriplesCheck'
+$TriplesButtons = 'TriplesWizard', 'TriplesCheck', 'TriplesAsk', 'OptionsAsk', 'TriplesWhich', 'TriplesSmooth', 'TriplesLineUp', 'TriplesHelpButton', 'TriplesApart', 'TriplesJoined', 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker', 'TriplesCm', 'TriplesInch', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton'
 
 # Gives $To the look $From has in this style, colors that follow light and dark included.
 function Copy-Look($From, $To, $Properties) {
@@ -10130,7 +10153,7 @@ function Add-TriplesPage {
         Copy-Look $frame $script:Ui["TriplesFrame$($pair[0])"] ($shape + $border::HeightProperty + $border::PaddingProperty)
         Copy-Look $script:Ui.ModeNameBox $script:Ui[$pair[1]] ($box::BackgroundProperty, $box::BorderThicknessProperty, $box::ForegroundProperty, $box::CaretBrushProperty, $box::VerticalAlignmentProperty)
     }
-    foreach ($name in 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker', 'TriplesWhich', 'TriplesSmooth', 'TriplesLineUp') { Copy-Look $script:Ui.BackupButton $script:Ui[$name] @([System.Windows.Controls.Control]::BackgroundProperty) }
+    foreach ($name in 'TriplesBrowse', 'TriplesIrBrowse', 'TriplesMaker', 'TriplesWhich', 'TriplesSmooth', 'TriplesLineUp', 'TriplesCheck') { Copy-Look $script:Ui.BackupButton $script:Ui[$name] @([System.Windows.Controls.Control]::BackgroundProperty) }
 }
 
 # Asks where the file is. '' if it was cancelled.
@@ -10143,7 +10166,7 @@ function Read-LmuIniPlace {
         $folder = @(Get-LmuFolders | Where-Object { Test-Path -LiteralPath $_ })[0]
         if ($folder) { $pick.InitialDirectory = $folder }
     }
-    if ($pick.ShowDialog($script:Window) -ne $true) { return '' }
+    if ($pick.ShowDialog((Get-TopBox)) -ne $true) { return '' }
     return $pick.FileName
 }
 
@@ -10154,7 +10177,7 @@ function Read-IrIniPlace {
     if ($script:TriplesIrFile) { $pick.InitialDirectory = Split-Path -Parent $script:TriplesIrFile }
     elseif (Test-Path -LiteralPath (Join-Path $DocumentsDir 'iRacing')) { $pick.InitialDirectory = Join-Path $DocumentsDir 'iRacing' }
     else { $pick.InitialDirectory = $DocumentsDir }
-    if ($pick.ShowDialog($script:Window) -ne $true) { return '' }
+    if ($pick.ShowDialog((Get-TopBox)) -ne $true) { return '' }
     return $pick.FileName
 }
 
@@ -10245,13 +10268,13 @@ function Update-TriplesFound {
 function Get-TriplesUnit([string]$Part) { if (($Part -eq 'Distance' -or $Part -eq 'Gap') -and -not $script:TriplesDraft.Cm) { return 2.54 } else { return 1.0 } }
 
 # One of two choices. Where a style gives buttons on a panel another color, the one that is off has that too.
-function Set-TriplesPick([string]$Name, [bool]$On) {
+function Set-BoxPick($Button, [bool]$On) {
     $back = [System.Windows.Controls.Control]::BackgroundProperty
-    $button = $script:Ui[$Name]
-    $button.Tag = $(if ($On) { 'On' } else { '' })
-    $button.ClearValue($back)
-    if (-not $On) { Copy-Look $script:Ui.BackupButton $button @($back) }
+    $Button.Tag = $(if ($On) { 'On' } else { '' })
+    $Button.ClearValue($back)
+    if (-not $On) { Copy-Look $script:Ui.BackupButton $Button @($back) }
 }
+function Set-TriplesPick([string]$Name, [bool]$On) { Set-BoxPick $script:Ui[$Name] $On }
 
 # With -Keep, what is typed but not right (yet) stays in its box.
 function Show-TriplesNumbers([switch]$Keep) {
@@ -10272,18 +10295,22 @@ function Show-TriplesNumbers([switch]$Keep) {
     } finally { $script:TriplesLoading = $false }
 }
 
+# A number as it was typed, with a comma or a point, whichever you are used to. $null if it is not one.
+function Read-TypedNumber([string]$Text) {
+    $number = 0.0
+    $Text = $Text.Trim()
+    if ($Text -match '^(\d{1,4}([.,]\d*)?|[.,]\d+)\z' -and [double]::TryParse($Text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $number }
+    return $null
+}
+
 # Takes over what was typed. Returns the first part that is not right, or ''.
 function Read-TriplesBoxes {
     $wrong = ''
     foreach ($part in $TriplesBoxes.Keys) {
         $text = $script:Ui[$TriplesBoxes[$part]].Text.Trim()
         if ($text -ceq $script:TriplesShown[$part] -and $null -ne $script:TriplesExact[$part]) { $script:TriplesDraft[$part] = $script:TriplesExact[$part]; continue }
-        # A comma or a point, whichever you are used to.
-        $number = 0.0
-        $value = $null
-        if ($text -match '^(\d{1,4}([.,]\d*)?|[.,]\d+)\z' -and [double]::TryParse($text.Replace(',', '.'), [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
-            $value = Read-TriplesNumber ($number * (Get-TriplesUnit $part)) $part
-        }
+        $number = Read-TypedNumber $text
+        $value = $(if ($null -ne $number) { Read-TriplesNumber ($number * (Get-TriplesUnit $part)) $part })
         $script:TriplesDraft[$part] = $value
         if ($null -eq $value -and -not $wrong) { $wrong = $part }
     }
@@ -10345,8 +10372,10 @@ function Show-TriplesFile {
 }
 
 function Show-TriplesNote([string]$Text) {
+    $script:TriplesSaid = $Text
+    if ($script:NoteBox) { $script:NoteBox.Text = $Text }
     # The first time it says where the steps are.
-    $usual = $(if (Test-TriplesOn $script:TriplesSaved) { 'Press Done, then Save.' } else { 'First time? Press "Which one?" and open Set it up for the steps. At the end, press Done, then Save.' })
+    $usual = $(if (Test-TriplesOn $script:TriplesSaved) { 'Press Done, then Save.' } else { 'First time? The setup wizard walks you through it, one step at a time. Or fill it in here, and press Done, then Save.' })
     $script:Ui.TriplesNote.Text = $(if ($Text) { $Text } else { $usual })
 }
 
@@ -10617,6 +10646,7 @@ function Get-TriplesHelp([string]$Sim = 'LMU') {
         "4.  Turn Multiview on and press Apply.`n     Side screens that look stretched mean it is off."
         'To fine-tune on track, press Ctrl + = or Ctrl + Shift + =. The key is Triple Screen Config, in LMU''s Controls. Race Mode remembers what you set there.'
         'For a steady picture, press FPS cap and G-SYNC under Configure triples in Setup. It shows what to set.'
+        'Not sure it is all right? Press Check my triples, on that same screen.'
     )
 }
 
@@ -10771,7 +10801,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
         }
     }
     return @{
-        Top = 'Do the left side once. After that it is one click to race and one click back. With Surround: turn it on first (see the NVIDIA settings tab), pick NVIDIA Surround or Eyefinity at the top of the triples screen, and skip steps 1 and 4.'
+        Top = 'Rather be asked one thing at a time? Press Setup wizard on the triples screen. By hand: do the left side once. After that it is one click to race and one click back. With Surround: turn it on first (see the NVIDIA settings tab), pick NVIDIA Surround or Eyefinity at the top of the triples screen, and skip steps 1 and 4.'
         Left = 'Once, on the triples screen'; Right = 'Each time you race'
         LeftLines = @(
             '1. Press Line up my screens and say which one is left, center and right. Race Mode does the rest: it turns them on, puts them level and gives them the same refresh rate.'
@@ -10783,8 +10813,9 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
             '1. Press your triples mode, then start the sim.'
             '2. Done racing: close the sim, then press Back to normal screen.'
             'Did you tick the border of LMU? Press your triples mode once more when LMU is open. With Start the sim too ticked in Setup, it goes by itself.'
+            'Is something not right? Press Check my triples on the triples screen. It says what, and can fix most of it.'
             'Good to do once as well: set an FPS cap. See the FPS cap tab.'
-            'Do the colors of your screens differ? See the NVIDIA settings tab.')
+            'Do the colors of your screens differ, or are they not straight? Lines across my screens, in Check my triples, shows it.')
         Bottom = 'Without Surround, leave LMU on Windowed: its Borderless squashes the picture across three screens. Overlay apps that ask for Borderless, such as RaceLab, work with Windowed too. Race Mode sets this for you.'
     }
 }
@@ -10913,9 +10944,7 @@ function New-TriplesGuideBox([string]$Tab = 'Choose') {
 }
 
 function Show-TriplesGuide([string]$Tab = 'Choose') {
-    $box = New-TriplesGuideBox $Tab
-    $box.Owner = $script:Window
-    [void]$box.ShowDialog()
+    Show-OnTop (New-TriplesGuideBox $Tab)
 }
 
 # The only place where the guide opens something.
@@ -11054,10 +11083,9 @@ function Switch-LineUp($Job, $Order) {
 
 function Read-LineUp($List, $Ids) {
     $job = New-LineUpBox $List $Ids
-    $job.Window.Owner = $script:Window
     try {
         Show-ScreenSigns $job.List $job.Pick.Ids
-        [void]$job.Window.ShowDialog()
+        Show-OnTop $job.Window
     } finally { Close-ScreenSigns }
     return $job.Pick
 }
@@ -11106,13 +11134,14 @@ function Start-LineUp {
     $draft.Sides = @($pick.Ids[0], $pick.Ids[2])
     $plan = Get-RowPlan $list $pick.Ids 'best'
     if ($plan.Why) { Show-TriplesNote $plan.Why; return }
-    $next = $(if ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked) { 'Press Done, then Save, so that Race Mode remembers it.' }
+    $next = $(if ($script:NoteBox) { '' }
+        elseif ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked) { 'Press Done, then Save, so that Race Mode remembers it.' }
         else { 'Now tick your sim, and fill in your eye distance and the angle of your side screens. Then press Done, then Save.' })
     $script:TriplesLined = "$($plan.Width),$($plan.Height),$($plan.Hz)"
     if ($plan.Same) {
         Remove-SidesFile
         if (-not $script:TriplesOldMain -and $first -ne $pick.Ids[1]) { $script:TriplesOldMain = $first }
-        Show-TriplesNote "Your screens are lined up already. $next"
+        Show-TriplesNote "Your screens are lined up already. $next".Trim()
         return
     }
     $script:Ui.TriplesPage.IsEnabled = $false          # no clicks while the screens change
@@ -11129,7 +11158,854 @@ function Start-LineUp {
     if (-not $wrong -and $script:Ui.TriplesSidesOff.IsChecked) { $script:TriplesSidesWas = $null }
     Set-TriplesJoined $false
     Update-TriplesHint
-    Show-TriplesNote $(if ($wrong) { $wrong } else { "Lined up: three times $($plan.Width) x $($plan.Height) at $($plan.Hz) Hz. $next" })
+    Show-TriplesNote $(if ($wrong) { $wrong } else { "Lined up: three times $($plan.Width) x $($plan.Height) at $($plan.Hz) Hz. $next".Trim() })
+}
+
+# ---- The setup wizard ----
+
+# The same questions as the triples screen, one at a time. It is only there for who wants it: everything it does goes
+# through the triples screen under it, so both always say the same.
+$WizardHeads = @{
+    Sim     = 'Which sim do you race on three screens?'
+    Screens = 'Which screen is where?'
+    Monitor = 'Which monitors do you have?'
+    Eyes    = 'How far are your eyes from the center screen?'
+    Angle   = 'At what angle do your side screens stand?'
+    After   = 'And when you are not racing?'
+    Done    = 'That is all Race Mode needs'
+}
+$script:NoteBox = $null             # where a box shows what the triples screen says, while that box is open
+
+$WizardXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Triples setup wizard" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="28,20">
+    <StackPanel Width="580">
+      <DockPanel LastChildFill="False">
+        <TextBlock Text="Triples setup wizard" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+        <TextBlock x:Name="StepText" DockPanel.Dock="Right" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <UniformGrid x:Name="Dots" Rows="1" Height="5" Margin="0,12,0,0"/>
+      <DockPanel Margin="0,16,0,0" MinHeight="30">
+        <StackPanel x:Name="Units" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="InchButton" Style="{DynamicResource Tab}" Content="inch" Height="28" MinWidth="0" Width="52" Padding="0" FontSize="12.5" Margin="0,0,6,0"/>
+          <Button x:Name="CmButton" Style="{DynamicResource Tab}" Content="cm" Height="28" MinWidth="0" Width="48" Padding="0" FontSize="12.5"/>
+        </StackPanel>
+        <TextBlock x:Name="Head" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid x:Name="Pages" MinHeight="330" Margin="0,8,0,0">
+        <StackPanel Uid="Sim">
+          <TextBlock Text="Tick yours. Race Mode then may change the screen settings of that sim, and only when you press your triples mode. What you have now is saved first, and comes back in your other modes." FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+          <DockPanel Margin="0,20,0,0">
+            <Button x:Name="LmuBrowse" Style="{DynamicResource Pill}" Content="Show where it is" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5"/>
+            <CheckBox x:Name="LmuTick" Style="{DynamicResource Tick}" Content="Le Mans Ultimate" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock x:Name="LmuFound" FontSize="13" TextWrapping="Wrap" Margin="2,5,0,0" Foreground="{DynamicResource Soft}"/>
+          <DockPanel Margin="0,16,0,0">
+            <Button x:Name="IrBrowse" Style="{DynamicResource Pill}" Content="Show where it is" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5"/>
+            <CheckBox x:Name="IrTick" Style="{DynamicResource Tick}" Content="iRacing" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock x:Name="IrFound" FontSize="13" TextWrapping="Wrap" Margin="2,5,0,0" Foreground="{DynamicResource Soft}"/>
+          <DockPanel Margin="0,26,0,0">
+            <Button x:Name="WhyButton" Style="{DynamicResource Pill}" Content="Surround or not?" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="JoinedText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Soft}"/>
+          </DockPanel>
+        </StackPanel>
+        <StackPanel Uid="Screens">
+          <TextBlock Text="Press the button and look at your three screens. They show 1 LEFT, 2 CENTER and 3 RIGHT. Wrong way around? You can swap them. Then Race Mode puts them level and gives them the same resolution and refresh rate." FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0">
+            <Border Width="120" Height="70" BorderBrush="{DynamicResource Soft}" BorderThickness="3"><TextBlock Text="1 LEFT" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <Border Width="120" Height="70" BorderBrush="{DynamicResource Lime}" BorderThickness="3" Margin="6,0"><TextBlock Text="2 CENTER" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <Border Width="120" Height="70" BorderBrush="{DynamicResource Soft}" BorderThickness="3"><TextBlock Text="3 RIGHT" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          </StackPanel>
+          <Button x:Name="LineUpButton" Style="{DynamicResource Pill}" Content="Line up my screens" Height="44" Width="260" HorizontalAlignment="Center" Margin="0,24,0,0"/>
+          <TextBlock x:Name="LinedText" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="0,16,0,0" Foreground="{DynamicResource Soft}"/>
+        </StackPanel>
+        <StackPanel Uid="Monitor">
+          <Canvas Width="420" Height="112" HorizontalAlignment="Center">
+            <Rectangle Canvas.Left="120" Canvas.Top="4" Width="172" Height="104" Stroke="{DynamicResource Soft}" StrokeThickness="2"/>
+            <Rectangle Canvas.Left="131" Canvas.Top="15" Width="150" Height="82" Stroke="{DynamicResource Soft}" StrokeThickness="2"/>
+            <Path Data="M133,95 L279,17" Stroke="{DynamicResource Lime}" StrokeThickness="2.5"/>
+            <Path Data="M281,56 H291" Stroke="{DynamicResource Lime}" StrokeThickness="5"/>
+            <Path Data="M292,56 H308" Stroke="{DynamicResource Soft}" StrokeThickness="1.5" StrokeDashArray="3 2"/>
+            <TextBlock Canvas.Left="150" Canvas.Top="28" Text="size" FontSize="13" Foreground="{DynamicResource Text}"/>
+            <TextBlock Canvas.Left="314" Canvas.Top="47" Text="bezel gap" FontSize="13" Foreground="{DynamicResource Text}"/>
+          </Canvas>
+          <TextBlock Text="Your monitor, all three the same" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,12,0,2"/>
+          <Grid><ComboBox x:Name="MonitorPick"/></Grid>
+          <DockPanel Margin="2,8,0,12" MinHeight="38">
+            <Button x:Name="MakerButton" Style="{DynamicResource Pill}" DockPanel.Dock="Right" Content="Use those" Height="28" MinWidth="0" Padding="12,0" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="MonitorFound" Foreground="{DynamicResource Text}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </DockPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Size of the picture, inches" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+              <Border x:Name="SizeFrame"><TextBox x:Name="SizeBox" MaxLength="6"/></Border>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock x:Name="GapLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+              <Border x:Name="GapFrame"><TextBox x:Name="GapBox" MaxLength="6"/></Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+        <StackPanel Uid="Eyes">
+          <TextBlock Text="Sit the way you race. Measure from your eyes to the middle of the center screen." FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+          <Canvas Width="420" Height="140" Margin="0,14,0,0" HorizontalAlignment="Center">
+            <Path Data="M150,12 H270" Stroke="{DynamicResource Soft}" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M139,18 L89,104 M281,18 L331,104" Stroke="{DynamicResource Soft}" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M210,22 V104" Stroke="{DynamicResource Lime}" StrokeThickness="3"/>
+            <Ellipse Canvas.Left="198" Canvas.Top="108" Width="24" Height="24" Fill="{DynamicResource Text}"/>
+            <TextBlock Canvas.Left="219" Canvas.Top="52" Text="this" FontSize="13" Foreground="{DynamicResource Text}"/>
+            <TextBlock Canvas.Left="230" Canvas.Top="111" Text="your eyes" FontSize="13" Foreground="{DynamicResource Text}"/>
+          </Canvas>
+          <StackPanel Width="280" Margin="0,18,0,0">
+            <TextBlock x:Name="EyesLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+            <Border x:Name="EyesFrame"><TextBox x:Name="EyesBox" MaxLength="6"/></Border>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Uid="Angle">
+          <Canvas Width="420" Height="142" HorizontalAlignment="Center">
+            <Path Data="M150,12 H270" Stroke="{DynamicResource Soft}" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M139,18 L89,104 M281,18 L331,104" Stroke="{DynamicResource Soft}" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M278,12 H346" Stroke="{DynamicResource Soft}" StrokeThickness="1.5" StrokeDashArray="4 3"/>
+            <Path Data="M332,12 A55,55 0 0 1 306,58" Stroke="{DynamicResource Lime}" StrokeThickness="3"/>
+            <TextBlock Canvas.Left="334" Canvas.Top="30" Text="angle" FontSize="13" Foreground="{DynamicResource Text}"/>
+            <Path Data="M86,118 H334 M94,113 L86,118 L94,123 M326,113 L334,118 L326,123" Stroke="{DynamicResource Lime}" StrokeThickness="2"/>
+            <TextBlock Canvas.Left="60" Canvas.Top="122" Width="300" TextAlignment="Center" Text="straight across" FontSize="13" Foreground="{DynamicResource Text}"/>
+          </Canvas>
+          <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Angle, degrees" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+              <Border x:Name="AngleFrame"><TextBox x:Name="AngleBox" MaxLength="6"/></Border>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="or" FontSize="14" Margin="14,0,14,10" VerticalAlignment="Bottom" Foreground="{DynamicResource Text}"/>
+            <StackPanel Grid.Column="2">
+              <TextBlock x:Name="AcrossLabel" Foreground="{DynamicResource Soft}" FontSize="12.5" Margin="2,0,0,2"/>
+              <Border x:Name="AcrossFrame"><TextBox x:Name="AcrossBox" MaxLength="6"/></Border>
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="No angle gauge? Take a tape measure. Measure in a straight line from the outer edge of the left screen to the outer edge of the right one, and Race Mode works out the angle." FontSize="13" TextWrapping="Wrap" Margin="2,10,0,0" Foreground="{DynamicResource Text}"/>
+          <TextBlock x:Name="AngleHint" FontSize="13" TextWrapping="Wrap" MinHeight="36" Margin="2,8,0,0" Foreground="{DynamicResource Soft}"/>
+          <DockPanel Margin="0,8,0,0">
+            <Button x:Name="AlignButton" Style="{DynamicResource Pill}" Content="Show lines" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Text="Do they stand straight? Lines across all three screens show it." FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,0,0" Foreground="{DynamicResource Text}"/>
+          </DockPanel>
+        </StackPanel>
+        <StackPanel Uid="After">
+          <TextBlock Text="What should your other modes do with the side screens? Your triples mode always turns them on." FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+          <Button x:Name="OffButton" Style="{DynamicResource Tab}" Content="Only the center screen: turn the sides off" Height="46" Width="400" Margin="0,34,0,0" HorizontalAlignment="Center"/>
+          <Button x:Name="OnButton" Style="{DynamicResource Tab}" Content="Leave my side screens as they are" Height="46" Width="400" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Uid="Done">
+          <StackPanel x:Name="Lines"/>
+          <DockPanel Margin="0,16,0,0">
+            <Button x:Name="FpsButton" Style="{DynamicResource Pill}" Content="FPS cap" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Text="Good to do once: an FPS cap, for a steady picture. This shows you how." FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+          </DockPanel>
+        </StackPanel>
+      </Grid>
+      <TextBlock x:Name="Say" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" MinHeight="38" Margin="0,10,0,0" Foreground="{DynamicResource Text}"/>
+      <DockPanel Margin="0,8,0,0" LastChildFill="False">
+        <Button x:Name="NoButton" Style="{DynamicResource Pill}" Height="42" MinWidth="0" Width="100" Content="Close" IsCancel="True"/>
+        <Button x:Name="NextButton" Style="{DynamicResource Primary}" DockPanel.Dock="Right" Height="42" MinWidth="0" Width="180" Content="Next" IsDefault="True"/>
+        <Button x:Name="BackButton" Style="{DynamicResource Pill}" DockPanel.Dock="Right" Height="42" MinWidth="0" Width="100" Margin="0,0,8,0" Content="Back"/>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+# The boxes of the wizard, each with the box on the triples screen it stands for.
+$WizardBoxes = [ordered]@{ SizeBox = 'TriplesSize'; GapBox = 'TriplesGap'; EyesBox = 'TriplesDistance'; AngleBox = 'TriplesAngle' }
+
+function New-StyledBox([string]$Xaml) {
+    $box = [System.Windows.Markup.XamlReader]::Parse($Xaml)
+    $box.Resources.MergedDictionaries.Add($script:Window.Resources)
+    $box.FontFamily = $script:Window.FontFamily
+    return $box
+}
+
+# The steps that make sense here. With Surround there is nothing to line up, and no side screens to turn off.
+function Get-WizardSteps {
+    $joined = [bool]$script:TriplesDraft.Surround
+    'Sim'
+    if (-not $joined) { 'Screens' }
+    'Monitor'; 'Eyes'; 'Angle'
+    if (-not $joined -and @(Get-TriplesSides).Count) { 'After' }
+    'Done'
+}
+
+# The angle that belongs to the distance straight across, from the outer edge of the left screen to that of the right
+# one. All in cm. $null when three of these screens cannot stand that far apart.
+function Get-AngleFromAcross($Set, [double]$Across, [double]$Width = 16, [double]$Height = 9) {
+    if ($null -eq $Set.Size -or $null -eq $Set.Gap) { return $null }
+    $one = (Get-PanelSize $Set.Size $Width $Height).Width * 100 + 2 * $Set.Gap
+    $part = ($Across / $one - 1) / 2
+    if ($part -lt -0.02 -or $part -gt 1.02) { return $null }
+    return [int][math]::Round([math]::Acos([math]::Max([double]0, [math]::Min([double]1, $part))) * 180 / [math]::PI)
+}
+
+# $true if nothing has to be lined up anymore: what the button would do is how it is now.
+function Test-LinedUp($List = @(Get-ScreenList)) {
+    $order = Get-RowOrder $List $script:TriplesDraft.Order
+    if (-not $order -or -not $order.Sure) { return $false }
+    $plan = Get-RowPlan $List $order.Ids 'best'
+    return [bool](-not $plan.Why -and $plan.Same)
+}
+
+# What the triples screen has now, in the boxes of the wizard.
+function Update-WizardBox($Box) {
+    $Box.Tag.Loading = $true
+    try {
+        foreach ($pair in @('LmuTick', 'TriplesAllow'), @('IrTick', 'TriplesIrAllow')) { $Box.FindName($pair[0]).IsChecked = [bool]$script:Ui[$pair[1]].IsChecked }
+        $Box.FindName('LmuFound').Text = $(if ($script:TriplesFile) { 'Found on this PC.' } else { 'Not found. Start LMU once and close it again, or show Race Mode where its settings file is.' })
+        $Box.FindName('IrFound').Text = $(if ($script:TriplesIrFile) { 'Found on this PC.' } else { 'Not found. Do you use it? Start it once on your monitor and close it again, or show Race Mode where its settings file is.' })
+        $Box.FindName('LmuBrowse').Visibility = $(if ($script:TriplesFile) { 'Collapsed' } else { 'Visible' })
+        $Box.FindName('IrBrowse').Visibility = $(if ($script:TriplesIrFile) { 'Collapsed' } else { 'Visible' })
+        $Box.FindName('JoinedText').Text = $(if ($script:TriplesDraft.Surround) { 'Windows sees one very wide screen, so NVIDIA Surround or Eyefinity is on. The wizard sets it up that way.' }
+            else { 'This sets it up without NVIDIA Surround. For these two sims that is the easier way.' })
+        foreach ($name in $WizardBoxes.Keys) {
+            $text = $script:Ui[$WizardBoxes[$name]].Text
+            if ($Box.FindName($name).Text -cne $text) { $Box.FindName($name).Text = $text }
+        }
+        $unit = $(if ($script:TriplesDraft.Cm) { 'cm' } else { 'inches' })
+        $Box.FindName('GapLabel').Text = "Bezel gap, $unit"
+        $Box.FindName('EyesLabel').Text = "From your eyes to the screen, $unit"
+        $Box.FindName('AcrossLabel').Text = "Straight across, $unit"
+        Set-BoxPick $Box.FindName('CmButton') $script:TriplesDraft.Cm
+        Set-BoxPick $Box.FindName('InchButton') (-not $script:TriplesDraft.Cm)
+        Set-BoxPick $Box.FindName('OffButton') ([bool]$script:Ui.TriplesSidesOff.IsChecked)
+        Set-BoxPick $Box.FindName('OnButton') (-not $script:Ui.TriplesSidesOff.IsChecked)
+        $pick = $Box.FindName('MonitorPick')
+        if (-not $pick.Items.Count) { foreach ($item in $script:Ui.TriplesMonitor.Items) { [void]$pick.Items.Add($item) } }
+        $pick.SelectedIndex = $script:Ui.TriplesMonitor.SelectedIndex
+        $Box.FindName('MonitorFound').Text = $script:Ui.TriplesFound.Text
+        $Box.FindName('MakerButton').Visibility = $script:Ui.TriplesMaker.Visibility
+        $hint = ''
+        $view = $script:TriplesView
+        $set = $script:TriplesDraft
+        if ($null -ne $set.Size -and $null -ne $set.Distance) {
+            $square = Get-SquareAngle $set $(if ($view.Why) { 16 } else { $view.One }) $(if ($view.Why) { 9 } else { $view.Height })
+            if ($square -le 90) { $hint = "At your distance, about $square degrees points the side screens straight at you. Fill in the angle they really have." }
+        }
+        if ($script:Ui.TriplesIrAllow.IsChecked -and $set.Angle -gt $IrMostAngle) { $hint += " iRacing goes up to $IrMostAngle degrees." }
+        $Box.FindName('AngleHint').Text = $hint.Trim()
+    } finally { $Box.Tag.Loading = $false }
+}
+
+# One line at the bottom of the wizard. '' clears it.
+function Set-WizardSay($Box, [string]$Text) { $Box.FindName('Say').Text = $Text }
+
+function Show-WizardStep($Box, [string]$Step) {
+    $job = $Box.Tag
+    $job.Step = $Step
+    $steps = @(Get-WizardSteps)
+    $at = [math]::Max(0, [array]::IndexOf($steps, $Step))
+    foreach ($page in $Box.FindName('Pages').Children) { $page.Visibility = $(if ($page.Uid -eq $Step) { 'Visible' } else { 'Hidden' }) }
+    $Box.FindName('Head').Text = $WizardHeads[$Step]
+    $Box.FindName('StepText').Text = "Step $($at + 1) of $($steps.Count)"
+    $dots = $Box.FindName('Dots')
+    $dots.Children.Clear()
+    foreach ($i in 0..($steps.Count - 1)) {
+        $dot = New-Object System.Windows.Controls.Border
+        $dot.Margin = New-Object System.Windows.Thickness($(if ($i) { 2 } else { 0 }), 0, $(if ($i -lt $steps.Count - 1) { 2 } else { 0 }), 0)
+        $dot.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, $(if ($i -le $at) { 'Lime' } else { 'Soft' }))
+        $dot.Opacity = $(if ($i -le $at) { 1 } else { 0.35 })
+        [void]$dots.Children.Add($dot)
+    }
+    $Box.FindName('Units').Visibility = $(if ('Monitor', 'Eyes', 'Angle' -contains $Step) { 'Visible' } else { 'Collapsed' })
+    $Box.FindName('BackButton').Visibility = $(if ($at) { 'Visible' } else { 'Hidden' })
+    $next = 'Next'
+    if ($Step -eq 'Screens') {
+        $job.Lined = Test-LinedUp
+        $Box.FindName('LinedText').Text = $(if ($job.Lined) { 'They are lined up now. Not sure they are the right way around? Press the button to see.' } else { 'Side screens that are off are turned on for it. Nothing changes until you say that they are right.' })
+        if (-not $job.Lined) { $next = 'Skip for now' }
+    } elseif ($Step -eq 'Done') {
+        $next = 'Save and finish'
+        $lines = $Box.FindName('Lines')
+        $lines.Children.Clear()
+        foreach ($line in @(Get-WizardLines $job)) { [void]$lines.Children.Add((New-GuideLine $line)) }
+    }
+    $Box.FindName('NextButton').Content = $next
+    Update-WizardBox $Box
+    Set-WizardSay $Box ''
+    $first = @{ Eyes = 'EyesBox'; Angle = 'AngleBox' }[$Step]
+    if ($first) { [void]$Box.FindName($first).Focus(); $Box.FindName($first).SelectAll() } else { [void]$Box.FindName('NextButton').Focus() }
+}
+
+# What it comes down to, for the last step.
+function Get-WizardLines($Job) {
+    [void](Read-TriplesBoxes)
+    $set = $script:TriplesDraft
+    $unit = $(if ($set.Cm) { 'cm' } else { 'inch' })
+    $sims = @($(if ($script:Ui.TriplesAllow.IsChecked) { 'Le Mans Ultimate' }), $(if ($script:Ui.TriplesIrAllow.IsChecked) { 'iRacing' }) | Where-Object { $_ })
+    "+ Sim: $($sims -join ' and ')"
+    if ($set.Surround) { "+ Screens: joined by Surround or Eyefinity, $($script:TriplesView.Width) x $($script:TriplesView.Height)" }
+    elseif (Test-LinedUp) { "+ Screens: lined up, $($script:TriplesView.Width) x $($script:TriplesView.Height) together" }
+    else { '- Screens: not lined up yet. Go back and press Line up my screens, or do it later on the triples screen.' }
+    "+ Yours: $([math]::Round($set.Size, 1)) inch screens, eyes $([math]::Round($set.Distance / (Get-TriplesUnit 'Distance'), 1)) $unit away, sides at $([math]::Round($set.Angle, 1)) degrees, $([math]::Round($set.Gap / (Get-TriplesUnit 'Gap'), 2)) $unit bezel"
+    $names = @(Get-PickedTriplesModes)
+    $name = $(if ($names -contains '+') { 'Triples' } elseif ($names.Count) { Get-FreeName $script:Drafts[$names[0]].Name @() } else { 'your triples mode' })
+    if ($names -contains '+') { '+ Race Mode makes a new mode called Triples, with an icon on your desktop' } elseif ($names.Count) { "+ Mode: $name" }
+    if (-not $set.Surround -and $script:Ui.TriplesSidesOff.IsChecked) { '+ In your other modes only the center screen is on' }
+    'To race, after you press Save and finish:'
+    "1. Press $name on the main screen, then start your sim."
+    '2. Done racing? Close the sim and press Back to normal screen.'
+    '3. Is something not right? Setup, Configure triples, Check my triples tells you what, and can fix most of it.'
+}
+
+# The modes that are ticked on the triples screen. '+' is the new one.
+function Get-PickedTriplesModes { return @($script:Ui.TriplesModes.Children | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid }) }
+
+# What has to be done before the next step, or ''.
+function Get-WizardProblem([string]$Step) {
+    $lmu = [bool]$script:Ui.TriplesAllow.IsChecked
+    $iracing = [bool]$script:Ui.TriplesIrAllow.IsChecked
+    if ($Step -eq 'Sim') {
+        if (-not $lmu -and -not $iracing) { return 'Tick the sim you race first. One is enough.' }
+        if ($lmu -and -not $script:TriplesFile) { return "LMU's settings file was not found. Start LMU once and close it, then open this wizard again. Or press Show where it is." }
+        if ($iracing -and -not $script:TriplesIrFile) { return "iRacing's settings file was not found. Start iRacing once on your monitor and close it, then open this wizard again. Or press Show where it is." }
+        $problem = $(if ($lmu) { Get-LmuIniProblem $script:TriplesFile })
+        if (-not $problem -and $iracing) { $problem = Get-IrProblem $script:TriplesIrFile }
+        return "$problem"
+    }
+    $parts = @{ Monitor = @('Size', 'Gap'); Eyes = @('Distance'); Angle = @('Angle') }[$Step]
+    if ($parts) {
+        [void](Read-TriplesBoxes)
+        foreach ($part in $parts) { if ($null -eq $script:TriplesDraft[$part]) { return (Get-TriplesWrong $part) } }
+    }
+    if ($Step -eq 'Done' -and -not @(Get-PickedTriplesModes).Count) { return "You have $MaxModes modes, and there is no room for a new one. Close this wizard and tick one of yours under Use three screens in." }
+    return ''
+}
+
+# One step on or back.
+function Step-Wizard($Box, [int]$By) {
+    $job = $Box.Tag
+    if ($By -gt 0) {
+        $why = Get-WizardProblem $job.Step
+        if ($why) { Set-WizardSay $Box $why; return }
+        if ($job.Step -eq 'Done') { $job.Go = $true; $Box.Close(); return }
+    }
+    $steps = @(Get-WizardSteps)
+    $at = [array]::IndexOf($steps, $job.Step)
+    Show-WizardStep $Box $steps[[math]::Max(0, [math]::Min($steps.Count - 1, $at + $By))]
+}
+
+# Does something of the triples screen, and shows what it says in the box that is open.
+function Invoke-InBox($Box, $Action) {
+    $script:NoteBox = $Box.FindName('Say')
+    $script:NoteBox.Text = 'One moment...'
+    $Box.Content.IsEnabled = $false
+    try { & $Action } finally {
+        $Box.Content.IsEnabled = $true
+        $script:NoteBox = $null
+    }
+    if ($Box.FindName('Say').Text -eq 'One moment...') { $Box.FindName('Say').Text = '' }
+}
+
+# After another main screen the box can be left on a side screen.
+function Set-BoxCenter($Box) {
+    $room = [System.Windows.SystemParameters]::WorkArea
+    $Box.Left = $room.X + ($room.Width - $Box.ActualWidth) / 2
+    $Box.Top = $room.Y + ($room.Height - $Box.ActualHeight) / 2
+}
+
+function Start-WizardLineUp($Box) {
+    $script:TriplesSaid = ''
+    Invoke-InBox $Box { Start-LineUp }
+    $said = $script:TriplesSaid
+    if ($Box.IsVisible) { Set-BoxCenter $Box }
+    Show-WizardStep $Box 'Screens'
+    Set-WizardSay $Box $said
+}
+
+# Measured straight across: the angle follows.
+function Read-WizardAcross($Box) {
+    $number = Read-TypedNumber $Box.FindName('AcrossBox').Text
+    $Box.Tag.Across = $null
+    Set-WizardSay $Box ''
+    if ($null -eq $number) { return }
+    $across = $number * (Get-TriplesUnit 'Distance')
+    [void](Read-TriplesBoxes)
+    $view = $script:TriplesView
+    $angle = Get-AngleFromAcross $script:TriplesDraft $across $(if ($view.Why) { 16 } else { $view.One }) $(if ($view.Why) { 9 } else { $view.Height })
+    if ($null -eq $angle) { Set-WizardSay $Box 'Three screens of this size cannot stand that far apart. Measure from outer edge to outer edge, and check their size on the step before.'; return }
+    $Box.Tag.Across = $across
+    $script:Ui.TriplesAngle.Text = "$angle"
+    Update-WizardBox $Box
+    Set-WizardSay $Box "That makes $angle degrees."
+}
+
+function Set-WizardUnit($Box, [bool]$Cm) {
+    Set-TriplesUnit $Cm
+    Update-WizardBox $Box
+    $Box.Tag.Loading = $true
+    try { $Box.FindName('AcrossBox').Text = $(if ($null -ne $Box.Tag.Across) { ([math]::Round($Box.Tag.Across / (Get-TriplesUnit 'Distance'), 1)).ToString('0.#') } else { '' }) } finally { $Box.Tag.Loading = $false }
+}
+
+# The box, not yet shown.
+function New-WizardBox {
+    $box = New-StyledBox $WizardXaml
+    $box.Tag = @{ Step = 'Sim'; Go = $false; Loading = $false; Lined = $false; Across = $null }
+    $border = [System.Windows.Controls.Border]
+    $field = [System.Windows.Controls.TextBox]
+    foreach ($name in 'Size', 'Gap', 'Eyes', 'Angle', 'Across') {
+        Copy-Look $script:Ui.TriplesFrame1 $box.FindName("${name}Frame") ($border::BackgroundProperty, $border::BorderBrushProperty, $border::BorderThicknessProperty, $border::CornerRadiusProperty, $border::HeightProperty, $border::PaddingProperty)
+        Copy-Look $script:Ui.TriplesSize $box.FindName("${name}Box") ($field::BackgroundProperty, $field::BorderThicknessProperty, $field::ForegroundProperty, $field::CaretBrushProperty, $field::VerticalAlignmentProperty)
+    }
+    $box.FindName('NextButton').Add_Click({ Invoke-Safely { Step-Wizard ([System.Windows.Window]::GetWindow($this)) 1 } })
+    $box.FindName('BackButton').Add_Click({ Invoke-Safely { Step-Wizard ([System.Windows.Window]::GetWindow($this)) -1 } })
+    $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
+    $box.FindName('LmuTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
+    $box.FindName('IrTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesIrAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
+    $box.FindName('LmuBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-LmuIni }; Update-WizardBox $own } })
+    $box.FindName('IrBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-IrIni }; Update-WizardBox $own } })
+    $box.FindName('WhyButton').Add_Click({ Invoke-Safely { Show-TriplesGuide 'Choose' } })
+    $box.FindName('FpsButton').Add_Click({ Invoke-Safely { Show-TriplesGuide 'Fps' } })
+    $box.FindName('LineUpButton').Add_Click({ Invoke-Safely { Start-WizardLineUp ([System.Windows.Window]::GetWindow($this)) } })
+    $box.FindName('AlignButton').Add_Click({ Invoke-Safely { Set-WizardSay ([System.Windows.Window]::GetWindow($this)) (Show-Alignment) } })
+    $box.FindName('InchButton').Add_Click({ Invoke-Safely { Set-WizardUnit ([System.Windows.Window]::GetWindow($this)) $false } })
+    $box.FindName('CmButton').Add_Click({ Invoke-Safely { Set-WizardUnit ([System.Windows.Window]::GetWindow($this)) $true } })
+    $box.FindName('MakerButton').Add_Click({ Invoke-Safely { $picked = Get-PickedMonitor; if ($picked) { Use-MonitorNumbers $picked }; Update-WizardBox ([System.Windows.Window]::GetWindow($this)) } })
+    $box.FindName('OffButton').Add_Click({ Invoke-Safely { $script:Ui.TriplesSidesOff.IsChecked = $true; Update-WizardBox ([System.Windows.Window]::GetWindow($this)) } })
+    $box.FindName('OnButton').Add_Click({ Invoke-Safely { $script:Ui.TriplesSidesOff.IsChecked = $false; Update-WizardBox ([System.Windows.Window]::GetWindow($this)) } })
+    $box.FindName('MonitorPick').Add_SelectionChanged({ Invoke-Safely {
+        $own = [System.Windows.Window]::GetWindow($this)
+        if (-not $own -or $own.Tag.Loading -or $this.SelectedIndex -lt 0) { return }
+        $script:Ui.TriplesMonitor.SelectedIndex = $this.SelectedIndex
+        Update-WizardBox $own
+    } })
+    foreach ($name in $WizardBoxes.Keys) {
+        $box.FindName($name).Add_TextChanged({ Invoke-Safely {
+            $own = [System.Windows.Window]::GetWindow($this)
+            if (-not $own -or $own.Tag.Loading) { return }
+            $script:Ui[$WizardBoxes[$this.Name]].Text = $this.Text
+            Set-WizardSay $own ''
+            # The distance across belongs to the angle it gave, and to that size.
+            if ($this.Name -ne 'EyesBox' -and $null -ne $own.Tag.Across) { $own.Tag.Across = $null; $own.Tag.Loading = $true; try { $own.FindName('AcrossBox').Text = '' } finally { $own.Tag.Loading = $false } }
+            Update-WizardBox $own
+        } })
+    }
+    $box.FindName('AcrossBox').Add_TextChanged({ Invoke-Safely {
+        $own = [System.Windows.Window]::GetWindow($this)
+        if ($own -and -not $own.Tag.Loading) { Read-WizardAcross $own }
+    } })
+    # Not halfway while the screens change.
+    $box.Add_Closing({ if ($script:Busy) { $_.Cancel = $true } })
+    Initialize-Dialog @('NextButton', 'BackButton', 'NoButton', 'LmuBrowse', 'IrBrowse', 'WhyButton', 'FpsButton', 'LineUpButton', 'AlignButton', 'InchButton', 'CmButton', 'MakerButton', 'OffButton', 'OnButton' | ForEach-Object { $box.FindName($_) })
+    foreach ($name in 'LmuBrowse', 'IrBrowse', 'WhyButton', 'FpsButton', 'LineUpButton', 'AlignButton', 'MakerButton') { Copy-Look $script:Ui.BackupButton $box.FindName($name) @([System.Windows.Controls.Control]::BackgroundProperty) }
+    Show-WizardStep $box 'Sim'
+    $box.Add_Loaded({ try { Set-BoxFit $this } catch { } })
+    return $box
+}
+
+# $true when it was gone through to the end.
+function Read-Wizard {
+    $box = New-WizardBox
+    try { Show-OnTop $box } finally { Close-Alignment }
+    return [bool]$box.Tag.Go
+}
+
+# "Setup wizard".
+function Show-Wizard {
+    # It goes by what Windows shows now.
+    Set-TriplesJoined (Test-JoinedScreen @(Get-ScreenList))
+    Update-TriplesHint
+    if (-not (Read-Wizard)) { Show-TriplesNote 'The wizard is closed and nothing is saved yet. What you filled in is here. Go on with it, or open the wizard again.'; return }
+    Close-TriplesPage
+    if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { return }          # it says there what is missing
+    Save-Setup
+}
+
+# ---- Lines across the three screens ----
+
+# To put the screens themselves straight on their stand, and to see whether their colors look the same.
+$AlignXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Lines across your screens" Width="800" Height="450" WindowStyle="None" ResizeMode="NoResize" Topmost="True"
+        ShowInTaskbar="False" ShowActivated="False" Background="#101010" Cursor="Hand">
+  <Viewbox Stretch="Fill">
+    <Grid x:Name="Sheet" Width="1600" Height="900" Background="#101010">
+      <Grid x:Name="Ruler"/>
+      <TextBlock x:Name="Word" FontFamily="Segoe UI" FontSize="40" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,112,0,0"/>
+      <Border x:Name="Help" Background="#101010" BorderBrush="#808080" BorderThickness="2" Padding="34,20" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,262,0,0" Width="960">
+        <StackPanel>
+          <TextBlock FontFamily="Segoe UI" FontSize="25" Foreground="#FFFFFF" TextWrapping="Wrap" Text="1.  Raise, lower or tilt your side screens until every line runs on from one screen to the next."/>
+          <TextBlock FontFamily="Segoe UI" FontSize="25" Foreground="#FFFFFF" TextWrapping="Wrap" Margin="0,10,0,0" Text="2.  Sit the way you race and turn both side screens to the same angle."/>
+          <TextBlock FontFamily="Segoe UI" FontSize="25" Foreground="#FFFFFF" TextWrapping="Wrap" Margin="0,10,0,0" Text="3.  Does the row of colors look different on one? Give all three the same picture mode, brightness and color in the menu of the monitor itself."/>
+        </StackPanel>
+      </Border>
+      <TextBlock FontFamily="Segoe UI" FontSize="22" Foreground="#C8C8C8" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,632,0,0" Text="Click anywhere or press Esc to close"/>
+      <UniformGrid x:Name="Colors" Rows="1" Height="110" VerticalAlignment="Bottom"/>
+    </Grid>
+  </Viewbox>
+</Window>
+'@
+$script:AlignWindows = @()
+# How high each line is, its color, and its letter: so that nobody has to go by the color alone.
+$AlignLines = @(80, '#FF5A5A', 'A'), @(220, '#FFC83C', 'B'), @(600, '#FFFFFF', 'C'), @(700, '#50C8FF', 'D')
+$AlignColors = '#303030', '#707070', '#B0B0B0', '#FFFFFF', '#D8A080', '#C03030', '#30A040', '#3060D0'
+
+function Close-Alignment {
+    $all = @($script:AlignWindows)
+    $script:AlignWindows = @()
+    foreach ($box in $all) { try { $box.Close() } catch { } }
+}
+
+function New-AlignBox([int]$Place, [double]$Width, [double]$Height) {
+    $box = [System.Windows.Markup.XamlReader]::Parse($AlignXaml)
+    # The same shape as the screen, so that the words are not stretched.
+    $box.FindName('Sheet').Width = [math]::Round(900 * $Width / [math]::Max([double]1, $Height))
+    $box.FindName('Word').Text = ('LEFT', 'CENTER', 'RIGHT')[$Place]
+    if ($Place -ne 1) { $box.FindName('Help').Visibility = 'Hidden' }
+    $paint = New-Object System.Windows.Media.BrushConverter
+    foreach ($line in $AlignLines) {
+        $bar = New-Object System.Windows.Shapes.Rectangle
+        $bar.Height = 4
+        $bar.VerticalAlignment = 'Top'
+        $bar.Margin = New-Object System.Windows.Thickness(0, ($line[0] - 2), 0, 0)
+        $bar.Fill = $paint.ConvertFromString($line[1])
+        [void]$box.FindName('Ruler').Children.Add($bar)
+        foreach ($side in 'Left', 'Right') {
+            $letter = New-Object System.Windows.Controls.TextBlock
+            $letter.Text = $line[2]
+            $letter.FontFamily = 'Segoe UI'
+            $letter.FontSize = 26
+            $letter.FontWeight = 'Bold'
+            $letter.Foreground = $paint.ConvertFromString($line[1])
+            $letter.HorizontalAlignment = $side
+            $letter.VerticalAlignment = 'Top'
+            $letter.Margin = New-Object System.Windows.Thickness(18, ($line[0] + 2), 18, 0)
+            [void]$box.FindName('Ruler').Children.Add($letter)
+        }
+    }
+    foreach ($color in $AlignColors) {
+        $block = New-Object System.Windows.Controls.Border
+        $block.Background = $paint.ConvertFromString($color)
+        [void]$box.FindName('Colors').Children.Add($block)
+    }
+    $box.Add_MouseDown({ try { Close-Alignment } catch { } })
+    $box.Add_KeyDown({ try { if ('Escape', 'Return', 'Space' -contains "$($_.Key)") { Close-Alignment } } catch { } })
+    $box.Add_Closed({ try { Close-Alignment } catch { } })
+    return $box
+}
+
+# Fills all three screens with it. Returns '' or why that cannot be done.
+function Show-Alignment {
+    Close-Alignment
+    $list = @(Get-ScreenList)
+    $spots = @()
+    if (Test-JoinedScreen $list) {
+        $wide = @($list | Where-Object { $_.Active -and $_.Main })[0]
+        $each = [int][math]::Floor($wide.Width / 3)
+        foreach ($i in 0..2) { $spots += @{ X = $wide.X + $i * $each; Y = $wide.Y; Width = $each; Height = $wide.Height } }
+    } else {
+        $order = Get-RowOrder $list $script:TriplesDraft.Order
+        if (-not $order) { return 'All three screens have to be on for this. Press Line up my screens first.' }
+        foreach ($id in $order.Ids) { $screen = @($list | Where-Object { $_.Id -eq $id })[0]; $spots += @{ X = $screen.X; Y = $screen.Y; Width = $screen.Width; Height = $screen.Height } }
+    }
+    # The center one last, because that one gets the keys.
+    foreach ($i in 0, 2, 1) {
+        $box = New-AlignBox $i $spots[$i].Width $spots[$i].Height
+        $script:AlignWindows += $box
+        $box.Show()
+        [RaceScreens]::Cover((New-Object System.Windows.Interop.WindowInteropHelper($box)).Handle, $spots[$i].X, $spots[$i].Y, $spots[$i].Width, $spots[$i].Height)
+    }
+    [void]$box.Activate()
+    [void]$box.Focus()
+    return ''
+}
+
+# ---- Check my triples ----
+
+# Mark = 'ok', 'bad' or 'info'. Fix = what its button does, '' for no button.
+function New-CheckRow([string]$Mark, [string]$Text, [string]$More = '', [string]$Fix = '', [string]$Button = 'Fix it') {
+    return @{ Mark = $Mark; Text = $Text; More = $More; Fix = $Fix; Button = $Button }
+}
+
+function Get-TriplesModeList { return @($ModeNames | Where-Object { $Screens[$_].Triples -and -not $Screens[$_].Headset }) }
+
+# Whether the triples screen has something that was not saved.
+function Test-TriplesUnsaved {
+    if ($script:Ui.TriplesPage.Visibility -ne 'Visible') { return $false }
+    if ($script:TriplesLined) { return $true }
+    $set = $script:Triples
+    $draft = $script:TriplesDraft
+    if ([bool]$script:Ui.TriplesAllow.IsChecked -ne $set.Allow -or [bool]$script:Ui.TriplesIrAllow.IsChecked -ne $set.IrAllow -or $draft.Surround -ne $set.Surround) { return $true }
+    if ($set.Allow -and -not $set.Surround -and [bool]$script:Ui.TriplesBorder.IsChecked -ne $set.Border) { return $true }
+    [void](Read-TriplesBoxes)
+    foreach ($part in 'Size', 'Distance', 'Angle', 'Gap') {
+        if (($null -eq $draft[$part]) -ne ($null -eq $set[$part]) -or [math]::Abs([double]$draft[$part] - [double]$set[$part]) -gt 0.02) { return $true }
+    }
+    return $false
+}
+
+# The three screens of a view, from left to right.
+function Get-ViewScreens($List, $View) { return @($List | Where-Object { $_.Active -and ($_.Main -or $View.Sides -contains $_.Id) } | Sort-Object -Property X) }
+
+# Everything that has to be right before you race, one row for each. Changes nothing.
+function Get-TriplesCheck {
+    $set = $script:Triples
+    $modes = @(Get-TriplesModeList)
+    if (-not (Test-TriplesOn $set) -or -not $modes.Count) {
+        New-CheckRow 'bad' 'Triples are not set up yet' $(if (Test-TriplesUnsaved) { 'What you filled in here is not saved yet. Press Close, then Done, then Save. Or let the wizard do it.' } else { 'The setup wizard walks you through it, one step at a time.' }) 'Wizard' 'Setup wizard'
+        return
+    }
+    if (Test-TriplesUnsaved) { New-CheckRow 'info' 'You changed something here that is not saved yet' 'This goes by what was saved. To keep your changes: press Close, then Done, then Save.' }
+    $list = @(Get-ScreenList)
+    $last = Get-LastMode
+    $on = ($modes -contains $last -and -not (Test-ScreenOnly))
+    $game = [bool](Get-RunningGame)
+    if ($on) { New-CheckRow 'ok' "$($Screens[$last].Name) is on" }
+    elseif ($game) { New-CheckRow 'bad' 'Your triples mode is not on' "Close the game, press $($Screens[$modes[0]].Name) on the main screen, then start the game again." }
+    else { New-CheckRow 'bad' 'Your triples mode is not on now' 'Your sims only get three screens in that mode. The rest is checked once it is on.' 'Start' 'Start it' }
+
+    # The screens.
+    $view = @{ Why = 'not on' }
+    if ($set.Surround) {
+        $view = Get-TripleView $list $true
+        if ($view.Why) { New-CheckRow 'bad' 'NVIDIA Surround or Eyefinity is not on' 'Turn it on first. Do you not use it? Pick Without Surround on the triples screen.' 'Nvidia' 'Show me' }
+        else { New-CheckRow 'ok' "Surround or Eyefinity is on: $($view.Width) x $($view.Height)" }
+    } elseif (Test-JoinedScreen $list) {
+        New-CheckRow 'bad' 'NVIDIA Surround or Eyefinity is on' 'Race Mode is set up to go without it. Turn it off, or pick NVIDIA Surround or Eyefinity on the triples screen.' 'Nvidia' 'Show me'
+    } elseif ($list.Count -lt 3) {
+        New-CheckRow 'bad' "Windows sees $($list.Count) screen$(if ($list.Count -ne 1) { 's' })" 'Check that all three are plugged into your graphics card and switched on.'
+    } elseif (-not $on) {
+        New-CheckRow 'ok' 'Race Mode sees your three screens'
+    } else {
+        $view = Get-TripleView $list $false
+        $fix = $(if ($game) { '' } else { 'LineUp' })
+        if (@($list | Where-Object { $_.Shared }).Count) { New-CheckRow 'bad' 'Your screens are duplicated' 'Press Windows key + P and choose Extend.' }
+        elseif ($view.Why) { New-CheckRow 'bad' 'Your three screens are not side by side' ($view.Why -replace ' Press Line up my screens.*\z', '') $fix 'Line up' }
+        else {
+            New-CheckRow 'ok' "Three screens side by side: $($view.Width) x $($view.Height)"
+            if (-not $view.Middle) { New-CheckRow 'bad' 'Your center screen is not your main screen' '' $fix 'Line up' }
+            if (-not $view.Even) { New-CheckRow 'bad' 'Your screens are not level in Windows' 'The picture can be cut off at the top or bottom of one.' $fix 'Line up' }
+            elseif ($view.Middle) { New-CheckRow 'ok' 'Level, with the center one as your main screen' }
+            $rates = @(Get-ViewScreens $list $view | ForEach-Object { Get-ScreenRate $_ })
+            $spread = $rates | Measure-Object -Maximum -Minimum
+            if ($spread.Maximum - $spread.Minimum -le 1) { New-CheckRow 'ok' "All three run at $($spread.Maximum) Hz" }
+            else { New-CheckRow 'bad' 'Your screens do not run at the same refresh rate' "Left, center and right: $($rates -join ', ') Hz." $fix 'Line up' }
+        }
+    }
+
+    $ready = ($on -and -not $view.Why)
+    if ($set.Allow) { Get-LmuCheck $view $ready }
+    if ($set.IrAllow) { Get-IrCheck $view $ready $game }
+    New-CheckRow 'info' 'FPS cap: Race Mode cannot see that one' 'Did you set it in the NVIDIA Control Panel? It keeps the picture steady.' 'Fps' 'Show me'
+}
+
+function Get-LmuCheck($View, [bool]$Ready) {
+    $file = Find-LmuIni
+    if (-not $file) { New-CheckRow 'bad' "LMU's settings file was not found" 'Start LMU once and close it, or show Race Mode where the file is.' 'File' 'Show it'; return }
+    if (-not $Ready) { New-CheckRow 'ok' "LMU's settings file is there"; return }
+    try { $now = (Read-LmuIni $file).Values } catch { New-CheckRow 'bad' "LMU's settings file cannot be read" (Get-PlainReason $_); return }
+    $open = [bool]@(Get-LmuProcess).Count
+    # LMU writes its own settings back when it closes, so nothing is changed under it.
+    $fix = $(if ($open) { '' } else { 'Lmu' })
+    $size = "$($View.Width) x $($View.Height)"
+    $has = "$($now.VideoResW) x $($now.VideoResH)"
+    $how = 'In LMU: Settings, Graphics.'
+    if ($has -eq $size) { New-CheckRow 'ok' "LMU's resolution is $size" }
+    else { New-CheckRow 'bad' "LMU's resolution is $has" "It should be $size.$(if ($open) { " $how Or close LMU and check again." })" $fix }
+    if (-not $View.Surround) {
+        if ($now.WindowedMode -eq '1') { New-CheckRow 'ok' 'LMU runs Windowed' }
+        else { New-CheckRow 'bad' "LMU is on $(if ($now.Borderless -eq '1') { 'Borderless' } else { 'full screen' })" "Without Surround it should be Windowed, or the picture is squashed or on one screen.$(if ($open) { " $how Or close LMU and check again." })" $fix }
+    }
+    if ($now.SubViews -ne '0') { New-CheckRow 'ok' 'Multiview is on in LMU' }
+    else { New-CheckRow 'bad' 'Multiview is off in LMU' "Your side screens look stretched without it.$(if ($open) { " $how Or close LMU and check again." })" $fix }
+    if (-not $open) { New-CheckRow 'info' 'LMU is closed' 'Check once more with LMU open, to see if its window fills all three screens.'; return }
+    $window = Get-LmuWindow
+    if (-not $window) { New-CheckRow 'info' 'LMU is open, but its window is not there yet' 'Check again in a moment.'; return }
+    # With a border the window is a little larger than the picture in it.
+    if ([math]::Abs($window.Width - $View.Width) -gt 60 -or [math]::Abs($window.X - $View.X) -gt 60 -or [math]::Abs($window.Height - $View.Height) -gt 120) {
+        New-CheckRow 'bad' "LMU's window does not fill your three screens" "It is $($window.Width) x $($window.Height). In LMU, go to Settings, Graphics: Windowed, $size, Multiview on, then Apply."
+    } else { New-CheckRow 'ok' "LMU's window fills your three screens" }
+    if ($window.Framed -and -not $View.Surround) { New-CheckRow 'info' "LMU's window has a border" $(if ($script:Triples.Border) { 'Close this box and press your triples mode once more to take it off.' } else { 'Does it bother you? Tick Take the border off LMU''s window on the triples screen.' }) }
+}
+
+function Get-IrCheck($View, [bool]$Ready, [bool]$Game) {
+    $file = Find-IrFile
+    if (-not $file) { New-CheckRow 'bad' "iRacing's settings file was not found" 'Start iRacing once on your monitor and close it, or show Race Mode where the file is.' 'IrFile' 'Show it'; return }
+    if (-not $Ready) { New-CheckRow 'ok' "iRacing's settings file is there"; return }
+    try { $now = (Read-IrFiles $file).Values } catch { New-CheckRow 'bad' "iRacing's settings file cannot be read" (Get-PlainReason $_); return }
+    if (Test-IrIn $now $View) { New-CheckRow 'ok' "iRacing is set for three screens, $($View.Width) x $($View.Height)" }
+    else { New-CheckRow 'bad' 'iRacing is not set for your three screens' $(if ($Game) { 'Close the game and check again.' } else { 'Is the iRacing window open? Then it is closed and opened again for this.' }) $(if ($Game) { '' } else { 'Ir' }) }
+}
+
+# Only what the check looks at. What you fine-tuned in LMU for the three views stays.
+function Repair-LmuTriples {
+    if (@(Get-LmuProcess).Count) { return }
+    Enter-LmuTriples
+    $view = Get-TripleView
+    $file = Find-LmuIni
+    if ($view.Why -or -not $file) { return }
+    $now = Read-LmuIni $file
+    $want = Get-TriplesValues $script:Triples $view
+    $new = [ordered]@{}
+    foreach ($key in $now.Values.Keys) { $new[$key] = $now.Values[$key] }
+    $keys = @('VideoResW', 'VideoResH', 'CustomVidRes')
+    if (-not $view.Surround) { $keys += 'WindowedMode', 'Borderless' }
+    if ($now.Values.SubViews -eq '0') { $keys += 'SubViews', 'UseSubViewParams' }
+    foreach ($key in $keys) { if ($new.Contains($key) -and $want.Contains($key)) { $new[$key] = $want[$key] } }
+    $next = Set-LmuScreen $now.Text $new
+    if ($next -ceq $now.Text) { return }
+    [void](Read-LmuScreen $next)
+    Backup-LmuFile $file
+    Write-LmuIni $file $now.Encoding.GetBytes($next)
+    Write-Log "LMU triples: set right again, $($view.Width) x $($view.Height), $(if ($view.Surround) { 'with Multiview' } else { 'Windowed, with Multiview' })"
+}
+
+# The way a triples mode does it, and if that is not enough it asks you.
+function Repair-TriplesRow {
+    $list = @(Get-ScreenList)
+    $order = Get-RowOrder $list
+    $id = Get-LastMode
+    if ($order -and $order.Sure -and $Screens[$id] -and @($list | Where-Object { $_.Main -and $_.Id -eq $order.Ids[1] }).Count) {
+        $script:Busy = $true          # not closed halfway
+        try { Set-TriplesRow $Screens[$id] -Always; Update-StartMenu } finally { $script:Busy = $false }
+        if (-not @(Get-TriplesCheck | Where-Object { $_.Fix -eq 'LineUp' }).Count) { return }
+    }
+    Start-LineUp
+}
+
+$CheckXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Check my triples" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,20">
+    <StackPanel Width="560">
+      <TextBlock Text="Check my triples" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+      <TextBlock x:Name="Total" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Margin="0,6,0,4" Foreground="{DynamicResource Lime}"/>
+      <ScrollViewer MaxHeight="500" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Rows"/></ScrollViewer>
+      <TextBlock x:Name="Say" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" MinHeight="20" Margin="0,12,0,0" Foreground="{DynamicResource Text}"/>
+      <DockPanel Margin="0,10,0,0" LastChildFill="False">
+        <Button x:Name="AgainButton" Style="{DynamicResource Pill}" Height="42" MinWidth="0" Width="130" Content="Check again"/>
+        <Button x:Name="AlignButton" Style="{DynamicResource Pill}" Height="42" MinWidth="0" Width="220" Margin="8,0,0,0" Content="Lines across my screens"/>
+        <Button x:Name="NoButton" Style="{DynamicResource Primary}" DockPanel.Dock="Right" Height="42" MinWidth="0" Width="130" Content="Close" IsCancel="True"/>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+function Add-CheckLine($Box, $Row) {
+    $line = New-Object System.Windows.Controls.DockPanel
+    $line.Margin = New-Object System.Windows.Thickness(0, 9, 4, 0)
+    $sign = New-GuideText $(@{ ok = [string][char]0x2713; bad = [string][char]0x2717; info = 'i' }[$Row.Mark]) 16
+    $sign.FontFamily = 'Segoe UI Symbol'
+    $sign.FontWeight = 'Bold'
+    $sign.Width = 28
+    $sign.VerticalAlignment = 'Top'
+    # Green and red in every style, readable on dark and on light.
+    if ($Row.Mark -eq 'ok') { $sign.Foreground = '#2FA84F' } elseif ($Row.Mark -eq 'bad') { $sign.Foreground = '#E5484D' } else { $sign.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'Soft') }
+    [void]$line.Children.Add($sign)
+    if ($Row.Fix) {
+        $button = New-Object System.Windows.Controls.Button
+        $button.Style = $script:Window.FindResource('Pill')
+        $button.Content = $Row.Button
+        $button.Uid = $Row.Fix
+        $button.Height = 30
+        $button.MinWidth = 0
+        $button.FontSize = 12.5
+        $button.Padding = New-Object System.Windows.Thickness(14, 0, 14, 0)
+        $button.Margin = New-Object System.Windows.Thickness(12, 0, 0, 0)
+        $button.VerticalAlignment = 'Center'
+        [System.Windows.Controls.DockPanel]::SetDock($button, 'Right')
+        $button.Add_Click({ Invoke-Safely { Invoke-CheckFix ([System.Windows.Window]::GetWindow($this)) $this.Uid } })
+        Initialize-Dialog @($button)
+        Copy-Look $script:Ui.BackupButton $button @([System.Windows.Controls.Control]::BackgroundProperty)
+        [void]$line.Children.Add($button)
+    }
+    $words = New-Object System.Windows.Controls.StackPanel
+    $words.VerticalAlignment = 'Center'
+    [void]$words.Children.Add((New-GuideText $Row.Text 14))
+    if ($Row.More) { [void]$words.Children.Add((New-GuideText $Row.More 12.5 'Soft')) }
+    [void]$line.Children.Add($words)
+    [void]$Box.FindName('Rows').Children.Add($line)
+}
+
+# Looks at everything again and shows it.
+function Update-CheckBox($Box) {
+    $rows = @(Get-TriplesCheck)
+    $Box.Tag.Rows = $rows
+    $Box.FindName('Rows').Children.Clear()
+    foreach ($row in $rows) { Add-CheckLine $Box $row }
+    $bad = @($rows | Where-Object { $_.Mark -eq 'bad' }).Count
+    $Box.FindName('Total').Text = $(if (-not $bad) { 'Everything is right. You are ready to race.' } elseif ($bad -eq 1) { 'One thing is not right yet.' } else { "$bad things are not right yet." })
+}
+
+function Invoke-CheckFix($Box, [string]$Fix) {
+    if ('Wizard', 'Start' -contains $Fix) { $Box.Tag.Next = $Fix; $Box.Close(); return }
+    if ($Fix -eq 'Fps') { Show-TriplesGuide 'Fps'; return }
+    if ($Fix -eq 'Nvidia') { Show-TriplesGuide 'Nvidia'; return }
+    $script:TriplesSaid = ''
+    Invoke-InBox $Box {
+        if ($Fix -eq 'LineUp') { Repair-TriplesRow }
+        elseif ('File', 'IrFile' -contains $Fix) { Save-PickedFile $Fix }
+        else {
+            $script:Busy = $true
+            try { if ($Fix -eq 'Lmu') { Repair-LmuTriples } elseif ($Fix -eq 'Ir') { Enter-IrTriples } } finally { $script:Busy = $false }
+        }
+    }
+    if ($Fix -eq 'LineUp' -and $Box.IsVisible) { Set-BoxCenter $Box }
+    Update-CheckBox $Box
+    $still = [bool]@($Box.Tag.Rows | Where-Object { $_.Fix -eq $Fix }).Count
+    $Box.FindName('Say').Text = $(if ($script:TriplesSaid) { $script:TriplesSaid } elseif ('File', 'IrFile' -contains $Fix) { '' } elseif ($still) { 'That is not right yet. The Activity tab on the main screen says why.' } else { 'Fixed.' })
+}
+
+# You pointed to the file yourself, so that is kept at once.
+function Save-PickedFile([string]$Which) {
+    $part = $(if ($Which -eq 'File') { 'File' } else { 'IrFile' })
+    if ($Which -eq 'File') { Select-LmuIni } else { Select-IrIni }
+    $picked = $script:TriplesDraft[$part]
+    if (-not $picked -or $picked -ceq $script:Triples[$part]) { return }
+    $script:TriplesSaved[$part] = $picked
+    $script:Triples[$part] = $picked
+    Save-Triples $script:Triples
+}
+
+function New-CheckBox {
+    $box = New-StyledBox $CheckXaml
+    $box.Tag = @{ Next = ''; Rows = @() }
+    $box.FindName('AgainButton').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); $own.FindName('Say').Text = ''; Update-CheckBox $own } })
+    $box.FindName('AlignButton').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); $own.FindName('Say').Text = (Show-Alignment) } })
+    $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
+    $box.Add_Closing({ if ($script:Busy) { $_.Cancel = $true } })
+    Initialize-Dialog @('AgainButton', 'AlignButton', 'NoButton' | ForEach-Object { $box.FindName($_) })
+    foreach ($name in 'AgainButton', 'AlignButton') { Copy-Look $script:Ui.BackupButton $box.FindName($name) @([System.Windows.Controls.Control]::BackgroundProperty) }
+    Update-CheckBox $box
+    $box.Add_Loaded({ try { Set-BoxFit $this } catch { } })
+    return $box
+}
+
+# What was asked for in the box: 'Wizard', 'Start' or ''.
+function Read-TriplesCheck {
+    $box = New-CheckBox
+    try { Show-OnTop $box } finally { Close-Alignment }
+    return "$($box.Tag.Next)"
+}
+
+# "Check my triples".
+function Show-TriplesCheck {
+    $next = Read-TriplesCheck
+    if ($next -eq 'Wizard') { Show-Wizard; return }
+    if ($next -ne 'Start') { return }
+    $id = @(Get-TriplesModeList)[0]
+    if (-not $id -or -not (Read-YesNo "This closes Setup and starts $($Screens[$id].Name), with its apps. What you changed in Setup and did not save is lost.`n`nGo on?")) { return }
+    Close-Setup
+    Start-Mode $id
+    # Back to the check, unless something came up that you have to see first.
+    if ((Get-LastMode) -ne $id -or $script:Problems -or -not $script:Window.IsVisible -or $script:Ui.HomePage.Visibility -ne 'Visible') { return }
+    Open-Setup
+    Open-TriplesPage
+    Show-TriplesCheck
 }
 
 function Show-TriplesHelp {
@@ -11745,6 +12621,7 @@ $script:UpdateTimer.Add_Tick({ try {
 $script:Window.Add_Closed({
     foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:SoundTimer, $script:BorderTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
     Close-ScreenNumbers
+    Close-Alignment
 })
 $windowIcon = Get-Picture "Race Mode $IconTag.png"
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
@@ -11768,6 +12645,8 @@ $Tips = @{
     TriplesHelpButton = "What to do in LMU or iRacing the first time"
     TriplesAsk      = "Copies what Claude needs to know to help you with Race Mode, step by step"
     OptionsAsk      = "Copies what Claude needs to know to help you with Race Mode, step by step"
+    TriplesWizard   = "Asks for what is on this screen one step at a time, and saves it for you at the end"
+    TriplesCheck    = "Looks at your screens and your sims and tells you what is not right yet.`nMost of it can be fixed with one click."
     TriplesWhich    = "What Surround does, and why you would or would not want it"
     TriplesLineUp   = "Puts your three screens level, makes the center one your main screen and gives them the same refresh rate"
     TriplesSmooth   = "Where to cap your frame rate in the NVIDIA Control Panel, what number to pick, and whether to use G-SYNC"
@@ -11897,6 +12776,8 @@ $script:Ui.TriplesInch.Add_Click({ Invoke-Safely { Set-TriplesUnit $false } })
 $script:Ui.TriplesCm.Add_Click({ Invoke-Safely { Set-TriplesUnit $true } })
 foreach ($name in 'TriplesAsk', 'OptionsAsk') { $script:Ui[$name].Add_Click({ Invoke-Safely { Show-AskBox } }) }
 $script:Ui.TriplesWhich.Add_Click({ Invoke-Safely { Show-TriplesGuide 'Choose' } })
+$script:Ui.TriplesWizard.Add_Click({ Invoke-Safely { Show-Wizard } })
+$script:Ui.TriplesCheck.Add_Click({ Invoke-Safely { Show-TriplesCheck } })
 $script:Ui.TriplesSmooth.Add_Click({ Invoke-Safely { Show-TriplesGuide 'Fps' } })
 $script:Ui.TriplesLineUp.Add_Click({ Invoke-Safely { Start-LineUp } })
 $script:Ui.TriplesBorder.Add_Click({ Invoke-Safely {

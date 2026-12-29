@@ -1,7 +1,7 @@
 # Race Mode style "Dash": a steering wheel display with shift lights.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Dash 5.3'         # ends the names of this style's desktop icons
+$IconTag = 'Dash 5.4'         # ends the names of this style's desktop icons
 $ModeCaps = $true               # mode names in capitals
 
 $ThemeXaml = @{
@@ -666,7 +666,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent" Height="50" Margin="0">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/>
-          <TextBlock Text="5.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.4" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,3,0,0">
             <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding Visibility, ElementName=UpdateButton}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
             <Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#2EE66B"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FFCF1F"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="#FF3B30"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/><Border Width="15" Height="7" CornerRadius="4" Margin="0,0,4,0" Background="{DynamicResource Extra}"/>

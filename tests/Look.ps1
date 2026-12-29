@@ -185,6 +185,37 @@ try {
         $lkJob = New-LineUpBox $script:TriplesList (Get-RowOrder $script:TriplesList @()).Ids
         Save-Box $lkJob.Window '8 line up'
         $lkJob.Window.Close()
+        # The wizard, every step, and what the check can say.
+        $lkWizard = New-WizardBox
+        foreach ($lkStep in @(Get-WizardSteps)) {
+            Show-WizardStep $lkWizard $lkStep
+            if ($lkStep -eq 'Angle') { $lkWizard.FindName('AcrossBox').Text = '49' }
+            Save-Box $lkWizard "8 wizard, $lkStep"
+        }
+        $lkWizard.Close()
+        foreach ($lkPlace in 0, 1) { $lkLines = New-AlignBox $lkPlace 2560 1440; Save-Box $lkLines "8 lines, $(('left', 'center')[$lkPlace])"; $lkLines.Close() }
+        $lkCheck = New-CheckBox
+        Save-Box $lkCheck '8 check, not set up'
+        $lkCheck.Close()
+        & {
+            $script:Triples = Copy-Triples $script:TriplesDraft
+            $script:Triples.Allow = $true
+            $script:Triples.IrAllow = $true
+            $script:lkLast = 'm1'
+            function Get-TriplesModeList { return 'm1' }
+            function Get-LastMode { return $script:lkLast }
+            function Get-RunningGame { }
+            $lkCheck = New-CheckBox
+            Save-Box $lkCheck '8 check, things to fix'
+            function Get-ScreenRate($Screen) { return 240 }
+            Set-Content -LiteralPath $script:TriplesFile -Value (Set-LmuScreen ($lkIni -join "`r`n") (Get-TriplesValues $script:Triples (Get-TripleView)))
+            $script:Triples.IrAllow = $false
+            Update-CheckBox $lkCheck
+            Save-Box $lkCheck '8 check, all right'
+            $lkCheck.Close()
+            Set-Content -LiteralPath $script:TriplesFile -Value $lkIni
+            $script:Triples = New-Triples
+        }
         $lkAsk = New-AskBox
         Save-Box $lkAsk '8 ask Claude'
         $lkAsk.Close()
@@ -194,6 +225,13 @@ try {
         $lkGuide = New-TriplesGuideBox 'Nvidia'
         Save-Box $lkGuide '9 guide, light'
         $lkGuide.Close()
+        $lkWizard = New-WizardBox
+        Show-WizardStep $lkWizard 'Angle'
+        Save-Box $lkWizard '9 wizard, light'
+        $lkWizard.Close()
+        $lkCheck = New-CheckBox
+        Save-Box $lkCheck '9 check, light'
+        $lkCheck.Close()
         $script:Look = @{ Light = $false; Match = $false }
         Reset-Look
         $lkHelp = New-TriplesHelpBox

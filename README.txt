@@ -1,10 +1,10 @@
-RACE MODE 5.3
+RACE MODE 5.4
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.3.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.4.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -78,6 +78,9 @@ These choices appear in Setup when Windows sees two or more screens.
 TRIPLES IN LE MANS ULTIMATE AND IRACING (optional)
 Three screens side by side, with or without NVIDIA Surround or AMD Eyefinity. It is
 off until you set it up: Setup > Configure triples.
+  - First time? Press "First time? Setup wizard" there. It asks for one thing at a time, with
+    a picture, and saves it all at the end. You do not have to use it: everything it asks is
+    on that screen too.
   - Choose at the top whether you use Surround or Eyefinity. Not sure? Press "Which one?".
     The guide there tells what each of them is good for, what to set in the NVIDIA Control
     Panel for either one, and which FPS cap to pick.
@@ -109,6 +112,15 @@ off until you set it up: Setup > Configure triples.
     It only changes the window, from outside, never the game's files or memory. LMU uses
     Easy Anti-Cheat, and nobody can promise how that will always look at it, so it is off
     until you tick it.
+  - "Check my triples" looks at your screens and your sims and lists what is right and what is
+    not: are the screens level and at the same refresh rate, is LMU on Windowed, at the right
+    resolution and with Multiview on. Most of it has a "Fix it" button. Your triples mode has
+    to be on for all of it. It cannot see your FPS cap.
+  - "Lines across my screens", in that same box, draws lines and a row of colors over all three
+    screens. Raise, lower or tilt your side screens until the lines run on from one to the
+    next. Esc or a click closes it.
+  - Do not know the angle of your side screens? In the setup wizard you can fill in how far it
+    is straight across, from the outer edge of the left screen to that of the right one.
   - "FPS cap and G-SYNC" shows where to cap your frame rate, with a number that suits your
     screen, and opens the NVIDIA Control Panel for you.
   - With Surround or Eyefinity: Race Mode does not turn that on or off itself, so your
