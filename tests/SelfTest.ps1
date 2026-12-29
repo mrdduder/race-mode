@@ -2893,7 +2893,7 @@ public static class RaceTestSize {
                 $script:stRow[1].Active = $true
                 Restore-TriplesSides
                 Assert-That ($script:stRow[1].Width -eq 3840 -and -not (Test-Path -LiteralPath (Get-SidesFile))) 'The other one did not follow'
-                # A fourth screen is the main one for the desk: the center of the three while racing, and back after it.
+                # Another screen is the main one: that is never changed by itself.
                 $script:stRow = @(New-FakeRow)
                 $script:stRow[0].Main = $false
                 foreach ($one in $script:stRow) { $one.X += 5120 }
@@ -2903,15 +2903,20 @@ public static class RaceTestSize {
                 $script:stHz['desk'] = 60
                 foreach ($id in 'test-screen-1', 'test-screen-2', 'test-screen-3') { $script:stHz[$id] = 240 }
                 $script:Triples.Order = @('test-screen-2', 'test-screen-1', 'test-screen-3')
+                $script:stPlaced = @()
                 Set-TriplesRow $mode
-                Assert-That ($script:stRow[0].Main -and -not $desk.Main -and (Read-TriplesMain).was -eq 'desk') 'The center did not become the main one'
-                $Screens['Monitor'] = New-Mode 'Monitor Gaming' 'monitor'
-                [void](Set-RigScreens 'Monitor')
-                Assert-That ($desk.Main -and -not $script:stRow[0].Main -and $null -eq (Read-TriplesMain) -and -not (Test-Path -LiteralPath (Get-SidesFile))) "The desk screen is not the main one again: $($script:Ui.LogBox.Text)"
+                Assert-That (-not $script:stPlaced.Count -and $desk.Main -and $script:Ui.LogBox.Text -match 'is not your main screen') 'The main screen was changed without asking'
+                # A side screen you moved since then gets its refresh rate back and stays where you put it.
+                $script:stRow = @(New-FakeRow)
+                $script:stRow[2].Y = 300
+                $script:stHz['test-screen-1'] = 240; $script:stHz['test-screen-2'] = 240; $script:stHz['test-screen-3'] = 240
+                Set-Content -LiteralPath (Get-SidesFile) -Value '{ "sides": [ { "id": "test-screen-3", "width": 2560, "height": 1440, "hz": 60, "setWidth": 2560, "setHeight": 1440, "setHz": 240 } ] }'
+                Restore-TriplesSides
+                Assert-That ($script:stHz['test-screen-3'] -eq 60 -and $script:stRow[2].Y -eq 300 -and $script:stRow[2].X -eq 2560 -and -not (Test-Path -LiteralPath (Get-SidesFile))) "Moved: $($script:stHz['test-screen-3']) at $($script:stRow[2].X),$($script:stRow[2].Y)"
                 $script:Triples.Order = @()
                 $script:stRow = @(New-FakeRow)
                 $script:stRow[1].Width = 3840; $script:stRow[1].Height = 2160; $script:stRow[1].X = -3840
-                $script:stHz['test-screen-2'] = 60
+                $script:stHz['test-screen-2'] = 60; $script:stHz['test-screen-3'] = 240
                 # Changed by yourself since then: that stays.
                 Set-TriplesRow $mode
                 $script:stHz['test-screen-2'] = 120

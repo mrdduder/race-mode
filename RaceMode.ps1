@@ -3877,7 +3877,6 @@ function Test-RigScreens([string]$ModeName) {
 
 # Turns screens on and off for a mode. Returns $true unless Windows would not do it.
 function Set-RigScreens([string]$ModeName) {
-    if (-not $Screens[$ModeName].Triples) { Restore-TriplesMain }
     if (-not $script:ScreenControl) { return $true }
     $list = @(Get-ScreenList)
     if (@($list | Where-Object { $_.Shared }).Count) { Write-Log 'Side screens: your screens are duplicated, so none were switched.'; return $true }
@@ -4912,8 +4911,7 @@ function Set-RowPlan($Plan, $List) {
 # ---- What the side screens had before ----
 
 # Another mode only sets the main screen. So what the side screens had is remembered when a triples mode changes them,
-# and a mode without triples puts it back. What you changed yourself since then is left alone. The same goes for which
-# screen was the main one, for someone who has another one besides the three.
+# and a mode without triples puts it back. What you changed yourself since then is left alone.
 function Get-SidesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples-sides.json') }
 
 function Read-TriplesSides {
@@ -4940,42 +4938,11 @@ function Get-ChangedSides($Plan, $List) {
     }
 }
 
-function Save-TriplesSides($Sides, $Main = $null) {
+function Save-TriplesSides($Sides) {
     $Sides = @($Sides | Where-Object { $_ })
-    if (-not $Sides.Count -and -not $Main) { Remove-SidesFile; return }
+    if (-not $Sides.Count) { Remove-SidesFile; return }
     [void][System.IO.Directory]::CreateDirectory($SettingsDir)
-    Set-Content -LiteralPath (Get-SidesFile) -Value (ConvertTo-Json ([ordered]@{ sides = $Sides; main = $Main }) -Depth 4) -Encoding UTF8
-}
-
-# Which screen was the main one, and which one a triples mode made it. $null if that is not there.
-function Read-TriplesMain {
-    try {
-        if (-not (Test-Path -LiteralPath (Get-SidesFile))) { return $null }
-        $main = (Get-Content -LiteralPath (Get-SidesFile) -Raw -Encoding UTF8 | ConvertFrom-Json).main
-        if ($main.was -is [string] -and $main.set -is [string] -and $main.was -and $main.set) { return [ordered]@{ was = $main.was; set = $main.set } }
-    } catch { }
-    return $null
-}
-
-# Before the screens of a mode without triples are switched, because the main one always stays on.
-function Restore-TriplesMain {
-    try {
-        $main = Read-TriplesMain
-        if (-not $main) { return }
-        $list = @(Get-ScreenList | Where-Object { $_.Active })
-        $now = @($list | Where-Object { $_.Main })[0]
-        $was = @($list | Where-Object { $_.Id -eq $main.was })[0]
-        if ($now -and $now.Id -eq $main.set -and -not $was) { return }       # it is off now: later
-        if ($now -and $now.Id -eq $main.set -and -not @($list | Where-Object { $_.Shared }).Count) {
-            $places = @(foreach ($screen in @($was) + @($list | Where-Object { $_.Id -ne $was.Id })) {
-                @{ Id = $screen.Id; Device = "$($screen.Device)"; X = $screen.X - $was.X; Y = $screen.Y - $was.Y; Width = $screen.Width; Height = $screen.Height; Hz = (Get-ScreenRate $screen) }
-            })
-            $wrong = Set-RowPlan @{ Places = $places } $list
-            if ($wrong) { Write-Log "Main screen: it is still the center one of your triples. $wrong"; return }
-            Write-Log 'Main screen: back to the one you had before triples'
-        }
-        Save-TriplesSides @(Read-TriplesSides)
-    } catch { Write-Log "Main screen: $(Get-PlainReason $_)" }
+    Set-Content -LiteralPath (Get-SidesFile) -Value (ConvertTo-Json ([ordered]@{ sides = $Sides }) -Depth 4) -Encoding UTF8
 }
 
 function Remove-SidesFile { Remove-Item -LiteralPath (Get-SidesFile) -Force -ErrorAction SilentlyContinue }
@@ -4994,9 +4961,12 @@ function Restore-TriplesSides {
         foreach ($screen in @($list | Where-Object { -not $_.Main })) {
             $was = @($kept | Where-Object { $_.id -eq $screen.Id })[0]
             $place = @{ Id = $screen.Id; Device = "$($screen.Device)"; X = $screen.X; Y = $screen.Y; Width = $screen.Width; Height = $screen.Height; Hz = (Get-ScreenRate $screen); Loose = -not $was }
-            if ($was -and $place.Width -eq $was.setWidth -and $place.Height -eq $was.setHeight -and [math]::Abs($place.Hz - $was.setHz) -le 1) {
+            # Next to the main one, where triples had it. Did you move it since? Then only its refresh rate goes back.
+            $beside = ($screen.Y -eq 0 -and ($screen.X -eq $main.Width -or $screen.X -eq -$screen.Width))
+            $sized = ($was -and [int]$was.width -eq $screen.Width -and [int]$was.height -eq $screen.Height)
+            if ($was -and ($beside -or $sized) -and $place.Width -eq $was.setWidth -and $place.Height -eq $was.setHeight -and [math]::Abs($place.Hz - $was.setHz) -le 1) {
                 $change = $true
-                if ($place.X -lt 0) { $place.X = -[int]$was.width } else { $place.X = $main.Width }
+                if (-not $sized -and $place.X -lt 0) { $place.X = -[int]$was.width }
                 $place.Width = [int]$was.width
                 $place.Height = [int]$was.height
                 $place.Hz = [int]$was.hz
@@ -5005,11 +4975,11 @@ function Restore-TriplesSides {
         }
         # A side screen that is off now keeps its place in the list, until it is on.
         $later = @($kept | Where-Object { $id = $_.id; -not @($list | Where-Object { $_.Id -eq $id }).Count })
-        if (-not $change) { Save-TriplesSides $later (Read-TriplesMain); return }
+        if (-not $change) { Save-TriplesSides $later; return }
         Move-LooseScreens $places
         $wrong = Set-RowPlan @{ Places = $places } $list
         if ($wrong) { Write-Log "Side screens: they still have what the triples mode gave them. $wrong"; return }
-        Save-TriplesSides $later (Read-TriplesMain)
+        Save-TriplesSides $later
         Write-Log 'Side screens: back to the resolution and refresh rate they had before triples'
     } catch { Write-Log "Side screens: $(Get-PlainReason $_)" }
 }
@@ -5024,17 +4994,15 @@ function Set-TriplesRow($Want) {
         $order = Get-RowOrder $list
         if (-not $order) { return }
         if (-not $order.Sure) { Write-Log 'Triples: Race Mode is not sure which of your screens is left, center and right, so it moved none. Press Line up my screens once, under Configure triples in Setup.'; return }
+        # Another main screen is a big change in Windows, so only the button does that, when you say so.
+        if (-not @($list | Where-Object { $_.Main -and $_.Id -eq $order.Ids[1] }).Count) { Write-Log 'Triples: the center one of your three screens is not your main screen, so none was moved. Press Line up my screens, under Configure triples in Setup, to put that right.'; return }
         $plan = Get-RowPlan $list $order.Ids "$($Want.Screen)"
         if ($plan.Why) { Write-Log "Triples: your screens were not lined up. $($plan.Why)"; return }
         if ($plan.Same) { Write-Log 'Triples: your screens are lined up already'; return }
         $sides = @(Get-ChangedSides $plan $list)
-        $main = Read-TriplesMain
-        $old = @($list | Where-Object { $_.Main })[0]
-        if ($old.Id -ne $plan.Places[0].Id) { $main = [ordered]@{ was = $old.Id; set = $plan.Places[0].Id } }
-        elseif ($main -and $main.set -ne $old.Id) { $main = $null }
         $wrong = Set-RowPlan $plan $list
         if ($wrong) { Write-Problem "Triples: your screens were not lined up. $wrong"; return }
-        Save-TriplesSides $sides $main
+        Save-TriplesSides $sides
         Write-Log "Triples: your screens are lined up$(if ($plan.Say.Count) { ". Changed: $($plan.Say -join '; ')" })"
     } catch { Write-Problem "Triples: your screens were not lined up. $(Get-PlainReason $_)" }
 }
@@ -10325,7 +10293,7 @@ function Close-TriplesPage {
     if ($allow -and $picked -contains '+') { $new = Add-TriplesMode }
 
     # Lined up here: the modes with triples use the refresh rate that all three have.
-    if ($script:TriplesLined) {
+    if ($script:TriplesLined -and -not $draft.Surround) {
         foreach ($mode in $script:Drafts.Values) { if ($mode.Triples -and -not $mode.Headset -and -not (Test-SameScreen $mode.Screen $script:TriplesLined)) { $mode.Screen = $script:TriplesLined } }
     }
     # The main screen is always on, also when it was a side screen until now.
@@ -10914,7 +10882,11 @@ function Start-LineUp {
     $plan = Get-RowPlan $list $pick.Ids 'best'
     if ($plan.Why) { Show-TriplesNote $plan.Why; return }
     $script:TriplesLined = "$($plan.Width),$($plan.Height),$($plan.Hz)"
-    if ($plan.Same) { Show-TriplesNote 'Your screens are lined up already. Press Done, then Save.'; return }
+    if ($plan.Same) {
+        Remove-SidesFile
+        Show-TriplesNote 'Your screens are lined up already. Press Done, then Save.'
+        return
+    }
     $script:Ui.TriplesPage.IsEnabled = $false          # no clicks while the screens change
     Show-TriplesNote 'Lining up your screens...'
     try {
@@ -10923,7 +10895,7 @@ function Start-LineUp {
     } finally { $script:Ui.TriplesPage.IsEnabled = $true }
     # Another main screen can mean other side screens, so Done goes through the modes again.
     $script:ScreenList = @(Get-ScreenList)
-    if ($wrong) { $script:TriplesLined = '' }
+    if ($wrong) { $script:TriplesLined = '' } else { Remove-SidesFile }        # what this sets is yours, so it stays
     if (-not $wrong -and $script:Ui.TriplesSidesOff.IsChecked) { $script:TriplesSidesWas = $null }
     Set-TriplesJoined $false
     Update-TriplesHint
