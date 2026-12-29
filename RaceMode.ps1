@@ -10785,7 +10785,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
             'Did you tick the border of LMU? Press your triples mode once more when LMU is open. With Start the sim too ticked in Setup, it goes by itself.'
             'Good to do once as well: set an FPS cap. See the FPS cap tab.'
             'Do the colors of your screens differ? See the NVIDIA settings tab.')
-        Bottom = 'Leave LMU on Windowed. Its Borderless squashes the picture across three screens without Surround. Race Mode sets this for you.'
+        Bottom = 'Without Surround, leave LMU on Windowed: its Borderless squashes the picture across three screens. Overlay apps that ask for Borderless, such as RaceLab, work with Windowed too. Race Mode sets this for you.'
     }
 }
 
@@ -11081,17 +11081,20 @@ function Start-LineUp {
         $woken = @($list | Select-Object -First 4 | Where-Object { -not $_.Active } | ForEach-Object { $_.Id })
         $script:Ui.TriplesPage.IsEnabled = $false
         Show-TriplesNote 'Turning your other screens on...'
-        try { $list = @(Switch-LineUpScreens $woken) } finally { $script:Ui.TriplesPage.IsEnabled = $true }
+        $script:Busy = $true          # the window cannot be closed halfway
+        try { $list = @(Switch-LineUpScreens $woken) } finally { $script:Busy = $false; $script:Ui.TriplesPage.IsEnabled = $true }
         Show-TriplesNote ''
     }
     $order = $(if (-not (Test-JoinedScreen $list)) { Get-RowOrder $list $script:TriplesDraft.Order })
     if (-not $order) {
+        if ($woken.Count) { [void](Switch-LineUpScreens @() $woken) }
         Show-TriplesNote $(if (Test-JoinedScreen $list) { 'Windows sees one very wide screen, so Surround or Eyefinity is on. Pick it at the top, or turn it off first.' }
             elseif ($list.Count -lt 3) { "Race Mode sees $($list.Count) screen$(if ($list.Count -ne 1) { 's' }). Check that all three are plugged into your graphics card and switched on, then press this again." }
             else { 'Your three screens have to be on for this. Press Windows key + P, pick Extend, then press Line up my screens again.' })
         return
     }
-    $pick = Read-LineUp $list $order.Ids
+    $pick = @{ Go = $false }
+    try { $pick = Read-LineUp $list $order.Ids } catch { Write-Log "Line up my screens: $(Get-PlainReason $_)" }
     if (-not $pick.Go) {
         if ($woken.Count) { [void](Switch-LineUpScreens @() $woken) }          # back to how it was
         return
@@ -11114,10 +11117,11 @@ function Start-LineUp {
     }
     $script:Ui.TriplesPage.IsEnabled = $false          # no clicks while the screens change
     Show-TriplesNote 'Lining up your screens...'
+    $script:Busy = $true
     try {
         $wrong = Set-RowPlan $plan $list
         Update-StartMenu
-    } finally { $script:Ui.TriplesPage.IsEnabled = $true }
+    } finally { $script:Busy = $false; $script:Ui.TriplesPage.IsEnabled = $true }
     # Another main screen can mean other side screens, so Done goes through the modes again.
     $script:ScreenList = @(Get-ScreenList)
     if (-not $wrong -and -not $script:TriplesOldMain -and $first -ne $pick.Ids[1]) { $script:TriplesOldMain = $first }

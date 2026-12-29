@@ -116,6 +116,7 @@ off until you set it up: Setup > Configure triples.
     and the bezel gap is not used then.
   - The ? on that screen has the steps to do once in each sim.
   - LMU without Surround runs Windowed, not Borderless. Race Mode turns on Multiview too.
+    Overlay apps that ask for Borderless, such as RaceLab, work with Windowed too.
     Fine-tune with Ctrl + = or Ctrl + Shift + =.
   - iRacing: press Compute once in Settings > Display > Monitor. If iRacing's own window
     is open while Race Mode changes something, it is closed and opened again. VR has a
