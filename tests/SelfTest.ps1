@@ -3025,8 +3025,9 @@ public static class RaceTestSize {
                 Assert-That (($script:TriplesDraft.Order -join ' ') -eq 'test-screen-3 test-screen-1 test-screen-2' -and -not $script:TriplesDraft.Line) 'It is not kept'
                 $script:stWrong = 'It went wrong.'
                 Invoke-Click $script:Ui.TriplesLineUp
-                Assert-That (-not $script:TriplesLined) 'The modes would get what did not work'
-                Assert-That ($script:Ui.TriplesNote.Text -eq 'It went wrong.' -and $script:Ui.TriplesPage.IsEnabled) 'A problem is not said'
+                Assert-That ($script:TriplesLined -eq '2560,1440,240' -and $script:RowAsNow) "The first result is what the screens still have: $($script:TriplesLined)"
+                $script:RowAsNow = $false
+                Assert-That ($script:Ui.TriplesNote.Text -match '^It went wrong\. In Windows' -and $script:Ui.TriplesPage.IsEnabled) 'A problem is not said'
                 # Side screens that are off are turned on first, and off again after Cancel.
                 $script:stWrong = ''
                 $script:stRow = @(New-FakeRow $false)
@@ -3264,11 +3265,11 @@ public static class RaceTestSize {
                 Assert-That ($box.FindName('AngleBox').Text -eq '60' -and [math]::Abs((Read-TypedNumber $box.FindName('AcrossBox').Text) - $one * 2) -lt 0.4) "In cm: $($box.FindName('AcrossBox').Text)"
                 Invoke-Click $box.FindName('InchButton')
                 $box.FindName('AcrossBox').Text = '999'
-                Assert-That ($box.FindName('Say').Text -match 'cannot stand that far') "It says: $($box.FindName('Say').Text)"
+                Assert-That ($box.FindName('Say').Text -match 'does not fit three screens') "It says: $($box.FindName('Say').Text)"
                 $box.UpdateLayout()
                 Test-Step 'Angle' 'With a wrong distance.'
                 Invoke-Click $next
-                Assert-That ($box.Tag.Step -eq 'Angle' -and $box.FindName('Say').Text -match 'cannot stand that far') 'It goes on with a distance that cannot be'
+                Assert-That ($box.Tag.Step -eq 'Angle' -and $box.FindName('Say').Text -match 'does not fit three screens') 'It goes on with a distance that cannot be'
                 # Another size gives another angle for the same distance.
                 $box.FindName('AcrossBox').Text = '48'
                 $was = $box.FindName('AngleBox').Text
@@ -3534,6 +3535,7 @@ public static class RaceTestSize {
             function Test-FrontOpen($Names) { return $script:stFront }
             function Invoke-SwitchScreen([switch]$ByItself) { $script:stBack++; Set-ScreenOnly }
             function Step-Return([int]$Times) { foreach ($i in 1..$Times) { if ($script:ReturnWatch) { $script:ReturnWatch.Next = (Get-Date).AddSeconds(-1) }; Update-ReturnWatch } }
+            Remove-Item -LiteralPath $SettingsFile -Force -ErrorAction SilentlyContinue
             function Reset-Return([string]$Id) { $script:stBack = 0; $script:stGame = ''; Set-LastMode $Id; Remove-Item -LiteralPath (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue; Start-ReturnWatch $Id }
             try {
                 Reset-Screens
@@ -3587,6 +3589,12 @@ public static class RaceTestSize {
                 Step-Return 1
                 Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'It does not see that another window took the tick away'
                 Remove-Item -LiteralPath $SettingsFile -Force
+                # The same mode pressed again in another window: that one watches now.
+                Reset-Return 'Monitor'
+                $script:ReturnWatch.Seen = $true; $script:ReturnWatch.Gone = 50
+                (Get-Item -LiteralPath $StateFile).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddSeconds(5)
+                Step-Return 1
+                Assert-That (-not $script:stBack -and $null -eq $script:ReturnWatch) 'It goes back just after the mode was started again'
                 # Another mode, or back already.
                 Reset-Return 'Monitor'
                 $script:stGame = 'acs'; Step-Return 1; $script:stGame = ''
@@ -3726,6 +3734,15 @@ public static class RaceTestSize {
                 Invoke-Click $script:Ui.TriplesLineUp
                 Assert-That ($script:stPlaced.Count -eq 2 -and $script:stPlaced[0][0].Hz -eq 240 -and $script:stPlaced[1][0].Hz -eq 60) "Placed $($script:stPlaced.Count) times"
                 Assert-That (-not $script:TriplesLined -and $script:Ui.TriplesNote.Text -match '^Your screens are back' -and $script:Ui.TriplesPage.IsEnabled -and -not $script:Busy) "It says: $($script:Ui.TriplesNote.Text)"
+                # The check does not bring it back without asking.
+                $script:Triples = New-Triples
+                $script:Triples.Allow = $true
+                $script:Triples.Order = @('test-screen-2', 'test-screen-1', 'test-screen-3')
+                Set-LastMode 'Monitor'
+                $script:stPlaced = @()
+                Repair-TriplesRow
+                Assert-That ($script:stPlaced.Count -ne 1) "The check set it without asking"
+                $script:Triples = New-Triples
                 # Next time it goes by what you set in Windows, and no longer by the highest rate.
                 Assert-That ($script:RowAsNow -and -not $script:TriplesDraft.Line) 'It would try the same again'
                 $script:stKeep = $true
