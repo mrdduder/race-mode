@@ -737,6 +737,7 @@ public static class RaceShell
     public static void RefreshPins(string[] paths)
     {
         SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
+        System.Threading.Thread.Sleep(1000);          // it needs a moment to let go
         foreach (string path in paths) { SHChangeNotify(1, 0x1005, path, path); SHChangeNotify(0x2000, 0x1005, path, (string)null); }
     }
 
@@ -8649,8 +8650,9 @@ function Update-Shortcuts([switch]$All) {
     }
     # One that did not work, for example because Windows was using it, is tried again next time.
     Save-ShortcutNote $failed
-    # Last, when the copies in Start are right as well: the taskbar looks at those too.
-    if ($count -and $pinned.Count) { [RaceShell]::RefreshPins([string[]]$pinned) }
+    # Last, when the copies in Start are right as well: the taskbar looks at those too. The button for the desktop
+    # shortcuts always does it, so it also helps when only the taskbar is behind.
+    if (($count -or $All) -and $pinned.Count) { [RaceShell]::RefreshPins([string[]]$pinned) }
     return $count
 }
 

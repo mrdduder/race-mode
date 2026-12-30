@@ -413,7 +413,8 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
     # Pinned to the taskbar and to Start, where Windows made a copy, with the pictures of the old version.
     $pins = [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
     $picture = @{ 'VR Gaming' = 'Mode headset'; 'Monitor Gaming' = 'Mode monitor'; 'Close All Apps' = 'Close All Apps' }
-    $runs = @{ 'VR Gaming' = 'VR'; 'Monitor Gaming' = 'Monitor'; 'Close All Apps' = 'Close' }
+    # Outside GitHub only the last one, so your own icons are left alone.
+    $runs = $(if ($env:GITHUB_ACTIONS) { @{ 'VR Gaming' = 'VR'; 'Monitor Gaming' = 'Monitor'; 'Close All Apps' = 'Close' } } else { @{ 'Close All Apps' = 'Close' } })
     $copies = @()
     foreach ($folder in [Environment]::GetFolderPath('Programs'), $pins) {
         [void][System.IO.Directory]::CreateDirectory($folder)
@@ -507,7 +508,9 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         if ($env:GITHUB_ACTIONS) {
             Start-Sleep -Seconds 4
             $bar = Get-Taskbar '1-updated'
-            $said = @("updated $(Get-Difference $barBefore $bar)")
+            $white = Get-Difference $barBefore $bar
+            $said = @("updated $white")
+            Check ($white -lt 150) "After the update the taskbar shows something else ($white)"          # the icons of this style are the same, so not a white page
             $number = 1
             foreach ($style in 'Neon Night', 'Lap Data', 'Minimalist', 'Timing Tower', 'Telemetry', 'Carbon') {
                 $number++
@@ -521,7 +524,7 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
                 $next = Get-Taskbar "$number-$style"
                 $changed = Get-Difference $bar $next
                 $said += "$style $changed"
-                Check ($changed -gt 250) "The taskbar did not follow the style $style ($($said -join ', '))"
+                Check ($changed -gt 600) "The taskbar did not follow the style $style ($($said -join ', '))"
                 $bar = $next
             }
             Restart-Explorer

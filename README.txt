@@ -495,8 +495,8 @@ all ten: Minimalist (the 4.0 look), Lap Data, Dash, Telemetry, Carbon (the 3.0 l
 Timing Tower, 80s Dash, Flag Wave, Tachometer and Neon Night.
 Each style has its own icons. Those on your desktop, on the taskbar and in the Start menu
 change by themselves as soon as Race Mode reopens, after a new style and after an update.
-Does Windows still show an old one, or a white page? Sign out of Windows and back in. Still
-not right? Unpin that one and pin it again.
+Does the taskbar still show an old one, or a white page? Press "Desktop shortcuts" on the
+main screen. Still not right? Unpin that one and pin it again.
 
 
 UPDATING
