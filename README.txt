@@ -142,6 +142,9 @@ off until you set it up: Setup > Configure triples.
   - LMU without Surround runs Windowed, not Borderless. Race Mode turns on Multiview too.
     Overlay apps that ask for Borderless, such as RaceLab, work with Windowed too.
     Fine-tune with Ctrl + = or Ctrl + Shift + =.
+  - iRacing keeps in its own file where its window goes, so it opens across your three
+    screens by itself, without a border. In a session? Leave it before you press the mode,
+    then join again.
   - iRacing: press Compute once in Settings > Display > Monitor. If iRacing's own window
     is open while Race Mode changes something, it is closed and opened again. VR has a
     settings file of its own, which is never touched.

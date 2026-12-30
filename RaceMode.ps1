@@ -5194,7 +5194,7 @@ function Enter-LmuTriples {
 # second, for as long as LMU takes to open. After that it only looks whether LMU is started again, and only while this
 # window is open. Nothing keeps running.
 $script:BorderWatch = $null
-$LmuSettled = 180          # seconds after which LMU is no longer opening
+$LmuSettled = 300          # seconds after which LMU is no longer opening
 
 function Get-LmuProcess { return @(Get-Process -Name 'Le Mans Ultimate' -ErrorAction SilentlyContinue) }
 
@@ -5262,7 +5262,7 @@ function Start-BorderWatch([string]$Id) {
     $asked = ($script:SimAsked.Id -eq 'LMU' -and (Get-Date) -lt $script:SimAsked.At.AddSeconds(90))
     # You start LMU yourself: it looks for as long as this window is open.
     $idle = (-not $open -and -not $asked)
-    if ($idle -and '', 'LMU' -notcontains $Screens[$Id].Sim) { return }
+    if ($idle -and ('', 'LMU' -notcontains $Screens[$Id].Sim -or (Get-LastMode) -ne $Id)) { return }
     $view = Get-TripleView
     if ($view.Why) { Write-Log "LMU's window was left as it is. $($view.Why)"; return }
     Set-BorderWatch $Id $view $idle
@@ -5272,9 +5272,10 @@ function Start-BorderWatch([string]$Id) {
     if ($script:BorderTimer) { $script:BorderTimer.Start() }
 }
 
-# Idle = waiting for LMU to be started. Rest = the LMU that is open now has been done.
+# Idle = waiting for LMU to be started. Rest = the LMU that is open now has been done. Again = unless its window still
+# becomes three screens wide: then it was only slow.
 function Set-BorderWatch([string]$Id, $View, [bool]$Idle, [bool]$Rest = $false) {
-    $script:BorderWatch = @{ Id = $Id; X = $View.X; Y = $View.Y; Width = $View.Width; Height = $View.Height; Idle = $Idle; Rest = $Rest
+    $script:BorderWatch = @{ Id = $Id; X = $View.X; Y = $View.Y; Width = $View.Width; Height = $View.Height; Idle = $Idle; Rest = $Rest; Again = $false
         Until = (Get-Date).AddSeconds(300); Next = (Get-Date); Seen = $false; Wide = $false; Was = ''; Still = 0; Right = 0; Small = 0; Tries = 0 }
 }
 
@@ -5284,12 +5285,21 @@ function Stop-BorderWatch([string]$Say = '') {
     if ($Say) { Write-Log $Say }
 }
 
+# Race Mode was opened again in the mode you were in: LMU that you start now goes across your screens too.
+function Resume-BorderWatch {
+    $id = Get-LastMode
+    if (-not $id -or -not (Test-LmuMode $id) -or (Test-ScreenOnly) -or '', 'LMU' -notcontains $Screens[$id].Sim -or (Test-FreshStart)) { return }
+    Set-BorderWatch $id @{ X = 0; Y = 0; Width = 0; Height = 0 } $true ([bool]@(Get-LmuProcess).Count)          # the screens are looked at when LMU opens
+    if ($script:BorderTimer) { $script:BorderTimer.Start() }
+}
+
 # Done with this LMU. Start it once more while Race Mode is open, and its window is looked at again.
-function Suspend-BorderWatch([string]$Say = '') {
+function Suspend-BorderWatch([string]$Say = '', [switch]$Small) {
     $watch = $script:BorderWatch
     if ($Say) { Write-Log $Say }
     if ('', 'LMU' -notcontains $Screens[$watch.Id].Sim -or (Get-LastMode) -ne $watch.Id) { Stop-BorderWatch; return }
     Set-BorderWatch $watch.Id $watch $true ([bool]@(Get-LmuProcess).Count)
+    $script:BorderWatch.Again = [bool]$Small
 }
 
 function Update-BorderWatch {
@@ -5303,7 +5313,11 @@ function Update-BorderWatch {
     if ($watch.Idle) {
         if (-not $last) { Stop-BorderWatch; return }          # Close All Apps
         if (-not $open) { $watch.Rest = $false; return }
-        if ($watch.Rest) { return }
+        if ($watch.Rest) {
+            if (-not $watch.Again) { return }
+            $now = Get-LmuWindow
+            if (-not $now -or -not (Test-LmuAcross $now $watch)) { return }
+        }
         # Only just started. The screens can be different by now.
         $view = Get-TripleView
         if ($view.Why) { Suspend-BorderWatch "LMU's window was left as it is. $($view.Why)"; return }
@@ -5313,16 +5327,16 @@ function Update-BorderWatch {
     $now = Get-LmuWindow
     if (-not $now -and $watch.Seen -and -not $open) { Suspend-BorderWatch; return }       # closed again
     if ((Get-Date) -gt $watch.Until) {
-        if ($watch.Seen -and -not $watch.Wide) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" }
+        if ($watch.Seen -and -not $watch.Wide) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" -Small }
         else { Suspend-BorderWatch "LMU's window was left: LMU did not open in time, or did not answer. Press $($Screens[$watch.Id].Name) once more when LMU is open." }
         return
     }
     if (-not $now) { return }
-    $watch.Seen = $true
+    if (-not $watch.Seen) { $watch.Seen = $true; $watch.Until = (Get-Date).AddSeconds(300) }          # from when it opened: Steam can update it first
     if (-not (Test-LmuAcross $now $watch)) {
         # While it loads that is normal. LMU that has been open for a while stays like this.
         $watch.Small++
-        if ($watch.Small % 20 -eq 0 -and (Get-LmuAge) -gt $LmuSettled) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" }
+        if ($watch.Small % 20 -eq 0 -and (Get-LmuAge) -gt $LmuSettled) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" -Small }
         return
     }
     if (-not $watch.Wide) { $watch.Wide = $true; $watch.Until = (Get-Date).AddSeconds(120) }
@@ -7750,6 +7764,7 @@ function Test-Ready([string]$Id = '') {
     if (-not $script:Configured) { Write-Problem 'Open Setup and press Save first. Nothing was changed.'; return $false }
     $game = Get-RunningGame
     if ($game) {
+        if ($Id -and $game.ProcessName -eq 'iRacingSim64DX11' -and $script:Triples.IrAllow -and $Screens[$Id].Triples -and -not $Screens[$Id].Headset) { Write-Problem "You are in an iRacing session. Leave it, then press $($Screens[$Id].Name) and join again. Nothing was changed."; return $false }
         if ($Id -and (Test-LmuMode $Id) -and @(Get-LmuProcess).Count) { Write-Problem "LMU is open. $(Get-LmuAgain $Id) Nothing was changed."; return $false }
         Write-Problem "A game is running ($($game.ProcessName)). Close it first. Nothing was changed."
         return $false
@@ -12591,24 +12606,27 @@ function Get-LmuCheck($View, [bool]$Ready) {
     $fix = $(if ($open) { '' } else { 'Lmu' })
     $size = "$($View.Width) x $($View.Height)"
     $has = "$($now.VideoResW) x $($now.VideoResH)"
-    $how = 'LMU only reads its settings file when it starts. Close LMU, press Check again and Fix it, then start LMU again.'
+    $right = ((Test-LmuFile $View) -and ($View.Surround -or ($now.WindowedMode -eq '1' -and $now.Borderless -ne '1')))
+    if ($open -and -not $right) {
+        New-CheckRow 'info' 'Close LMU first' 'LMU only reads its settings file when it starts. Close it, press Check again, then Fix it, and start LMU again.'
+    }
     if ($has -eq $size) { New-CheckRow 'ok' "LMU's resolution is $size" }
-    else { New-CheckRow 'bad' "LMU's resolution is $has" "It should be $size.$(if ($open) { " $how" })" $fix }
+    else { New-CheckRow 'bad' "LMU's resolution is $has" "It should be $size." $fix }
     if (-not $View.Surround) {
         if ($now.WindowedMode -eq '1' -and $now.Borderless -ne '1') { New-CheckRow 'ok' 'LMU runs Windowed' }
-        else { New-CheckRow 'bad' "LMU is on $(if ($now.Borderless -eq '1') { 'Borderless' } else { 'full screen' })" "Without Surround it should be Windowed, or the picture is squashed or on one screen.$(if ($open) { " $how" })" $fix -Mild:($now.Borderless -eq '1') }
+        else { New-CheckRow 'bad' "LMU is on $(if ($now.Borderless -eq '1') { 'Borderless' } else { 'full screen' })" 'Without Surround it should be Windowed, or the picture is squashed or on one screen.' $fix -Mild:($now.Borderless -eq '1') }
     }
     if ($now.SubViews -ne '0') { New-CheckRow 'ok' 'Multiview is on in LMU' }
-    else { New-CheckRow 'bad' 'Multiview is off in LMU' "Your side screens look stretched without it.$(if ($open) { " $how" })" $fix }
+    else { New-CheckRow 'bad' 'Multiview is off in LMU' 'Your side screens look stretched without it.' $fix }
     # New numbers in Setup go in when the mode starts.
     if ($has -eq $size -and $now.SubViews -ne '0') {
         $store = Read-TriplesStore
-        if ($store.InPlace -ne 'triples' -or $store.For -cne (Get-TriplesFor $script:Triples $View)) { New-CheckRow 'bad' 'Your numbers from Setup are not in LMU yet' $(if ($open) { $how } else { 'Your size, distance, angle or bezel changed.' }) $fix }
+        if ($store.InPlace -ne 'triples' -or $store.For -cne (Get-TriplesFor $script:Triples $View)) { New-CheckRow 'bad' 'Your numbers from Setup are not in LMU yet' 'Your size, distance, angle or bezel changed.' $fix }
     }
     if (-not $open) { New-CheckRow 'info' 'LMU is closed' 'Check once more with LMU open, to see if its window fills all three screens.'; return }
     $window = Get-LmuWindow
     if (-not $window) { New-CheckRow 'info' 'LMU is open, but its window does not show yet' 'Is it minimized? Open it first. Else check again in a moment.'; return }
-    $again = $(if ((Test-LmuFile $View)) { 'LMU only reads its settings file when it starts. Close LMU, press your triples mode, and start LMU again.' } else { 'Put what is above right first.' })
+    $again = $(if ($right) { 'LMU only reads its settings file when it starts. Close LMU, press your triples mode, and start LMU again.' } else { 'Put what is above right first.' })
     if ($window.Width -lt $View.One * 0.9 -or $window.Height -lt $View.Height * 0.8) { New-CheckRow 'info' 'LMU is still opening' 'Check again in a moment.'; return }
     if ($View.Surround) {
         if ([math]::Abs($window.Width - $View.Width) -gt 60 -or [math]::Abs($window.X - $View.X) -gt 60 -or [math]::Abs($window.Height - $View.Height) -gt 120) { New-CheckRow 'bad' "LMU's window does not fill your three screens" "It is $($window.Width) x $($window.Height). $again" }
@@ -12638,7 +12656,7 @@ function Get-IrCheck($View, [bool]$Ready, [bool]$Game) {
     if (-not $why) {
         New-CheckRow 'ok' "iRacing is set for three screens, $($View.Width) x $($View.Height)"
         if ($now.RenderViewPerMonitor -eq '0') { New-CheckRow 'info' 'iRacing draws one view for all three screens' 'Side screens stretched? In iRacing: Settings, Display, Monitor, turn on Render scene using 3 projections.' }
-    } else { New-CheckRow 'bad' $why $(if ($Game) { 'Close the game and check again.' } else { 'Is the iRacing window open? Then it is closed and opened again for this.' }) $(if ($Game) { '' } else { 'Ir' }) }
+    } else { New-CheckRow 'bad' $why $(if ($Game) { "$(if ((Get-RunningGame).ProcessName -eq 'iRacingSim64DX11') { 'Leave your iRacing session' } else { 'Close the game' }), press Check again, then Fix it." } else { 'Is the iRacing window open? Then it is closed and opened again for this.' }) $(if ($Game) { '' } else { 'Ir' }) }
 }
 
 # Only what the check looks at. What you fine-tuned in LMU for the three views stays.
@@ -13699,6 +13717,7 @@ $script:Window.Add_ContentRendered({
         } elseif ($Run -eq 'Close') {
             if (-not (Start-CloseAll)) { $script:Window.Close(); return }
         } else {
+            Resume-BorderWatch
             if ($Run) { $script:Ui.StatusText.Text = 'That mode is no longer there. Pick a mode' }
             return
         }

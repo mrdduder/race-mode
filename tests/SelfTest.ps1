@@ -3460,6 +3460,7 @@ public static class RaceTestSize {
                 $fills = "ok LMU's window fills your three screens []"
                 $script:stFrame = New-FakeLmu -2560 0 7680 1440
                 Assert-That ((Get-WindowRow) -eq $fills) "Exactly there: $(Get-WindowRow)"
+                Assert-That (-not @(Get-TriplesCheck | Where-Object { $_.Text -eq 'Close LMU first' }).Count) 'It says to close LMU although all is right'
                 $script:stFrame = New-FakeLmu -2552 31 7680 1440
                 Assert-That ((Get-WindowRow) -eq "bad LMU's window is a little off [Place]") "A little off: $(Get-WindowRow)"
                 Update-CheckBox $box
@@ -3513,7 +3514,7 @@ public static class RaceTestSize {
                 Assert-That ((Get-Bad) -eq "LMU's window does not fill your three screens []" -and @(Get-TriplesCheck | Where-Object { $_.More -match 'Close LMU, press your triples mode' }).Count) "LMU on one screen: $(Get-Bad)"
                 Set-Line 'SubViews' '0'
                 $was = [System.IO.File]::ReadAllText($file)
-                Assert-That ((Get-Bad) -match 'Multiview is off in LMU \[\]' -and @(Get-TriplesCheck | Where-Object { $_.More -match 'Close LMU, then press Check again' }).Count) "A button while LMU is open: $(Get-Bad)"
+                Assert-That ((Get-Bad) -match 'Multiview is off in LMU \[\]' -and @(Get-TriplesCheck | Where-Object { $_.Text -eq 'Close LMU first' }).Count) "A button while LMU is open: $(Get-Bad)"
                 Repair-LmuTriples
                 Assert-That ([System.IO.File]::ReadAllText($file) -ceq $was) "LMU's file was changed while it is open"
                 $script:stLmuOpen = @(); $script:stGame = $false
@@ -3985,7 +3986,51 @@ public static class RaceTestSize {
                 $script:Ui.LogBox.Clear()
                 Step-Watch 1
                 Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'not across your three screens') "Never across: $($script:Ui.LogBox.Text)"
+                # It was only slow: its window still becomes wide, and then goes in its place.
+                $script:stPut = 0
+                Step-Watch 5
+                Assert-That ($script:BorderWatch.Again -and -not $script:stPut) 'It does not keep an eye on slow LMU'
+                $script:stWindow = New-FakeLmu 0 0 7680 1440
+                Step-Watch 25
+                Assert-That ((Test-Over) -and $script:stPut -eq 1 -and $script:stWindow.In.X -eq -2560) "Slow LMU was put $($script:stPut) time(s)"
+                # Steam updates LMU first: the time counts from when LMU opened.
+                $script:stLmuOpen = @()
+                $script:stWindow = $null
+                $script:SimAsked = @{ Id = 'LMU'; At = (Get-Date) }
+                Start-BorderWatch 'm1'
+                $script:BorderWatch.Until = (Get-Date).AddSeconds(5)
+                $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
+                $script:stWindow = New-FakeLmu 100 100 800 450 $false
+                Step-Watch 1
+                Assert-That ($script:BorderWatch.Until -gt (Get-Date).AddSeconds(250)) 'The time does not start when LMU opens'
+                $script:stWindow = New-FakeLmu 0 0 7680 1440
+                Step-Watch 25
+                Assert-That (Test-Over) 'It is not done'
+                $script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }
                 $script:stLmuAge = 1000
+                # Race Mode opened again in this mode: it waits for LMU without a word, unless the PC has just started.
+                & {
+                    function Test-FreshStart { return $script:stFresh }
+                    $script:stLmuOpen = @()
+                    foreach ($script:stFresh in $true, $false) {
+                        Stop-BorderWatch
+                        $script:Ui.LogBox.Clear()
+                        Resume-BorderWatch
+                        Assert-That ([bool]$script:BorderWatch -ne $script:stFresh -and -not $script:Ui.LogBox.Text) "Opened again, fresh $($script:stFresh): $($script:Ui.LogBox.Text)"
+                    }
+                    $script:stPut = 0
+                    $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
+                    $script:stWindow = New-FakeLmu 0 0 7680 1440
+                    Step-Watch 25
+                    Assert-That ((Test-Over) -and $script:stPut -eq 1 -and $script:stWindow.In.X -eq -2560) "Opened again: put $($script:stPut) time(s)"
+                    Set-LastMode 'Monitor'
+                    Stop-BorderWatch
+                    Resume-BorderWatch
+                    Assert-That ($null -eq $script:BorderWatch) 'It waits for LMU in a mode without triples'
+                    Set-LastMode 'm1'
+                }
+                Start-BorderWatch 'm1'
+                Step-Watch 25
                 # Once done, it waits for the next time you start LMU. The screens and the tick can be different by then.
                 $script:stPut = 0
                 Step-Watch 3
@@ -4159,6 +4204,17 @@ public static class RaceTestSize {
                 $script:Ui.LogBox.Clear()
                 Invoke-RigMode 'VR'
                 Assert-That ($script:Problems -eq 1 -and $script:Ui.LogBox.Text -match 'A game is running') "To a mode without triples: $($script:Ui.LogBox.Text)"
+                # In an iRacing session.
+                function Get-RunningGame { return @{ ProcessName = 'iRacingSim64DX11' } }
+                $script:stLmuOpen = @()
+                foreach ($ir in $true, $false) {
+                    $script:Triples.IrAllow = $ir
+                    $script:Problems = 0
+                    $script:Ui.LogBox.Clear()
+                    Invoke-RigMode 'm1'
+                    $want = $(if ($ir) { 'in an iRacing session\. Leave it, then press Triples and join again' } else { 'A game is running' })
+                    Assert-That ($script:Problems -eq 1 -and $script:Ui.LogBox.Text -match $want) "In iRacing: $($script:Ui.LogBox.Text)"
+                }
             } finally {
                 $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
                 $script:stLmuAge = 1000
@@ -4265,7 +4321,9 @@ public class RaceModeWideForm : System.Windows.Forms.Form
                         Assert-That (Test-LmuPlace (& $find) $place) 'Not in its place'
                         Assert-That ((& $age) -gt 0 -and (& $age) -lt 7200) "Open for $(& $age) seconds"
                     }
-                    # What Race Mode does with the border option on.
+                    # What Race Mode does with the border option on. Without a border it is as large as the three screens
+                    # together, which Windows allows. This PC has one screen, so here the window allows it itself.
+                    $wide.Room = $true
                     Assert-That ([RaceFrame]::Remove($handle, -2560, 0, 7680, 1440)) 'Windows refused'
                     [System.Windows.Forms.Application]::DoEvents()
                     $look = [RaceFrame]::Look($handle)
