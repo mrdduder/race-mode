@@ -1,9 +1,16 @@
 # Only on this branch: does the taskbar show another picture for a pinned icon, and what makes it look again?
+param([string]$Case)
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class T {
+ [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string n, IntPtr bc, out IntPtr pidl, uint a, out uint b);
+ [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int Shell_GetCachedImageIndexW(string file, int index, uint flags);
+ [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHUpdateImageW(string file, int index, uint flags, int image);
+ public static int TellId(string name, int what) { IntPtr p; uint b; int r = SHParseDisplayName(name, IntPtr.Zero, out p, 0, out b); if (r == 0) { SHChangeNotify(what, 0x1000, p, IntPtr.Zero); Marshal.FreeCoTaskMem(p); } return r; }
+ public static int Image(string file) { int i = Shell_GetCachedImageIndexW(file, 0, 0); SHUpdateImageW(file, 0, 0, i); return i; }
+
  [StructLayout(LayoutKind.Sequential, Pack=4)] public struct PK { public Guid f; public uint id; }
  [StructLayout(LayoutKind.Sequential)] public struct PV { public ushort vt, a, b, c; public IntPtr p; public IntPtr q; }
  [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPS { void Count(out uint n); void At(uint i, out PK k); void Get(ref PK k, out PV v); void Set(ref PK k, ref PV v); void Commit(); }
@@ -74,36 +81,74 @@ Restart-Bar
 # From here on they are ordinary pins.
 foreach ($root in 'HKCU:', 'HKLM:') { Remove-ItemProperty "$root\Software\Policies\Microsoft\Windows\Explorer" StartLayoutFile, LockedStartLayout -EA 0 }
 Shot 'pinned with 5.4 pictures'
-Dump 'pinned'
-Restart-Bar
-Shot 'same after a restart'
 function Change([string]$style, [string]$version) {
     foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') {
         $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark $style $version $set[$f.BaseName]); $l.Save(); [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value)
     } }
     foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value) }
 }
-# The update: the old pictures go, the new ones come, and seconds later the shortcuts follow.
-Remove-Item "$lib\Minimalist\Icons" -Recurse -Force
-Put 'Minimalist' '5.4.1'; Put 'Lap Data' '5.4.1'; Put 'Telemetry' '5.4.1'
-Shot 'old pictures deleted'
+$ids = @{}; Get-StartApps | ? Name -like 'RM*' | % { $ids[$_.Name] = $_.AppID }
+function Update-All { Put 'Minimalist' '5.4.1'; Put 'Lap Data' '5.4.1'; Put 'Telemetry' '5.4.1' }
+if ($Case -eq 'replay') {
+    # His PC: at the last start the pins had 5.4 and the copies in Start still pointed to 5.2, which was gone.
+    foreach ($f in Get-ChildItem $start -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark 'Minimalist' '5.2' $set[$f.BaseName]); $l.Save() }
+    Restart-Bar
+    Shot 'pins 5.4, Start copies 5.2 (gone)'
+    Remove-Item "$lib\Minimalist\Icons" -Recurse -Force; Update-All
+    Start-Sleep 5
+    Change 'Minimalist' '5.4.1'
+    Shot 'updated to 5.4.1'
+    Change 'Lap Data' '5.4.1'
+    Shot 'Lap Data'
+    Restart-Bar
+    Shot 'Explorer restarted'
+    Change 'Minimalist' '5.4.1'
+    Shot 'Minimalist again'
+    [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
+    Shot 'ASSOCCHANGED'
+    Restart-Bar
+    Shot 'Explorer restarted again'
+    return
+}
+Update-All
+$old = 'Minimalist'
+function Fix([string]$from, [string]$to) {
+    switch ($Case) {
+        'appsfolder' { foreach ($id in $ids.Values) { "   told $id : $([T]::TellId("shell:AppsFolder\$id", 0x2000))" }; "   folder $([T]::TellId('shell:AppsFolder', 0x1000))" }
+        'updateimage' { foreach ($w in $set.Values) { "   image $([T]::Image((Mark $from '5.4.1' $w).Replace(',0',''))) $([T]::Image((Mark $to '5.4.1' $w).Replace(',0','')))" } }
+        'assoc' { [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
+        'ie4uinit' { & "$env:SystemRoot\System32\ie4uinit.exe" -ClearIconCache; Start-Sleep 2; & "$env:SystemRoot\System32\ie4uinit.exe" -show }
+        'rewrite' { foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { $b = [IO.File]::ReadAllBytes($f.FullName); [IO.File]::Delete($f.FullName); [T]::SHChangeNotify(4, 0x1005, $f.FullName, [NullString]::Value); [IO.File]::WriteAllBytes($f.FullName, $b); [T]::SHChangeNotify(2, 0x1005, $f.FullName, [NullString]::Value); [T]::SHChangeNotify(0x2000, 0x1005, $f.FullName, [NullString]::Value) } }
+    }
+}
+if ($Case -eq 'samefile') {
+    # One fixed file per icon, whose content changes. The shortcuts are never touched again.
+    $fix = "$env:USERPROFILE\Documents\RaceMode\Icons"; [void](New-Item $fix -ItemType Directory -Force)
+    foreach ($w in $set.Values) { Copy-Item "$lib\Minimalist\Icons\$w Minimalist 5.4.1.ico" "$fix\$w.ico" }
+    foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = "$fix\$($set[$f.BaseName]).ico,0"; $l.Save() } }
+    Restart-Bar
+    Shot 'fixed files, Minimalist'
+    foreach ($to in 'Lap Data', 'Telemetry') {
+        foreach ($w in $set.Values) { Copy-Item "$lib\$to\Icons\$w $to 5.4.1.ico" "$fix\$w.ico" -Force; [T]::SHChangeNotify(0x2000, 0x1005, "$fix\$w.ico", [NullString]::Value); "   image $([T]::Image("$fix\$w.ico"))" }
+        Shot "content now $to, UPDATEIMAGE"
+        foreach ($folder in $desk, $start, $pins) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { [T]::SHChangeNotify(0x2000, 0x1005, $f.FullName, [NullString]::Value) } }
+        Shot 'and the shortcuts told'
+        [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
+        Shot 'and ASSOCCHANGED'
+    }
+    Restart-Bar
+    Shot 'Explorer restarted'
+    return
+}
 Change 'Minimalist' '5.4.1'
-Shot 'shortcuts updated to 5.4.1'
-Change 'Lap Data' '5.4.1'
-Shot 'style changed to Lap Data'
-Dump 'lap'
+Restart-Bar; Start-Sleep 25
+Shot 'start, Minimalist 5.4.1'
+foreach ($to in 'Lap Data', 'Telemetry', 'Minimalist') {
+    Change $to '5.4.1'
+    Shot "$to, as 5.4.1 does it"
+    Fix $old $to
+    Shot "$to, with $Case"
+    $old = $to
+}
 Restart-Bar
-Shot 'after restarting Explorer'
-Dump 'restarted'
-Change 'Telemetry' '5.4.1'
-Shot 'style changed to Telemetry'
-# Now with Explorer started while the pictures were gone.
-Remove-Item "$lib\Telemetry\Icons" -Recurse -Force
-Restart-Bar
-Shot 'Explorer started without the pictures'
-Put 'Telemetry' '5.5'
-Change 'Telemetry' '5.5'
-Shot 'then updated'
-Restart-Bar
-Shot 'and Explorer restarted'
-Get-ChildItem $pins, $start -Filter 'RM*.lnk' | % { "   $($_.FullName) -> $($shell.CreateShortcut($_.FullName).IconLocation)" }
+Shot 'Explorer restarted'

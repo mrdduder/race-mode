@@ -5,17 +5,18 @@ on:
 jobs:
   taskbar:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest]
+        case: [replay, appsfolder, updateimage, assoc, ie4uinit, rewrite, samefile]
     steps:
       - uses: actions/checkout@v7
       - shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Taskbar.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\Taskbar.ps1 -Case ${{ matrix.case }}
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: taskbar-${{ matrix.os }}
+          name: ${{ matrix.case }}
           path: tests/results/
