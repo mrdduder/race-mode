@@ -1,10 +1,10 @@
-RACE MODE 5.4
+RACE MODE 5.4.1
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.4.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.4.1.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -106,12 +106,18 @@ off until you set it up: Setup > Configure triples.
     screens.
   - Pick the modes for triples, or let it make one called Triples. Press Done, then Save.
   - Those modes set the sims for three screens. Every other mode puts back what you had.
-  - LMU without Surround runs in a window. Tick "Take the border off LMU's window" and its
-    title bar and edges go once LMU is open. With "Start the sim too" ticked that goes by
-    itself. If you start LMU yourself, press the triples mode once more when it is open.
-    It only changes the window, from outside, never the game's files or memory. LMU uses
-    Easy Anti-Cheat, and nobody can promise how that will always look at it, so it is off
-    until you tick it.
+  - LMU without Surround runs in a window. Race Mode puts that window across your three
+    screens once LMU is open. With "Start the sim too" ticked that goes by itself. Do you
+    start LMU yourself? Leave Race Mode open, or press the triples mode once more when LMU
+    is open.
+  - LMU only on one or two of your screens? It only reads its settings file when it starts.
+    Close LMU, press the triples mode, and start LMU again. "Check my triples" can put its
+    window in the right place while LMU is open.
+  - Tick "Take the border off LMU's window" and its title bar and edges go as well. Without
+    it they stay, just outside your screens. With one more screen next to or above your
+    three, you can see them there. Both only change the window, from outside, never the
+    game's files or memory. LMU uses Easy Anti-Cheat, and nobody can promise how that will
+    always look at it, so taking the border off waits until you tick it.
   - "Check my triples" looks at your screens and your sims and lists what is right and what is
     not: are the screens level and at the same refresh rate, is LMU on Windowed, at the right
     resolution and with Multiview on. Most of it has a "Fix it" button. Your triples mode has
@@ -168,6 +174,13 @@ Tick "Back to normal when the sim closes" under Sim in Setup. Each mode has its 
   - You can close Race Mode while you race. It then waits out of sight until the sim closes,
     and is gone after that. If no sim is opened within six hours, it stops waiting.
   - After a restart of the PC, press the mode again.
+
+
+A TIP ABOUT YOUR SCREEN
+Does your screen run slower than it can, for example at 60 Hz while it can do 240? Then the
+Activity tab says so when a mode starts, and which number to pick in Setup, under Screen
+settings. Race Mode does not change it by itself. A mode with its own screen setting, a
+triples mode and VR do not get this tip.
 
 
 HIDE THE TASKBAR (optional)

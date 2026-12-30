@@ -213,6 +213,16 @@ try {
             $script:Triples.IrAllow = $false
             Update-CheckBox $lkCheck
             Save-Box $lkCheck '8 check, all right'
+            # LMU is open, on two of the three screens, and then opened before it was set.
+            function Get-LmuProcess { return @(@{ Id = 1 }) }
+            function Get-RunningGame { return @{ ProcessName = 'Le Mans Ultimate' } }
+            function Get-LmuWindow { return @{ Window = 1; X = -8; Y = -31; Width = 7696; Height = 1479; Framed = $true; In = @{ X = 0; Y = 0; Width = 7680; Height = 1440 } } }
+            Update-CheckBox $lkCheck
+            Save-Box $lkCheck '8 check, LMU on two screens'
+            function Get-LmuWindow { return @{ Window = 1; X = 0; Y = 0; Width = 2560; Height = 1440; Framed = $false; In = @{ X = 0; Y = 0; Width = 2560; Height = 1440 } } }
+            Set-Content -LiteralPath $script:TriplesFile -Value $lkIni
+            Update-CheckBox $lkCheck
+            Save-Box $lkCheck '8 check, LMU opened before'
             $lkCheck.Close()
             Set-Content -LiteralPath $script:TriplesFile -Value $lkIni
             $script:Triples = New-Triples
