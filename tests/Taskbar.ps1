@@ -4,6 +4,12 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class T {
+ [StructLayout(LayoutKind.Sequential, Pack=4)] public struct PK { public Guid f; public uint id; }
+ [StructLayout(LayoutKind.Sequential)] public struct PV { public ushort vt, a, b, c; public IntPtr p; public IntPtr q; }
+ [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPS { void Count(out uint n); void At(uint i, out PK k); void Get(ref PK k, out PV v); void Set(ref PK k, ref PV v); void Commit(); }
+ [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHGetPropertyStoreFromParsingName(string path, IntPtr bc, int flags, ref Guid iid, out IPS store);
+ public static void SetId(string file, string id) { Guid g = new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"); IPS s; SHGetPropertyStoreFromParsingName(file, IntPtr.Zero, 2, ref g, out s);
+  PK k = new PK(); k.f = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.id = 5; PV v = new PV(); v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(id); s.Set(ref k, ref v); s.Commit(); Marshal.ReleaseComObject(s); }
  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern void SHChangeNotify(int what, uint flags, string a, string b);
  [DllImport("shell32.dll")] public static extern void SHChangeNotify(int what, uint flags, IntPtr a, IntPtr b);
  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, string b, uint f, uint t, out IntPtr r);
@@ -25,54 +31,79 @@ function Shot([string]$name) {
     "$script:n $name | pins: $((Get-ChildItem $pins -Filter *.lnk -EA 0 | % Name) -join ', ')"
 }
 function Icon([string]$style, [string]$what) { Join-Path $repo "Styles\$style\Icons\$what $style 5.4.1.ico" }
+
 $shell = New-Object -ComObject WScript.Shell
-$set = @{ 'RM Monitor' = 'Mode monitor'; 'RM Close' = 'Close All Apps'; 'RM VR' = 'Mode headset' }
+$desk = [Environment]::GetFolderPath('Desktop')
 $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-foreach ($k in $set.Keys) {
-    $l = $shell.CreateShortcut("$start\$k.lnk"); $l.TargetPath = $exe; $l.Arguments = "-Run `"$k`""; $l.IconLocation = "$(Icon 'Minimalist' $set[$k]),0"; $l.Save()
+$lib = "$env:USERPROFILE\Documents\RaceMode\Styles"
+# A: the pin alone. B: with a copy in Start. C: with a copy in Start that carries the ID, as Windows makes them.
+$set = [ordered]@{ 'RM A' = 'Mode monitor'; 'RM B' = 'Mode headset'; 'RM C' = 'Close All Apps' }
+function Put([string]$style, [string]$version) {
+    [void](New-Item "$lib\$style\Icons" -ItemType Directory -Force)
+    foreach ($w in $set.Values) { Copy-Item (Icon $style $w) "$lib\$style\Icons\$w $style $version.ico" }
 }
+function Mark([string]$style, [string]$version, [string]$what) { "$lib\$style\Icons\$what $style $version.ico,0" }
+Put 'Minimalist' '5.4'
+foreach ($k in $set.Keys) {
+    foreach ($folder in $desk, $start) {
+        if ($k -eq 'RM A' -and $folder -eq $start) { continue }
+        $l = $shell.CreateShortcut("$folder\$k.lnk"); $l.TargetPath = $exe; $l.Arguments = "-NoProfile -Run $($k[3])"; $l.IconLocation = (Mark 'Minimalist' '5.4' $set[$k]); $l.Save()
+        [T]::SHChangeNotify(2, 5, "$folder\$k.lnk", [NullString]::Value)
+    }
+}
+Start-Sleep 8
+Get-StartApps | ? Name -like 'RM*' | % { "   start app: $($_.Name) = $($_.AppID)" }
+$id = (Get-StartApps | ? Name -eq 'RM C').AppID
+if ($id) { [T]::SetId("$start\RM C.lnk", $id) }
 function Restart-Bar { Stop-Process -Name explorer -Force; for ($i = 0; $i -lt 20 -and -not (Get-Process explorer -EA 0); $i++) { Start-Sleep 1 }; if (-not (Get-Process explorer -EA 0)) { Start-Process explorer.exe }; Start-Sleep 12 }
-Shot 'before'
+function Dump([string]$when) {
+    $t = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband' -EA 0
+    foreach ($name in 'Favorites', 'FavoritesResolve') {
+        $b = $t.$name; if (-not $b) { "   $when $name none"; continue }
+        foreach ($o in 0, 1) { $u = [Text.Encoding]::Unicode.GetString($b, $o, ($b.Length - $o) -band -2); [regex]::Matches($u, '[\x20-\x7e]{5,}') | % Value | ? { $_ -match 'ico|RM|AutoGen' } | select -Unique | % { "   $when $name | $_" } }
+    }
+}
 $xml = "$env:TEMP\layout.xml"
-$apps = ($set.Keys | % { "<taskbar:DesktopApp DesktopApplicationLinkPath=`"$start\$_.lnk`"/>" }) -join ''
+$apps = "<taskbar:DesktopApp DesktopApplicationLinkPath=`"$desk\RM A.lnk`"/>" + (('RM B', 'RM C' | % { "<taskbar:DesktopApp DesktopApplicationLinkPath=`"$start\$_.lnk`"/>" }) -join '')
 Set-Content $xml "<?xml version=`"1.0`" encoding=`"utf-8`"?><LayoutModificationTemplate xmlns=`"http://schemas.microsoft.com/Start/2014/LayoutModification`" xmlns:defaultlayout=`"http://schemas.microsoft.com/Start/2014/FullDefaultLayout`" xmlns:start=`"http://schemas.microsoft.com/Start/2014/StartLayout`" xmlns:taskbar=`"http://schemas.microsoft.com/Start/2014/TaskbarLayout`" Version=`"1`"><CustomTaskbarLayoutCollection PinListPlacement=`"Replace`"><defaultlayout:TaskbarLayout><taskbar:TaskbarPinList>$apps</taskbar:TaskbarPinList></defaultlayout:TaskbarLayout></CustomTaskbarLayoutCollection></LayoutModificationTemplate>" -Encoding UTF8
 foreach ($root in 'HKCU:', 'HKLM:') {
     $key = "$root\Software\Policies\Microsoft\Windows\Explorer"
     [void](New-Item $key -Force); Set-ItemProperty $key StartLayoutFile $xml -Type ExpandString; Set-ItemProperty $key LockedStartLayout 1 -Type DWord
 }
 Restart-Bar
-Shot 'pinned (Minimalist)'
-function Change([string]$style, [bool]$tell) {
-    foreach ($folder in $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') {
-        $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = "$(Icon $style $set[$f.BaseName]),0"; $l.Save()
-        if ($tell) { [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value) }
+# From here on they are ordinary pins.
+foreach ($root in 'HKCU:', 'HKLM:') { Remove-ItemProperty "$root\Software\Policies\Microsoft\Windows\Explorer" StartLayoutFile, LockedStartLayout -EA 0 }
+Shot 'pinned with 5.4 pictures'
+Dump 'pinned'
+Restart-Bar
+Shot 'same after a restart'
+function Change([string]$style, [string]$version) {
+    foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') {
+        $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark $style $version $set[$f.BaseName]); $l.Save(); [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value)
     } }
-    Get-ChildItem $pins -Filter 'RM*.lnk' | % { "   $($_.Name) -> $($shell.CreateShortcut($_.FullName).IconLocation)" }
+    foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value) }
 }
-Change 'Lap Data' $true
-if ($true) { foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { [T]::SHChangeNotify(0x2000, 5, $f.FullName, [NullString]::Value) } }
-Shot 'changed to Lap Data, told like 5.4.1 does'
-Start-Sleep 20
-Shot 'same, 25 seconds later'
-[T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
-Shot 'after ASSOCCHANGED'
-& "$env:SystemRoot\System32\ie4uinit.exe" -show
-Shot 'after ie4uinit -show'
-$r = [IntPtr]::Zero
-foreach ($s in 'TraySettings', 'ImmersiveColorSet', 'Environment', 'IconMetrics') { [void][T]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, $s, 2, 3000, [ref]$r) }
-Shot 'after WM_SETTINGCHANGE'
-foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { foreach ($e in 0x4, 0x2, 0x800, 0x1000) { [T]::SHChangeNotify($e, 5, $f.FullName, [NullString]::Value) } }
-[T]::SHChangeNotify(0x1000, 5, $pins, [NullString]::Value)
-Shot 'after delete-create notices'
-# Renaming to a temporary name and back
-foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { $t = "$pins\x$($f.Name)"; [T]::SHChangeNotify(1, 5, $f.FullName, $t); [T]::SHChangeNotify(1, 5, $t, $f.FullName) }
-Shot 'after rename notices'
+# The update: the old pictures go, the new ones come, and seconds later the shortcuts follow.
+Remove-Item "$lib\Minimalist\Icons" -Recurse -Force
+Put 'Minimalist' '5.4.1'; Put 'Lap Data' '5.4.1'; Put 'Telemetry' '5.4.1'
+Shot 'old pictures deleted'
+Change 'Minimalist' '5.4.1'
+Shot 'shortcuts updated to 5.4.1'
+Change 'Lap Data' '5.4.1'
+Shot 'style changed to Lap Data'
+Dump 'lap'
 Restart-Bar
 Shot 'after restarting Explorer'
-# The other way: a deleted old icon and only the copy in Start or only the pin.
-Get-Process explorer | % { "explorer $($_.Id) $($_.StartTime)" }
-Change 'Telemetry' $true
-Shot 'changed to Telemetry'
-Stop-Process -Name explorer -Force; Start-Sleep 12
-Shot 'after a restart only'
-Get-ChildItem $env:LOCALAPPDATA\Microsoft\Windows\Explorer -Filter 'iconcache*' | % { "$($_.Name) $($_.Length) $($_.LastWriteTime)" }
+Dump 'restarted'
+Change 'Telemetry' '5.4.1'
+Shot 'style changed to Telemetry'
+# Now with Explorer started while the pictures were gone.
+Remove-Item "$lib\Telemetry\Icons" -Recurse -Force
+Restart-Bar
+Shot 'Explorer started without the pictures'
+Put 'Telemetry' '5.5'
+Change 'Telemetry' '5.5'
+Shot 'then updated'
+Restart-Bar
+Shot 'and Explorer restarted'
+Get-ChildItem $pins, $start -Filter 'RM*.lnk' | % { "   $($_.FullName) -> $($shell.CreateShortcut($_.FullName).IconLocation)" }
