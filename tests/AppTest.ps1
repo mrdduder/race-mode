@@ -361,6 +361,16 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
     $link.Arguments = '-Run m12345'
     $link.WorkingDirectory = $home1
     $link.Save()
+    # Pinned to the taskbar and to Start, where Windows made a copy, with the pictures of the old version.
+    $copies = @([System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'), [Environment]::GetFolderPath('Programs') | ForEach-Object { [void][System.IO.Directory]::CreateDirectory($_); Join-Path $_ 'Close All Apps.lnk' })
+    foreach ($copy in $copies) {
+        $link = $shell.CreateShortcut($copy)
+        $link.TargetPath = Join-Path $home1 'RaceMode.exe'
+        $link.Arguments = '-Run Close'
+        $link.WorkingDirectory = $home1
+        $link.IconLocation = "$(Join-Path $home1 "Styles\Minimalist\Icons\Close All Apps Minimalist $was.ico"),0"
+        $link.Save()
+    }
     $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
     $hostsKept = [System.IO.File]::ReadAllText($hosts)
     $cert = New-SelfSignedCertificate -DnsName 'github.com', 'api.github.com' -CertStoreLocation 'Cert:\LocalMachine\My'
@@ -421,6 +431,10 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Check (-not $old.Count) "Icons of $was were left: $($old.Name -join ', ')"
         $icon = ($shell.CreateShortcut((Join-Path $desk 'League Night.lnk')).IconLocation -split ',')[0]
         Check ($icon -like "* $version.ico" -and (Test-Path -LiteralPath $icon)) "The desktop icon has the picture $icon"
+        foreach ($copy in $copies) {
+            $icon = ($shell.CreateShortcut($copy).IconLocation -split ',')[0]
+            Check ($icon -like "*Close All Apps Minimalist $version.ico" -and (Test-Path -LiteralPath $icon)) "$copy has the picture $icon"
+        }
         $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
         Check ($log -like "Race Mode $version,*" -and $log -notmatch 'Could not|went wrong') "Log: $log"
         Check (-not (Test-Path -LiteralPath $note)) "$(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
@@ -434,7 +448,7 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         & netsh http delete sslcert ipport=0.0.0.0:443 | Out-Null
         $root.Remove($cert)
         $root.Close()
-        Remove-Item -LiteralPath (Join-Path $desk 'League Night.lnk') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (@($copies) + (Join-Path $desk 'League Night.lnk')) -Force -ErrorAction SilentlyContinue
     }
 } }
 Get-App | Stop-Process -Force -ErrorAction SilentlyContinue

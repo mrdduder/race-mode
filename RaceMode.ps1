@@ -5845,7 +5845,7 @@ function Exit-IrTriples {
         }
         # Keep what was fine-tuned in iRacing for next time.
         $size = "$($store.For)".Split('|')
-        if ($size.Count -gt 1 -and (Test-IrIn $now.Values @{ Width = $size[0]; Height = $size[1] })) { Save-IrTuning $store $now }
+        if ($size.Count -gt 1 -and (Test-IrIn $now.Values @{ Width = $size[0]; Height = $size[1]; Surround = ($size[2] -eq 'joined') })) { Save-IrTuning $store $now }
         Write-IrFiles $now (Get-IrNext $now $store.Single)
         $store.InPlace = ''
         Save-IrStore $store
@@ -8322,10 +8322,10 @@ function Set-Shortcut($Link, $Item) {
 }
 
 # Where Race Mode's shortcuts can be: the desktop, the taskbar, and the Start menu, where Windows puts a copy of
-# what you pin to Start. The taskbar can take its picture from that copy.
+# what you pin to Start. Pinned to both? Then the taskbar shows the picture of that copy.
 function Get-ShortcutPlaces {
     [Environment]::GetFolderPath('Desktop')
-    if ($env:APPDATA) { [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar') }
+    $(if ($env:APPDATA) { [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar') } else { '' })
     [Environment]::GetFolderPath('Programs')
 }
 
@@ -8450,7 +8450,7 @@ function Add-Shortcuts($Items) {
 
 function New-DesktopShortcut {
     $names = @(Add-Shortcuts @(Get-ShortcutSet))
-    Save-ShortcutNote
+    [void](Update-Shortcuts -All)          # and those on the taskbar and in Start
     Write-Log "On your desktop: $($names -join ', ')."
     if ($names -contains 'Race Mode in VR' -and $script:VrKey) { Write-Log "Race Mode in VR also opens with $(Get-KeyText $script:VrKey), while SteamVR runs. Change the keys in Setup > Options." }
     Write-Log 'Keep the Race Mode folder where it is.'
@@ -8462,10 +8462,13 @@ function Get-ShortcutNote {
     @("$AppVersion|$StyleName|$(Test-Path -LiteralPath $AppExe)") + @(Get-ShortcutSet | ForEach-Object { "$($_.Run)|$($_.Picture)|$($_.Name)" })
 }
 
-function Save-ShortcutNote {
+# Again = one of them could not be changed, so the next start has to try once more.
+function Save-ShortcutNote([bool]$Again = $false) {
     try {
         [void][System.IO.Directory]::CreateDirectory($SettingsDir)
-        Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')) -Value (Get-ShortcutNote) -Encoding UTF8
+        $lines = @(Get-ShortcutNote)
+        if ($Again) { $lines[0] = "again|$($lines[0])" }
+        Set-Content -LiteralPath ([System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')) -Value $lines -Encoding UTF8
     } catch { }
 }
 
@@ -8473,10 +8476,11 @@ function Save-ShortcutNote {
 # pinned to the taskbar, are brought up to date where they are. One on the desktop gets the new name of
 # its mode, unless you gave it a name of your own, and goes when its mode is gone. Windows loses a
 # pinned one when it is renamed, so those keep their name. Returns how many were changed.
-function Update-Shortcuts {
+function Update-Shortcuts([switch]$All) {
     $note = [System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')
     $before = @(Get-Content -LiteralPath $note -Encoding UTF8 -ErrorAction SilentlyContinue)
-    if (($before -join "`n") -ceq (@(Get-ShortcutNote) -join "`n")) { return 0 }
+    if (-not $All -and ($before -join "`n") -ceq (@(Get-ShortcutNote) -join "`n")) { return 0 }
+    $known = ("$($before | Select-Object -First 1)" -like 'again|*')
     # The names given before, and those of the versions that had no note of them.
     $given = @{ VR = @('VR Gaming'); Monitor = @('Monitor Gaming'); Screen = @('Switch VR to Monitor') }
     foreach ($line in @($before | Select-Object -Skip 1)) {
@@ -8489,19 +8493,29 @@ function Update-Shortcuts {
     $places = @(Get-ShortcutPlaces)
     $moves = @()
     $failed = $false
+    $pinned = @()
     foreach ($folder in @($places | Where-Object { $_ })) {
         $desktop = ($folder -eq $places[0])
         foreach ($own in @(Get-OwnShortcuts $shell $folder)) {
             try {
                 $file = $own.File.FullName
                 $item = @($set | Where-Object { $_.Run -eq $own.Run } | Select-Object -First 1)
+                if ($folder -eq $places[1]) { $pinned += $file }
                 if (-not $item.Count) {
                     # Its mode has been deleted. One you made yourself, with a mode's name in it, stays.
                     if ($desktop -and $script:Configured -and $own.Run -match '^(m[0-9a-f]{7}|VR|Monitor|InVR)$') { Remove-Item -LiteralPath $file -Force; [RaceShell]::Refresh($file); $count++ }
+                    # A pinned one Windows only lets you unpin yourself, and one you made can have the name of a mode in
+                    # it. With a picture of the last version they would become a white page.
+                    elseif ($own.Link.IconLocation -match '\\Styles\\[^\\]+\\Icons\\') {
+                        $mode = Find-Mode $own.Run
+                        $picture = $(if ($mode) { "Mode $($Screens[$mode].Icon)" } else { 'Race Mode' })
+                        $icon = Join-Path $StyleDir "Icons\$picture $IconTag.ico"
+                        if ($own.Link.IconLocation -ne "$icon,0" -and (Test-Path -LiteralPath $icon)) { $own.Link.IconLocation = "$icon,0"; $own.Link.Save(); [RaceShell]::Refresh($file); $count++ }
+                    }
                     continue
                 }
                 # The installer's own one in the Start menu keeps the picture of the program.
-                if ($folder -eq $places[2] -and $own.Link.IconLocation -notmatch '\\Styles\\[^\\]+\\Icons\\') { continue }
+                if ($folder -eq $places[2] -and -not $own.Run -and $own.Link.IconLocation -notmatch '\\Styles\\[^\\]+\\Icons\\') { continue }
                 $changed = Set-Shortcut $own.Link $item[0]
                 if ($changed) { $own.Link.Save() }
                 # "Spa (2)" is "Spa" where that name was taken.
@@ -8513,7 +8527,7 @@ function Update-Shortcuts {
                     continue
                 }
                 if ($changed) { [RaceShell]::Refresh($file); $count++ }
-            } catch { $failed = $true; Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" }
+            } catch { $failed = $true; if (-not $known) { Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" } }
         }
     }
     foreach ($move in $moves) { try { Move-Item -LiteralPath $move.From -Destination $move.Way -ErrorAction Stop } catch { $move.Way = '' } }
@@ -8528,7 +8542,9 @@ function Update-Shortcuts {
         } catch { try { Move-Item -LiteralPath $move.Way -Destination $move.From } catch { } }
     }
     # One that did not work, for example because Windows was using it, is tried again next time.
-    if (-not $failed) { Save-ShortcutNote }
+    Save-ShortcutNote $failed
+    # The taskbar looks at the copies in Start as well, and those were changed after it was told.
+    if ($count) { foreach ($file in $pinned) { [RaceShell]::Refresh($file) } }
     return $count
 }
 
@@ -11595,6 +11611,7 @@ $script:RowAsNow = $false
 function Get-RowWish { if ($script:RowAsNow) { return 'now' } else { return 'best' } }
 
 function Start-LineUp {
+    if (Get-RunningGame) { Show-TriplesNote 'A game is running. Close it first, then line up your screens.'; return }
     $list = @(Get-ScreenList)
     $first = "$(@($list | Where-Object { $_.Main } | ForEach-Object { $_.Id })[0])"        # asked now, because it can change below
     # Side screens that are connected but off are turned on first, so nobody has to do that in Windows.
@@ -13641,7 +13658,7 @@ $script:Ui.FovButton.Add_Click({ Invoke-Safely { Show-FovBox } })
 $script:Ui.TriplesWizard.Add_Click({ Invoke-Safely { Show-Wizard } })
 $script:Ui.TriplesCheck.Add_Click({ Invoke-Safely { Show-TriplesCheck } })
 $script:Ui.TriplesSmooth.Add_Click({ Invoke-Safely { Show-TriplesGuide 'Fps' } })
-$script:Ui.TriplesLineUp.Add_Click({ Invoke-Safely { if (Get-RunningGame) { Show-TriplesNote 'A game is running. Close it first, then line up your screens.' } else { Start-LineUp } } })
+$script:Ui.TriplesLineUp.Add_Click({ Invoke-Safely { Start-LineUp } })
 $script:Ui.TriplesBorder.Add_Click({ Invoke-Safely {
     Show-TriplesNote $(if ($script:Ui.TriplesBorder.IsChecked) { 'This only changes the window, from outside. LMU uses Easy Anti-Cheat, and nobody can promise how that will always look at it.' } else { '' })
 } })
