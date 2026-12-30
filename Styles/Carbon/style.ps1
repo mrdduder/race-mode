@@ -952,6 +952,8 @@ $MainXaml = @'
             <TextBlock Text="Choose a style" FontSize="22" Foreground="{DynamicResource Lime}"/>
             <TextBlock Text="Click a picture to switch. Race Mode reopens in that style and works the same in every one."
                        Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap"/>
+            <TextBlock Text="Your Race Mode icons on the desktop, the taskbar and in Start change by themselves as soon as it reopens. Does Windows still show an old one? Sign out of Windows and back in."
+                       Foreground="{DynamicResource Text}" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
           </StackPanel>
         </DockPanel>
         <Viewbox Grid.Row="1" StretchDirection="DownOnly" VerticalAlignment="Top">

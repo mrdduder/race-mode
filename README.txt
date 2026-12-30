@@ -493,10 +493,10 @@ Press the "Style" button at the top of the main screen to see a picture of every
 then click the one you want. Race Mode reopens in it. Every button does the same thing in
 all ten: Minimalist (the 4.0 look), Lap Data, Dash, Telemetry, Carbon (the 3.0 look),
 Timing Tower, 80s Dash, Flag Wave, Tachometer and Neon Night.
-Each style has its own desktop icons. Those on your desktop, on the taskbar and in the Start
-menu change with the style, and with an update. Windows may show the old picture on a
-pinned one for a while. Is one blank, like a white page? Open Race Mode, pick another style
-and then yours again. Still blank? Unpin that one and pin it again.
+Each style has its own icons. Those on your desktop, on the taskbar and in the Start menu
+change by themselves as soon as Race Mode reopens, after a new style and after an update.
+Does Windows still show an old one, or a white page? Sign out of Windows and back in. Still
+not right? Unpin that one and pin it again.
 
 
 UPDATING
