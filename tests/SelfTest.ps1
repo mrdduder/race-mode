@@ -158,6 +158,10 @@ if ($stLoaded) {
     function Set-BarHidden([bool]$Hide) { $script:stBar = $Hide }
     $script:stKeep = $true
     function Read-KeepScreens { return $script:stKeep }
+    $stRealUpdateAsk = ${function:Read-UpdateAsk}
+    $script:stUpdateNow = $false
+    $script:stUpdateAsked = @()
+    function Read-UpdateAsk($Info, [string]$Mode) { $script:stUpdateAsked += "$($Info.Version) $Mode"; return $script:stUpdateNow }
     function Show-FovBox { $script:stGuided += 'Fov' }
     $stRealAlign = (Get-Item 'function:Show-Alignment').ScriptBlock
     function Show-Alignment { return '' }
@@ -4850,6 +4854,85 @@ public static class RaceLinkId
             } finally {
                 Set-Variable -Name AppExe -Scope Script -Value $keepExe
                 Remove-Item -LiteralPath $desk, $pins, $menu, (Join-Path $SettingsDir 'shortcuts.txt') -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Invoke-Case 'A mode from its icon asks about an update first, and starts anyway without one' {
+            $file = Get-KnownUpdateFile
+            $hash = 'a' * 64
+            function New-Known([string]$Version, [bool]$Setup = $true) {
+                $from = "https://github.com/$AppRepo/releases/download/v$Version"
+                $assets = @(@{ name = "RaceMode-$Version.zip"; browser_download_url = "$from/RaceMode-$Version.zip"; size = 5; digest = "sha256:$hash" })
+                if ($Setup) { $assets += @{ name = "RaceMode-Setup-$Version.exe"; browser_download_url = "$from/RaceMode-Setup-$Version.exe"; size = 5; digest = "sha256:$hash" } }
+                return (@{ tag_name = "v$Version"; draft = $false; prerelease = $false; assets = $assets } | ConvertTo-Json -Depth 5)
+            }
+            $script:stStarted = 0
+            function Start-Update { $script:stStarted++; if ($script:Update.Setup) { $script:UpdateDownload = 'x' } }
+            try {
+                $script:CheckUpdates = $true
+                $script:Update = $null
+                $script:stUpdateAsked = @()
+                # Nothing known: straight on, without a question.
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and -not $script:stUpdateAsked.Count) 'It asks without an update'
+                # What GitHub said is kept for the next start.
+                $script:UpdateTask = New-Object PSObject -Property @{ IsCompleted = $true; IsFaulted = $false; IsCanceled = $false; Result = (New-Known '99.1') }
+                Complete-UpdateCheck
+                Assert-That ((Test-Path -LiteralPath $file) -and $script:Update.Version -eq '99.1') 'It was not kept'
+                $script:Update = $null
+                # Later: the mode starts, and it asks again next time.
+                foreach ($i in 1, 2) { Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stUpdateAsked.Count -eq $i) "Time ${i}: $($script:stUpdateAsked -join ', ')" }
+                Assert-That ($script:stUpdateAsked[0] -eq '99.1 Spa' -and -not $script:stStarted -and -not (Test-NewNotice)) "Asked: $($script:stUpdateAsked -join ', ')"
+                # Now: it is updated and the mode does not start.
+                $script:stUpdateNow = $true
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $false -and $script:stStarted -eq 1 -and "$($script:Ui.StatusText.Text)" -eq 'Updating to 99.1') 'It was not updated'
+                $script:UpdateDownload = $null
+                # No installer with it: the page opens and the mode starts.
+                $script:Update = $null
+                Save-KnownUpdate (New-Known '99.2' $false)
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stStarted -eq 2) 'Without an installer the mode has to start'
+                $script:stUpdateNow = $false
+                # Updated by hand meanwhile, damaged, from somewhere else, or updates turned off: no question.
+                foreach ($bad in (New-Known $AppVersion), (New-Known '1.0'), 'not json') {
+                    $script:Update = $null
+                    $before = $script:stUpdateAsked.Count
+                    Save-KnownUpdate $bad
+                    Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stUpdateAsked.Count -eq $before -and -not (Test-Path -LiteralPath $file)) "It asked for: $bad"
+                }
+                Save-KnownUpdate ((New-Known '99.3').Replace("$AppRepo", 'someone/else'))
+                Assert-That (-not (Read-KnownUpdate).Setup) 'It takes an installer from somewhere else'
+                Save-KnownUpdate (New-Known '99.4')
+                $script:CheckUpdates = $false
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $null -eq (Read-KnownUpdate)) 'It asks although checking for updates is off'
+                $script:CheckUpdates = $true
+                # GitHub says there is none any more.
+                $script:UpdateTask = New-Object PSObject -Property @{ IsCompleted = $true; IsFaulted = $false; IsCanceled = $false; Result = (New-Known $AppVersion) }
+                Complete-UpdateCheck
+                Assert-That (-not (Test-Path -LiteralPath $file)) 'An old one was kept'
+                # The box itself: everything fits, also with the longest name, and it closes by itself.
+                foreach ($kind in $true, $false) {
+                    $info = Get-UpdateInfo (New-Known '99.1' $kind) $AppVersion
+                    $box = New-UpdateAsk $info 'WWWWWWWWWWWWWWWWWWWWWW' 2
+                    $box.Show(); $box.UpdateLayout(); Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That (-not $cut.Count) "Cut off: $($cut -join ' ; ')"
+                    Assert-That ($box.FindName('Left').Text -match 'in 2 seconds') "$($box.FindName('Left').Text)"
+                    Update-UpdateAsk $box
+                    Assert-That ($box.FindName('Left').Text -match 'in 1 second\.') "$($box.FindName('Left').Text)"
+                    Update-UpdateAsk $box
+                    Assert-That (-not $box.IsVisible -and -not $box.Tag.Now) 'It does not go on by itself'
+                }
+                $box = New-UpdateAsk $info 'Spa'
+                $box.Show(); Update-Ui
+                Invoke-Click $box.FindName('NowButton')
+                Assert-That (-not $box.IsVisible -and $box.Tag.Now) 'Update now does nothing'
+            } finally {
+                $script:stUpdateNow = $false
+                $script:UpdateTask = $null
+                $script:UpdateDownload = $null
+                $script:Update = $null
+                $script:Ui.UpdateButton.Visibility = 'Collapsed'
+                $script:UpdateTimer.Stop()
+                Remove-Item -LiteralPath $file, (Join-Path $SettingsDir 'update-seen.txt') -Force -ErrorAction SilentlyContinue
             }
         }
 

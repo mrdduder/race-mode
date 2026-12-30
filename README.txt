@@ -501,6 +501,8 @@ not right? Unpin that one and pin it again.
 
 UPDATING
 Press the button that appears at the top of Race Mode, or run the new installer.
+Do you start a mode from its own icon? Then it asks before it starts anything: "Update now", or
+"Later" to go on. It asks again next time. Without an answer the mode starts after 15 seconds.
 Your settings stay. With the zip, close Race Mode and copy the new files into
 Documents > RaceMode, choosing Replace. Do not delete the old folder first, or your
 settings go with it.

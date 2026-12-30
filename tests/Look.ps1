@@ -239,6 +239,9 @@ try {
         Save-Box $lkFov '8 fov'
         $lkFov.Close()
         $script:Triples = New-Triples
+        $lkUpdate = New-UpdateAsk @{ Version = '5.5'; Setup = @{ Name = 'x' } } 'Monitor Gaming'
+        Save-Box $lkUpdate '8 update before a mode'
+        $lkUpdate.Close()
         $lkKeep = New-KeepBox
         Save-Box $lkKeep '8 keep'
         $lkKeep.Close()

@@ -1154,7 +1154,7 @@ $OtherSettingsDirs = @(
 )
 # Everything kept there, so that all of it moves along when the settings do.
 $SavedFiles = @('settings.json', 'lastmode.txt', 'style.txt', 'screenonly.txt', 'lmu-graphics.json', 'quiet.json', 'quiet-apps.json', 'window-size.txt', 'window-height.txt',
-    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json',
+    'x-quits.txt', 'leave-admin.txt', 'shortcuts.txt', 'last-close.txt', 'update-seen.txt', 'update-known.json', 'last-run-log.txt', 'quiet-undo.txt', 'sound-undo.json',
     'triples.json', 'triples-state.json', 'triples-iracing.json', 'triples-sides.json', 'taskbar.txt')
 $LmuBackups = 'LMU backups'
 $EarlierLogs = 'Earlier logs'     # the folder with the logs from before the last one
@@ -3786,7 +3786,97 @@ function Complete-UpdateCheck {
     $script:UpdateTask = $null
     if ($task.IsFaulted -or $task.IsCanceled -or -not $script:CheckUpdates) { return }
     $info = Get-UpdateInfo $task.Result $AppVersion
-    if ($info) { Show-Update $info }
+    Save-KnownUpdate $(if ($info) { $task.Result } else { '' })
+    if ($info -and -not ($script:Update -and $script:Update.Version -eq $info.Version)) { Show-Update $info }
+}
+
+# ---- asked before a mode starts from an icon ----
+
+# What GitHub said is kept. So the next start from an icon can ask before it does anything, without waiting for the internet.
+function Get-KnownUpdateFile { return [System.IO.Path]::Combine($SettingsDir, 'update-known.json') }
+
+function Save-KnownUpdate([string]$Json) {
+    try {
+        if ($Json) { [System.IO.File]::WriteAllText((Get-KnownUpdateFile), $Json) }
+        elseif (Test-Path -LiteralPath (Get-KnownUpdateFile)) { Remove-Item -LiteralPath (Get-KnownUpdateFile) -Force }
+    } catch { }
+}
+
+# $null when there is none, or when this is that version by now. Checked in the same way as when it came in.
+function Read-KnownUpdate {
+    $file = Get-KnownUpdateFile
+    if (-not $script:CheckUpdates -or -not (Test-Path -LiteralPath $file)) { return $null }
+    try { $info = Get-UpdateInfo ([System.IO.File]::ReadAllText($file)) $AppVersion } catch { return $null }
+    if (-not $info) { Save-KnownUpdate '' }
+    return $info
+}
+
+$UpdateAskXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Race Mode update" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStyle="None" Topmost="True"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False" UseLayoutRounding="True">
+  <Border Background="{DynamicResource Back}" BorderBrush="{DynamicResource Lime}" BorderThickness="2" Padding="26,22">
+    <StackPanel Width="430">
+      <TextBlock x:Name="Head" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+      <TextBlock x:Name="What" FontSize="14" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Text}"/>
+      <Button x:Name="NowButton" Style="{DynamicResource Primary}" Height="46" Margin="0,16,0,0"/>
+      <Button x:Name="LaterButton" Style="{DynamicResource Pill}" Height="40" Margin="0,10,0,0" IsCancel="True">
+        <Viewbox StretchDirection="DownOnly"><TextBlock x:Name="LaterText"/></Viewbox>
+      </Button>
+      <TextBlock x:Name="Left" FontSize="12.5" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource Soft}"/>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+function Update-UpdateAsk($Box) {
+    $job = $Box.Tag
+    if ($job.Seconds -le 0) { $Box.Close(); return }
+    $Box.FindName('Left').Text = "No answer? Then $($job.Mode) starts in $($job.Seconds) second$(if ($job.Seconds -ne 1) { 's' })."
+    $job.Seconds--
+}
+
+function New-UpdateAsk($Info, [string]$Mode, [int]$Seconds = 15) {
+    $box = New-StyledBox $UpdateAskXaml
+    $box.Tag = @{ Now = $false; Seconds = $Seconds; Mode = $Mode; Timer = (New-Object System.Windows.Threading.DispatcherTimer) }
+    $box.FindName('Head').Text = "Race Mode $($Info.Version) is available"
+    $box.FindName('What').Text = $(if ($Info.Setup) { "Update now? Race Mode downloads it, installs it and opens again. Your settings stay. After that, start $Mode once more." } else { "Your browser opens the download page, and $Mode starts as well." })
+    $box.FindName('NowButton').Content = $(if ($Info.Setup) { 'Update now' } else { 'Show the download' })
+    $box.FindName('LaterText').Text = "Later, start $Mode"
+    $box.FindName('NowButton').Add_Click({ $own = [System.Windows.Window]::GetWindow($this); $own.Tag.Now = $true; $own.Close() })
+    $box.FindName('LaterButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
+    Initialize-Dialog @('NowButton', 'LaterButton' | ForEach-Object { $box.FindName($_) })
+    $box.Tag.Timer.Interval = [TimeSpan]::FromSeconds(1)
+    $box.Tag.Timer.Tag = $box
+    $box.Tag.Timer.Add_Tick({ try { Update-UpdateAsk $this.Tag } catch { $this.Stop() } })
+    $box.Add_Closed({ try { $this.Tag.Timer.Stop() } catch { } })
+    Update-UpdateAsk $box
+    return $box
+}
+
+# $true for "Update now". No answer means later: a button box or Stream Deck can have started it, with a headset on.
+function Read-UpdateAsk($Info, [string]$Mode) {
+    $box = New-UpdateAsk $Info $Mode
+    $box.Tag.Timer.Start()
+    try { Show-OnTop $box } finally { $box.Tag.Timer.Stop() }
+    return [bool]$box.Tag.Now
+}
+
+# Before a mode starts from its icon. $false if it should not start now, because Race Mode is being updated.
+function Confirm-ModeStart([string]$Mode) {
+    try {
+        $info = Read-KnownUpdate
+        if (-not $info) { return $true }
+        if (-not $script:Update) { Show-Update $info }
+        [void](Test-NewNotice)          # said here, so the window does not stay open for it as well
+        if (-not (Read-UpdateAsk $info $Mode)) { return $true }
+        if ($script:UpdateDownload) { return $false }
+        Start-Update
+        if (-not $script:UpdateDownload) { return $true }          # the download page, or it did not work
+        $script:Ui.StatusText.Text = "Updating to $($script:Update.Version)"
+        return $false
+    } catch { Write-Log "Could not ask about the update: $($_.Exception.Message)"; return $true }
 }
 
 function Show-Update($Info) {
@@ -13729,6 +13819,7 @@ $script:Window.Add_ContentRendered({
         if (-not $script:Configured) { Close-VrSignal; Open-Setup; return }
         $asked = $(if ('Screen', 'Close', 'Quiet', 'InVR' -contains $Run) { '' } else { Find-Mode $Run })
         if ($asked) {
+            if (-not (Confirm-ModeStart (Get-ModeName $asked))) { return }
             Invoke-Locked { Invoke-RigMode $asked } "Switching to $(Get-ModeName $asked)..."
         } elseif ($Run -eq 'InVR') {
             Start-VrPanel

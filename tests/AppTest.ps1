@@ -247,6 +247,21 @@ Step 'Every desktop icon does its own thing through the program' {
             if (-not $done) { [void]$run.CloseMainWindow(); Check ($run.WaitForExit(15000)) "$($pair[0]): the window did not close" }
             Say "      $($pair[0]): $(if ($done) { 'closed by itself' } else { 'stayed open' })"
         }
+        # A newer version is known: a mode from its icon asks first, and without an answer it starts anyway.
+        $known = Join-Path $home1 'Settings\update-known.json'
+        [System.IO.File]::WriteAllText($known, '{ "tag_name": "v99.0", "draft": false, "prerelease": false, "assets": [] }')
+        [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "VR Gaming", "headset": true }, "Monitor": { "name": "Monitor Gaming" } }, "apps": [], "checkUpdates": true }')
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run Monitor -ErrorFile `"$note`"" -PassThru
+        Start-Sleep -Seconds 8
+        Save-Screen 'update-asked'
+        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+        Check (-not $run.HasExited -and -not "$log".Contains('--- Monitor Gaming ---')) "The mode started before the question was answered. Log: $log"
+        Check ($run.WaitForExit(60000)) 'It waits for an answer forever'
+        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
+        Check ("$log".Contains('--- Monitor Gaming ---') -and $clock.Elapsed.TotalSeconds -gt 14) "After no answer: $log"
+        Check (-not (Test-Path -LiteralPath $note)) "$(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
+        Say "      Update known: it asked first, and went on after $([int]$clock.Elapsed.TotalSeconds) seconds"
     } finally {
         Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
         [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), $kept)
