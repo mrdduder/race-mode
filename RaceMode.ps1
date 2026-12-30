@@ -1,4 +1,4 @@
-# Race Mode 5.4.2 - one click switches between VR and monitor sim racing.
+# Race Mode 5.4.3 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.4.2'
+$AppVersion = '5.4.3'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -34,6 +34,28 @@ trap {
     if ('QuietOff', 'QuietEnd' -contains $Run) { exit 1 }     # nobody is there to answer
     [void][System.Windows.Forms.MessageBox]::Show("$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)", 'Race Mode error')
     exit 1
+}
+
+# A web client that says who is asking.
+function New-WebClient([int]$Seconds) {
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds($Seconds)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd("RaceMode/$AppVersion")
+    return $client
+}
+
+function Get-NewestRelease { return (New-WebClient 10).GetStringAsync("https://api.github.com/repos/$AppRepo/releases/latest") }
+
+# A mode was started from its icon: GitHub is asked for the newest version here already, in the background. Then the
+# answer is there about when the window is, and it can ask you before it starts anything.
+$script:EarlyCheck = $null
+if ($Run -and -not $NoShow -and 'Screen', 'Close', 'Quiet', 'InVR', 'QuietEnd', 'QuietOff' -notcontains $Run) {
+    try {
+        $script:EarlyFile = [System.IO.Path]::Combine($PSScriptRoot, 'Settings\settings.json')
+        if ([System.IO.File]::Exists($script:EarlyFile) -and [System.IO.File]::ReadAllText($script:EarlyFile) -notmatch '"checkUpdates"\s*:\s*false') { $script:EarlyCheck = Get-NewestRelease }
+    } catch { $script:EarlyCheck = $null }
 }
 
 Add-Type -TypeDefinition @'
@@ -3773,21 +3795,12 @@ function Get-UpdateInfo([string]$Json, [string]$Current) {
     return @{ Version = ("$($release.tag_name)".Trim() -replace '^v', ''); Link = $link; Setup = $setup }
 }
 
-# A web client that says who is asking.
-function New-WebClient([int]$Seconds) {
-    Add-Type -AssemblyName System.Net.Http
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $client = New-Object System.Net.Http.HttpClient
-    $client.Timeout = [TimeSpan]::FromSeconds($Seconds)
-    $client.DefaultRequestHeaders.UserAgent.ParseAdd("RaceMode/$AppVersion")
-    return $client
-}
-
 # Asks in the background, so nothing waits for it. Without a connection it stays quiet.
 function Start-UpdateCheck {
     if (-not $script:CheckUpdates -or $script:UpdateTask -or $script:Update) { return }
     try {
-        $script:UpdateTask = (New-WebClient 10).GetStringAsync("https://api.github.com/repos/$AppRepo/releases/latest")
+        $script:UpdateTask = $(if ($script:EarlyCheck) { $script:EarlyCheck } else { Get-NewestRelease })
+        $script:EarlyCheck = $null
         $script:UpdateTimer.Start()
     } catch { $script:UpdateTask = $null }
 }
@@ -3878,11 +3891,22 @@ function Read-UpdateAsk($Info, [string]$Mode) {
     return [bool]$box.Tag.Now
 }
 
+# Gives GitHub a moment to answer. It was asked before the window opened, so that is short, and never longer than this.
+$UpdateWait = 1500
+function Wait-UpdateCheck {
+    if (-not $script:UpdateTask) { return }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $script:UpdateTask.IsCompleted -and $clock.ElapsedMilliseconds -lt $UpdateWait) { Update-Ui; Start-Sleep -Milliseconds 20 }
+    Complete-UpdateCheck
+}
+
 # Before a mode starts from its icon. $false if it should not start now, because Race Mode is being updated.
 function Confirm-ModeStart([string]$Mode) {
     try {
+        if (Get-RunningGame) { return $true }          # not over a game: this only puts LMU's window in its place, or says that one is running
+        Wait-UpdateCheck
         $info = Read-KnownUpdate
-        if (-not $info -or (Get-RunningGame)) { return $true }          # not over a game: this only puts LMU's window in its place, or says that one is running
+        if (-not $info) { return $true }
         if (-not $script:Update) { Show-Update $info }
         [void](Test-NewNotice)          # said here, so the window does not stay open for it as well
         $now = Read-UpdateAsk $info $Mode

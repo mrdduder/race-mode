@@ -444,8 +444,10 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
     $page = @{ tag_name = "v$version"; draft = $false; prerelease = $false; assets = @(@{
         name = (Split-Path -Leaf $new); size = (Get-Item -LiteralPath $new).Length; digest = "sha256:$((Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash.ToLower())"
         browser_download_url = "https://github.com/mrdduder/race-mode/releases/download/v$version/$(Split-Path -Leaf $new)" }) } | ConvertTo-Json -Depth 4
-    $server = Start-Job -ArgumentList $page, $new -ScriptBlock {
-        param($page, $file)
+    $pageFile = Join-Path $base 'latest.json'
+    [System.IO.File]::WriteAllText($pageFile, $page)
+    $server = Start-Job -ArgumentList $pageFile, $new -ScriptBlock {
+        param($pageFile, $file)
         $listener = New-Object System.Net.HttpListener
         $listener.Prefixes.Add('https://+:443/')
         $listener.Start()
@@ -455,7 +457,7 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
             $asked = "$($call.Request.Url.Host)$($call.Request.Url.AbsolutePath)"
             $asked
             $bytes = [byte[]]@()
-            if ($asked -eq 'api.github.com/repos/mrdduder/race-mode/releases/latest') { $bytes = [System.Text.Encoding]::UTF8.GetBytes($page) }
+            if ($asked -eq 'api.github.com/repos/mrdduder/race-mode/releases/latest') { $bytes = [System.IO.File]::ReadAllBytes($pageFile) }
             elseif ($asked -like 'github.com/mrdduder/race-mode/releases/download/*.exe') { $bytes = [System.IO.File]::ReadAllBytes($file) }
             else { $call.Response.StatusCode = 404 }
             $call.Response.ContentLength64 = $bytes.Length
@@ -504,6 +506,29 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Say "      $was showed the update, and one press made it $version with the same settings"
         [void]$again.CloseMainWindow()
         Check ($again.WaitForExit(15000)) 'It did not close'
+        # One click on a mode, a minute after a release that this PC has never heard of: it asks before it starts anything.
+        $logFile = Join-Path $home1 'Settings\last-run-log.txt'
+        foreach ($name in 'update-known.json', 'update-seen.txt') { Remove-Item -LiteralPath (Join-Path $home1 "Settings\$name") -Force -ErrorAction SilentlyContinue }
+        $took = @{}
+        foreach ($tag in "v$version", 'v99.0') {
+            [System.IO.File]::WriteAllText($pageFile, "{ `"tag_name`": `"$tag`", `"draft`": false, `"prerelease`": false, `"assets`": [] }")
+            Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run Monitor -ErrorFile `"$note`"" -PassThru
+            $keep = $run.Handle
+            if ($tag -eq 'v99.0') {
+                Start-Sleep -Seconds 9
+                Save-Screen 'update-first-click'
+                $log = "$(Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue)"
+                Check ($log.Contains('Race Mode 99.0 is available') -and -not $log.Contains('--- Monitor Gaming ---')) "The first click did not ask before it started. Log: $log"
+            }
+            Check ($run.WaitForExit(60000)) "It did not close ($tag)"
+            $took[$tag] = $clock.Elapsed.TotalSeconds
+            Check ("$(Get-Content -LiteralPath $logFile -Raw)".Contains('READY TO RACE')) "The mode did not start ($tag)"
+        }
+        Say "      First click after a release: it asked first. Without a new version one click took $([math]::Round($took["v$version"], 1)) s"
+        Remove-Item -LiteralPath (Join-Path $home1 'Settings\update-known.json') -Force -ErrorAction SilentlyContinue
+        [System.IO.File]::WriteAllText($pageFile, $page)
         # What you see on the taskbar: right after the update, and after every change of style, without a restart.
         if ($env:GITHUB_ACTIONS) {
             Start-Sleep -Seconds 4

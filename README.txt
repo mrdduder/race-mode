@@ -1,10 +1,10 @@
-RACE MODE 5.4.2
+RACE MODE 5.4.3
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.4.2.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.4.3.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -503,7 +503,7 @@ UPDATING
 Press the button that appears at the top of Race Mode, or run the new installer.
 Do you start a mode from its own icon? Then it asks before it starts anything: "Update now", or
 "Later" to go on. It asks again next time. Without an answer the mode starts after 15 seconds.
-Is the new version only found while your mode is starting? Then it asks when the mode is ready.
+Is GitHub slow to answer? Then your mode starts, and it asks when the mode is ready.
 Your settings stay. With the zip, close Race Mode and copy the new files into
 Documents > RaceMode, choosing Replace. Do not delete the old folder first, or your
 settings go with it.

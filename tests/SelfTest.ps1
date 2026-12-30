@@ -4873,6 +4873,26 @@ public static class RaceLinkId
                 $script:stUpdateAsked = @()
                 # Nothing known: straight on, without a question.
                 Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and -not $script:stUpdateAsked.Count) 'It asks without an update'
+                # GitHub answers in time: it asks, also the very first time. It is too slow: the mode starts.
+                $slow = New-Object PSObject -Property @{ IsCompleted = $false; IsFaulted = $false; IsCanceled = $false; Result = (New-Known '99.0') }
+                $script:UpdateTask = $slow
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and -not $script:stUpdateAsked.Count) 'It asks before GitHub has answered'
+                Assert-That ($clock.ElapsedMilliseconds -ge 1400 -and $clock.ElapsedMilliseconds -lt 6000) "It waited $($clock.ElapsedMilliseconds) ms"
+                Assert-That ([object]::ReferenceEquals($script:UpdateTask, $slow)) 'The answer is not waited for any more'
+                & {
+                    function Get-RunningGame { return @{ ProcessName = 'x' } }
+                    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                    Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $clock.ElapsedMilliseconds -lt 1000) 'It waits although a game is running'
+                }
+                $slow.IsCompleted = $true
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and "$($script:stUpdateAsked -join ', ')" -eq '99.0 Spa' -and $null -eq $script:UpdateTask) "The first time: $($script:stUpdateAsked -join ', ')"
+                $script:UpdateTask = New-Object PSObject -Property @{ IsCompleted = $true; IsFaulted = $true; IsCanceled = $false; Result = '' }
+                $script:Update = $null
+                Save-KnownUpdate ''
+                Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stUpdateAsked.Count -eq 1) 'It asks without a connection'
+                $script:stUpdateAsked = @()
                 # What GitHub said is kept for the next start.
                 $script:UpdateTask = New-Object PSObject -Property @{ IsCompleted = $true; IsFaulted = $false; IsCanceled = $false; Result = (New-Known '99.1') }
                 Complete-UpdateCheck
