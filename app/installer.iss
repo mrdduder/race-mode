@@ -47,6 +47,8 @@ Type: filesandordirs; Name: "{app}\Styles\80s Dash\Icons"
 Type: filesandordirs; Name: "{app}\Styles\Flag Wave\Icons"
 Type: filesandordirs; Name: "{app}\Styles\Tachometer\Icons"
 Type: filesandordirs; Name: "{app}\Styles\Neon Night\Icons"
+; This style got another font in 5.4.1.
+Type: filesandordirs; Name: "{app}\Styles\Timing Tower\Fonts"
 
 [Files]
 Source: "{#Source}\app\out\RaceMode.exe"; DestDir: "{app}"; Flags: ignoreversion
