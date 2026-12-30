@@ -8,130 +8,130 @@ $ThemeXaml = @{
     Dark = @'
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <DrawingBrush x:Key="Back" TileMode="Tile" Viewport="0,0,6,6" ViewportUnits="Absolute"><DrawingBrush.Drawing><DrawingGroup><GeometryDrawing Brush="#FF0B0D0A" Geometry="M0,0H6V6H0Z"/><GeometryDrawing Brush="#08FFFFFF" Geometry="M0,6L6,0V1.4L1.4,6Z M0,0H1.4L0,1.4Z"/></DrawingGroup></DrawingBrush.Drawing></DrawingBrush>
-  <SolidColorBrush x:Key="Edge" Color="#FF343C2A"/>
-  <SolidColorBrush x:Key="Board" Color="#FF11140D"/>
-  <SolidColorBrush x:Key="Panel" Color="#FF14180F"/>
-  <SolidColorBrush x:Key="Field" Color="#FF222818"/>
-  <SolidColorBrush x:Key="FieldBack" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="Line" Color="#FF2C3323"/>
-  <SolidColorBrush x:Key="Text" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="Soft" Color="#FF9AA08F"/>
-  <SolidColorBrush x:Key="Ink" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="Lime" Color="#FFC4E86A"/>
-  <LinearGradientBrush x:Key="Fill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="Track" Color="#FF3A412F"/>
-  <SolidColorBrush x:Key="Knob" Color="#FF9AA08F"/>
+  <DrawingBrush x:Key="Back" TileMode="Tile" Viewport="0,0,6,6" ViewportUnits="Absolute"><DrawingBrush.Drawing><DrawingGroup><GeometryDrawing Brush="#FF101017" Geometry="M0,0H6V6H0Z"/><GeometryDrawing Brush="#08FFFFFF" Geometry="M0,6L6,0V1.4L1.4,6Z M0,0H1.4L0,1.4Z"/></DrawingGroup></DrawingBrush.Drawing></DrawingBrush>
+  <SolidColorBrush x:Key="Edge" Color="#FF3A3A46"/>
+  <SolidColorBrush x:Key="Board" Color="#FF14141C"/>
+  <SolidColorBrush x:Key="Panel" Color="#FF1B1B25"/>
+  <SolidColorBrush x:Key="Field" Color="#FF26262F"/>
+  <SolidColorBrush x:Key="FieldBack" Color="#FF101017"/>
+  <SolidColorBrush x:Key="Line" Color="#FF30303B"/>
+  <SolidColorBrush x:Key="Text" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Soft" Color="#FFA6A6B4"/>
+  <SolidColorBrush x:Key="Ink" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Lime" Color="#FFD08BFF"/>
+  <SolidColorBrush x:Key="Fill" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="Track" Color="#FF3A3A46"/>
+  <SolidColorBrush x:Key="Knob" Color="#FFA6A6B4"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
-  <SolidColorBrush x:Key="Thumb" Color="#FF4A5238"/>
-  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
-  <SolidColorBrush x:Key="LogText" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="DetailText" Color="#FF9AA08F"/>
-  <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
-  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF3A1717" Offset="0"/><GradientStop Color="#FF1C1010" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="CloseInk" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="Head" Color="#FFF4F7EF"/>
-  <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF222818" Offset="0"/><GradientStop Color="#FF14180F" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="CardEdge" Color="#FF2C3323"/>
-  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF79A600" Offset="0"/><GradientStop Color="#FFB4CC74" Offset="0.52"/><GradientStop Color="#FFF4F7EF" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="Thumb" Color="#FF4C4C5A"/>
+  <SolidColorBrush x:Key="Pick" Color="#FFE10600"/>
+  <SolidColorBrush x:Key="LogText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FFA6A6B4"/>
+  <SolidColorBrush x:Key="PlateInk" Color="#FF15151E"/>
+  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF3A1417" Offset="0"/><GradientStop Color="#FF1D1014" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="CloseInk" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Head" Color="#FFFFFFFF"/>
+  <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF272731" Offset="0"/><GradientStop Color="#FF1B1B25" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="CardEdge" Color="#FF30303B"/>
+  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFF1F1F5" Offset="0.5"/><GradientStop Color="#FFD9D9E2" Offset="1"/></LinearGradientBrush>
   <SolidColorBrush x:Key="LitEdge" Color="#00000000"/>
-  <SolidColorBrush x:Key="LitText" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="LitDetail" Color="#FF1D2A05"/>
-  <SolidColorBrush x:Key="LitSim" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="CloseEdge" Color="#FFE03A34"/>
+  <SolidColorBrush x:Key="LitText" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="LitDetail" Color="#FF4A4A57"/>
+  <SolidColorBrush x:Key="LitSim" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="CloseEdge" Color="#FFE10600"/>
   <SolidColorBrush x:Key="CloseSim" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="VrAccent" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="MonAccent" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="TileBg" Color="#FF14180F"/>
-  <SolidColorBrush x:Key="TileEdge" Color="#FF2C3323"/>
-  <SolidColorBrush x:Key="RunBg" Color="#FF1B2114"/>
-  <SolidColorBrush x:Key="RunEdge" Color="#FF2C3323"/>
-  <SolidColorBrush x:Key="RunText" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="OffText" Color="#FF8A9080"/>
-  <SolidColorBrush x:Key="Lamp" Color="#FF8CBF05"/>
-  <SolidColorBrush x:Key="LampOff" Color="#FF4A4F43"/>
-  <SolidColorBrush x:Key="BtnBg" Color="#FF1D2217"/>
-  <SolidColorBrush x:Key="BtnEdge" Color="#FF343C2A"/>
-  <SolidColorBrush x:Key="BtnText" Color="#FFF4F7EF"/>
-  <LinearGradientBrush x:Key="MainBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <LinearGradientBrush x:Key="MainEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="MainText" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="TabBg" Color="#FF1D2217"/>
-  <SolidColorBrush x:Key="TabEdge" Color="#FF343C2A"/>
-  <SolidColorBrush x:Key="TabText" Color="#FFF4F7EF"/>
-  <LinearGradientBrush x:Key="TabOnBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <LinearGradientBrush x:Key="TabOnEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="TabOnText" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="BadgeBg" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="BadgeText" Color="#FFC4E86A"/>
-  <SolidColorBrush x:Key="StatusInk" Color="#FFF4F7EF"/>
-  <SolidColorBrush x:Key="Extra" Color="#FF2E3621"/>
-  <SolidColorBrush x:Key="Extra2" Color="#FF8CBF05"/>
+  <SolidColorBrush x:Key="VrAccent" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="MonAccent" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="TileBg" Color="#FF1B1B25"/>
+  <SolidColorBrush x:Key="TileEdge" Color="#FF30303B"/>
+  <SolidColorBrush x:Key="RunBg" Color="#FF23232D"/>
+  <SolidColorBrush x:Key="RunEdge" Color="#FF3A3A46"/>
+  <SolidColorBrush x:Key="RunText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="OffText" Color="#FF8F8F9E"/>
+  <SolidColorBrush x:Key="Lamp" Color="#FF2BD46E"/>
+  <SolidColorBrush x:Key="LampOff" Color="#FF4C4C5A"/>
+  <SolidColorBrush x:Key="BtnBg" Color="#FF23232D"/>
+  <SolidColorBrush x:Key="BtnEdge" Color="#FF3A3A46"/>
+  <SolidColorBrush x:Key="BtnText" Color="#FFFFFFFF"/>
+  <LinearGradientBrush x:Key="MainBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFE10600" Offset="0"/><GradientStop Color="#FFE10600" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="MainEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFF3B30" Offset="0"/><GradientStop Color="#FFE10600" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="MainText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="TabBg" Color="#FF23232D"/>
+  <SolidColorBrush x:Key="TabEdge" Color="#FF3A3A46"/>
+  <SolidColorBrush x:Key="TabText" Color="#FFFFFFFF"/>
+  <LinearGradientBrush x:Key="TabOnBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFE6E6ED" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="TabOnEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFE6E6ED" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="TabOnText" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="BadgeBg" Color="#FFE10600"/>
+  <SolidColorBrush x:Key="BadgeText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="StatusInk" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Extra" Color="#FF38383F"/>
+  <SolidColorBrush x:Key="Extra2" Color="#FFE10600"/>
   <FontFamily x:Key="HeadFont">Segoe UI</FontFamily>
 </ResourceDictionary>
 '@
     Light = @'
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Back" Color="#FFEFF2E8"/>
-  <SolidColorBrush x:Key="Edge" Color="#FFAAB496"/>
-  <SolidColorBrush x:Key="Board" Color="#FFF7F9F2"/>
+  <SolidColorBrush x:Key="Back" Color="#FFF0F0F4"/>
+  <SolidColorBrush x:Key="Edge" Color="#FFAFAFBC"/>
+  <SolidColorBrush x:Key="Board" Color="#FFF8F8FB"/>
   <SolidColorBrush x:Key="Panel" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="Field" Color="#FFF3F6EC"/>
+  <SolidColorBrush x:Key="Field" Color="#FFF3F3F7"/>
   <SolidColorBrush x:Key="FieldBack" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="Line" Color="#FFCBD3BA"/>
-  <SolidColorBrush x:Key="Text" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="Soft" Color="#FF596048"/>
-  <SolidColorBrush x:Key="Ink" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="Lime" Color="#FF4C6A00"/>
-  <LinearGradientBrush x:Key="Fill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="Track" Color="#FFCBD3BA"/>
-  <SolidColorBrush x:Key="Knob" Color="#FF596048"/>
+  <SolidColorBrush x:Key="Line" Color="#FFD2D2DC"/>
+  <SolidColorBrush x:Key="Text" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="Soft" Color="#FF5C5C6B"/>
+  <SolidColorBrush x:Key="Ink" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="Lime" Color="#FF7A1FB0"/>
+  <SolidColorBrush x:Key="Fill" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="Track" Color="#FFCDCDD8"/>
+  <SolidColorBrush x:Key="Knob" Color="#FF5C5C6B"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
-  <SolidColorBrush x:Key="Thumb" Color="#FFAAB496"/>
-  <SolidColorBrush x:Key="Pick" Color="#FF8CBF05"/>
-  <SolidColorBrush x:Key="LogText" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="DetailText" Color="#FF596048"/>
-  <SolidColorBrush x:Key="PlateInk" Color="#FF1D2A05"/>
-  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFDEBEA" Offset="0"/><GradientStop Color="#FFF7DAD8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="CloseInk" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="Head" Color="#FF10130B"/>
-  <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFE6EBDA" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="CardEdge" Color="#FFCBD3BA"/>
-  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF79A600" Offset="0"/><GradientStop Color="#FFB4CC74" Offset="0.52"/><GradientStop Color="#FFE6F0CC" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="LitEdge" Color="#FF4C6A00"/>
-  <SolidColorBrush x:Key="LitText" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="LitDetail" Color="#FF1D2A05"/>
-  <SolidColorBrush x:Key="LitSim" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="CloseEdge" Color="#FFE03A34"/>
-  <SolidColorBrush x:Key="CloseSim" Color="#FF8A1C17"/>
-  <SolidColorBrush x:Key="VrAccent" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="MonAccent" Color="#FF10130B"/>
+  <SolidColorBrush x:Key="Thumb" Color="#FFAFAFBC"/>
+  <SolidColorBrush x:Key="Pick" Color="#FFE10600"/>
+  <SolidColorBrush x:Key="LogText" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="DetailText" Color="#FF5C5C6B"/>
+  <SolidColorBrush x:Key="PlateInk" Color="#FF15151E"/>
+  <LinearGradientBrush x:Key="CloseFill" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFDEBEA" Offset="0"/><GradientStop Color="#FFF8DAD9" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="CloseInk" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="Head" Color="#FF15151E"/>
+  <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFEAEAF0" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="CardEdge" Color="#FFD2D2DC"/>
+  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF15151E" Offset="0"/><GradientStop Color="#FF23232D" Offset="0.5"/><GradientStop Color="#FF30303B" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="LitEdge" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="LitText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="LitDetail" Color="#FFC9C9D4"/>
+  <SolidColorBrush x:Key="LitSim" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="CloseEdge" Color="#FFE10600"/>
+  <SolidColorBrush x:Key="CloseSim" Color="#FF8A0F0B"/>
+  <SolidColorBrush x:Key="VrAccent" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="MonAccent" Color="#FF15151E"/>
   <SolidColorBrush x:Key="TileBg" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="TileEdge" Color="#FFCBD3BA"/>
-  <SolidColorBrush x:Key="RunBg" Color="#FFF0F6DF"/>
-  <SolidColorBrush x:Key="RunEdge" Color="#FFCBD3BA"/>
-  <SolidColorBrush x:Key="RunText" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="OffText" Color="#FF6C7360"/>
-  <SolidColorBrush x:Key="Lamp" Color="#FF6E9800"/>
-  <SolidColorBrush x:Key="LampOff" Color="#FFD5DAC8"/>
+  <SolidColorBrush x:Key="TileEdge" Color="#FFD2D2DC"/>
+  <SolidColorBrush x:Key="RunBg" Color="#FFEDFAF2"/>
+  <SolidColorBrush x:Key="RunEdge" Color="#FFCFE6D8"/>
+  <SolidColorBrush x:Key="RunText" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="OffText" Color="#FF6B6B7A"/>
+  <SolidColorBrush x:Key="Lamp" Color="#FF0E9A48"/>
+  <SolidColorBrush x:Key="LampOff" Color="#FFD3D3DD"/>
   <SolidColorBrush x:Key="BtnBg" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="BtnEdge" Color="#FFAAB496"/>
-  <SolidColorBrush x:Key="BtnText" Color="#FF10130B"/>
-  <LinearGradientBrush x:Key="MainBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <LinearGradientBrush x:Key="MainEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="MainText" Color="#FF0B0D0A"/>
+  <SolidColorBrush x:Key="BtnEdge" Color="#FFAFAFBC"/>
+  <SolidColorBrush x:Key="BtnText" Color="#FF15151E"/>
+  <LinearGradientBrush x:Key="MainBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFE10600" Offset="0"/><GradientStop Color="#FFE10600" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="MainEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFE10600" Offset="0"/><GradientStop Color="#FFB80500" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="MainText" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="TabBg" Color="#FFFFFFFF"/>
-  <SolidColorBrush x:Key="TabEdge" Color="#FFAAB496"/>
-  <SolidColorBrush x:Key="TabText" Color="#FF10130B"/>
-  <LinearGradientBrush x:Key="TabOnBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <LinearGradientBrush x:Key="TabOnEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8CBF05" Offset="0"/><GradientStop Color="#FFE9F5C8" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="TabOnText" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="BadgeBg" Color="#FF0B0D0A"/>
-  <SolidColorBrush x:Key="BadgeText" Color="#FFC4E86A"/>
-  <SolidColorBrush x:Key="StatusInk" Color="#FF10130B"/>
-  <SolidColorBrush x:Key="Extra" Color="#FFD5DDC2"/>
-  <SolidColorBrush x:Key="Extra2" Color="#FF4C6A00"/>
+  <SolidColorBrush x:Key="TabEdge" Color="#FFAFAFBC"/>
+  <SolidColorBrush x:Key="TabText" Color="#FF15151E"/>
+  <LinearGradientBrush x:Key="TabOnBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF15151E" Offset="0"/><GradientStop Color="#FF30303B" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="TabOnEdge" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF15151E" Offset="0"/><GradientStop Color="#FF30303B" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="TabOnText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="BadgeBg" Color="#FFE10600"/>
+  <SolidColorBrush x:Key="BadgeText" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="StatusInk" Color="#FF15151E"/>
+  <SolidColorBrush x:Key="Extra" Color="#FFDCDCE5"/>
+  <SolidColorBrush x:Key="Extra2" Color="#FFE10600"/>
   <FontFamily x:Key="HeadFont">Segoe UI</FontFamily>
 </ResourceDictionary>
 '@
