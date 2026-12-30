@@ -3867,10 +3867,12 @@ function Read-UpdateAsk($Info, [string]$Mode) {
 function Confirm-ModeStart([string]$Mode) {
     try {
         $info = Read-KnownUpdate
-        if (-not $info) { return $true }
+        if (-not $info -or (Get-RunningGame)) { return $true }          # not over a game: this only puts LMU's window in its place, or says that one is running
         if (-not $script:Update) { Show-Update $info }
         [void](Test-NewNotice)          # said here, so the window does not stay open for it as well
-        if (-not (Read-UpdateAsk $info $Mode)) { return $true }
+        $now = Read-UpdateAsk $info $Mode
+        if (-not $script:Window.IsVisible) { return $false }          # Race Mode was closed meanwhile
+        if (-not $now) { return $true }
         if ($script:UpdateDownload) { return $false }
         Start-Update
         if (-not $script:UpdateDownload) { return $true }          # the download page, or it did not work
@@ -3919,6 +3921,7 @@ function Stop-Update([string]$Why) {
     $script:UpdateDownload = $null
     Write-Log $Why
     Write-Log 'Your browser opens the download page instead. Nothing was changed.'
+    $script:Ui.StatusText.Text = 'The update did not work. Pick a mode'
     Reset-UpdateButton
     Start-Process -FilePath "https://github.com/$AppRepo/releases/latest"
 }

@@ -158,7 +158,6 @@ if ($stLoaded) {
     function Set-BarHidden([bool]$Hide) { $script:stBar = $Hide }
     $script:stKeep = $true
     function Read-KeepScreens { return $script:stKeep }
-    $stRealUpdateAsk = ${function:Read-UpdateAsk}
     $script:stUpdateNow = $false
     $script:stUpdateAsked = @()
     function Read-UpdateAsk($Info, [string]$Mode) { $script:stUpdateAsked += "$($Info.Version) $Mode"; return $script:stUpdateNow }
@@ -4882,6 +4881,11 @@ public static class RaceLinkId
                 # Later: the mode starts, and it asks again next time.
                 foreach ($i in 1, 2) { Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stUpdateAsked.Count -eq $i) "Time ${i}: $($script:stUpdateAsked -join ', ')" }
                 Assert-That ($script:stUpdateAsked[0] -eq '99.1 Spa' -and -not $script:stStarted -and -not (Test-NewNotice)) "Asked: $($script:stUpdateAsked -join ', ')"
+                # A game is running: it does not get in front of it.
+                & {
+                    function Get-RunningGame { return @{ ProcessName = 'x' } }
+                    Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and $script:stUpdateAsked.Count -eq 2) 'It asks while a game is running'
+                }
                 # Now: it is updated and the mode does not start.
                 $script:stUpdateNow = $true
                 Assert-That ((Confirm-ModeStart 'Spa') -eq $false -and $script:stStarted -eq 1 -and "$($script:Ui.StatusText.Text)" -eq 'Updating to 99.1') 'It was not updated'
