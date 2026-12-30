@@ -5289,7 +5289,7 @@ function Stop-BorderWatch([string]$Say = '') {
 function Resume-BorderWatch {
     $id = Get-LastMode
     if (-not $id -or -not (Test-LmuMode $id) -or (Test-ScreenOnly) -or '', 'LMU' -notcontains $Screens[$id].Sim -or (Test-FreshStart)) { return }
-    Set-BorderWatch $id @{ X = 0; Y = 0; Width = 0; Height = 0 } $true ([bool]@(Get-LmuProcess).Count)          # the screens are looked at when LMU opens
+    Set-BorderWatch $id @{ X = 0; Y = 0; Width = 0; Height = 0 } $true ((Get-LmuAge) -gt $LmuSettled)          # the screens are looked at when LMU opens
     if ($script:BorderTimer) { $script:BorderTimer.Start() }
 }
 
@@ -5328,7 +5328,7 @@ function Update-BorderWatch {
     if (-not $now -and $watch.Seen -and -not $open) { Suspend-BorderWatch; return }       # closed again
     if ((Get-Date) -gt $watch.Until) {
         if ($watch.Seen -and -not $watch.Wide) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" -Small }
-        else { Suspend-BorderWatch "LMU's window was left: LMU did not open in time, or did not answer. Press $($Screens[$watch.Id].Name) once more when LMU is open." }
+        else { Suspend-BorderWatch "LMU's window was left: LMU did not open in time, or did not answer. Press $($Screens[$watch.Id].Name) once more when LMU is open." -Small:(-not $watch.Wide) }
         return
     }
     if (-not $now) { return }
@@ -5684,7 +5684,8 @@ function Get-IrValues($Set, $View) {
 # Whether iRacing is set for three screens of this size.
 function Test-IrIn($Values, $View) {
     if ($Values.NumMonitors -ne '3') { return $false }
-    if ($Values.fullScreen -ne '0') { return ($Values.fullScreenWidth -eq "$($View.Width)" -and $Values.fullScreenHeight -eq "$($View.Height)") }
+    # Full screen is always on one screen as Windows sees them.
+    if ($Values.fullScreen -ne '0') { return ($View.Surround -and $Values.fullScreenWidth -eq "$($View.Width)" -and $Values.fullScreenHeight -eq "$($View.Height)") }
     return ($Values.windowedWidth -eq "$($View.Width)" -and $Values.windowedHeight -eq "$($View.Height)")
 }
 
@@ -8320,10 +8321,12 @@ function Set-Shortcut($Link, $Item) {
     return $true
 }
 
-# Where Race Mode's shortcuts can be: the desktop, then the taskbar.
+# Where Race Mode's shortcuts can be: the desktop, the taskbar, and the Start menu, where Windows puts a copy of
+# what you pin to Start. The taskbar can take its picture from that copy.
 function Get-ShortcutPlaces {
     [Environment]::GetFolderPath('Desktop')
     if ($env:APPDATA) { [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar') }
+    [Environment]::GetFolderPath('Programs')
 }
 
 # What a shortcut runs ('' = only opens Race Mode), or $null if it is not one of this copy of Race Mode.
@@ -8485,7 +8488,8 @@ function Update-Shortcuts {
     $shell = New-Object -ComObject WScript.Shell
     $places = @(Get-ShortcutPlaces)
     $moves = @()
-    foreach ($folder in $places) {
+    $failed = $false
+    foreach ($folder in @($places | Where-Object { $_ })) {
         $desktop = ($folder -eq $places[0])
         foreach ($own in @(Get-OwnShortcuts $shell $folder)) {
             try {
@@ -8496,6 +8500,8 @@ function Update-Shortcuts {
                     if ($desktop -and $script:Configured -and $own.Run -match '^(m[0-9a-f]{7}|VR|Monitor|InVR)$') { Remove-Item -LiteralPath $file -Force; [RaceShell]::Refresh($file); $count++ }
                     continue
                 }
+                # The installer's own one in the Start menu keeps the picture of the program.
+                if ($folder -eq $places[2] -and $own.Link.IconLocation -notmatch '\\Styles\\[^\\]+\\Icons\\') { continue }
                 $changed = Set-Shortcut $own.Link $item[0]
                 if ($changed) { $own.Link.Save() }
                 # "Spa (2)" is "Spa" where that name was taken.
@@ -8507,7 +8513,7 @@ function Update-Shortcuts {
                     continue
                 }
                 if ($changed) { [RaceShell]::Refresh($file); $count++ }
-            } catch { Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" }
+            } catch { $failed = $true; Write-Log "Could not update the shortcut $($own.File.BaseName): $($_.Exception.Message)" }
         }
     }
     foreach ($move in $moves) { try { Move-Item -LiteralPath $move.From -Destination $move.Way -ErrorAction Stop } catch { $move.Way = '' } }
@@ -8521,7 +8527,8 @@ function Update-Shortcuts {
             [RaceShell]::Refresh($to)
         } catch { try { Move-Item -LiteralPath $move.Way -Destination $move.From } catch { } }
     }
-    Save-ShortcutNote
+    # One that did not work, for example because Windows was using it, is tried again next time.
+    if (-not $failed) { Save-ShortcutNote }
     return $count
 }
 
@@ -13634,7 +13641,7 @@ $script:Ui.FovButton.Add_Click({ Invoke-Safely { Show-FovBox } })
 $script:Ui.TriplesWizard.Add_Click({ Invoke-Safely { Show-Wizard } })
 $script:Ui.TriplesCheck.Add_Click({ Invoke-Safely { Show-TriplesCheck } })
 $script:Ui.TriplesSmooth.Add_Click({ Invoke-Safely { Show-TriplesGuide 'Fps' } })
-$script:Ui.TriplesLineUp.Add_Click({ Invoke-Safely { Start-LineUp } })
+$script:Ui.TriplesLineUp.Add_Click({ Invoke-Safely { if (Get-RunningGame) { Show-TriplesNote 'A game is running. Close it first, then line up your screens.' } else { Start-LineUp } } })
 $script:Ui.TriplesBorder.Add_Click({ Invoke-Safely {
     Show-TriplesNote $(if ($script:Ui.TriplesBorder.IsChecked) { 'This only changes the window, from outside. LMU uses Easy Anti-Cheat, and nobody can promise how that will always look at it.' } else { '' })
 } })
@@ -13743,8 +13750,8 @@ if ($Run -eq 'QuietOff' -and -not $NoShow) {
     # A window that is still open would keep its files in use.
     $others = @(Get-Process -Name 'RaceMode' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and (Get-ProcessFile $_) -eq $AppExe })
     foreach ($proc in $others) { try { [void]$proc.CloseMainWindow(); if (-not $proc.WaitForExit(4000)) { $proc.Kill() } } catch { } }
-    # Its icons on the desktop would lead nowhere.
-    try { foreach ($own in @(Get-OwnShortcuts (New-Object -ComObject WScript.Shell) @(Get-ShortcutPlaces)[0])) { Remove-Item -LiteralPath $own.File.FullName -Force -ErrorAction SilentlyContinue } } catch { }
+    # Its icons on the desktop and in the Start menu would lead nowhere.
+    try { foreach ($own in @(@(Get-ShortcutPlaces)[0, 2] | Where-Object { $_ } | ForEach-Object { Get-OwnShortcuts (New-Object -ComObject WScript.Shell) $_ })) { Remove-Item -LiteralPath $own.File.FullName -Force -ErrorAction SilentlyContinue } } catch { }
     Initialize-SettingsFolder
     Import-QuietPicks
     Stop-Quiet

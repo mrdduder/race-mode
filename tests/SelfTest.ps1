@@ -103,7 +103,10 @@ if ($stLoaded) {
     $stDesk = Join-Path $stTemp 'my desk'
     $stPins = Join-Path $stTemp 'my pins'
     [void](New-Item -ItemType Directory -Path $stDesk, $stPins -Force)
-    function Get-ShortcutPlaces { $stDesk; $stPins }
+    $stStart = Join-Path $stTemp 'my start'
+    [void](New-Item -ItemType Directory -Path $stStart -Force)
+    Set-Item function:Get-RealPlaces ${function:Get-ShortcutPlaces}
+    function Get-ShortcutPlaces { $stDesk; $stPins; $stStart }
     $script:stDnd = $QuietOff
     function Get-DoNotDisturb { return $script:stDnd }
     function Set-DoNotDisturb([string]$Id) { $script:stDnd = $Id; return $true }
@@ -172,7 +175,7 @@ if ($stLoaded) {
     function Get-LmuProcess { return @($script:stLmuOpen) }
     $stRealLmu['Get-LmuAge'] = ${function:Get-LmuAge}
     $script:stLmuAge = 1000
-    function Get-LmuAge { return $script:stLmuAge }
+    function Get-LmuAge { if (@(Get-LmuProcess).Count) { return $script:stLmuAge } }
     # A pretend window of LMU, given by what is inside its edges. A border adds 8 on the sides and 31 on top.
     function New-FakeLmu([int]$X, [int]$Y, [int]$Width, [int]$Height, [bool]$Framed = $true) {
         $edge, $bar = $(if ($Framed) { 8, 31 } else { 0, 0 })
@@ -4738,7 +4741,9 @@ public class RaceModeWideForm : System.Windows.Forms.Form
             $desk = Join-Path $stTemp 'desk'
             $pins = Join-Path $stTemp 'pins'
             [void](New-Item -ItemType Directory -Path $desk, $pins -Force)
-            function Get-ShortcutPlaces { $desk; $pins; Join-Path $stTemp 'no such folder' }
+            $menu = Join-Path $stTemp 'menu'
+            [void](New-Item -ItemType Directory -Path $menu -Force)
+            function Get-ShortcutPlaces { $desk; $pins; $menu; Join-Path $stTemp 'no such folder' }
             $shell = New-Object -ComObject WScript.Shell
             $power = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
             function New-Old($File, $Target, $Told) {
@@ -4772,9 +4777,29 @@ public class RaceModeWideForm : System.Windows.Forms.Form
                 $link = $shell.CreateShortcut((Join-Path $pins 'My VR.lnk'))
                 Assert-That ($link.TargetPath -eq $AppExe -and $link.Arguments -ceq '-Run VR' -and $link.WindowStyle -eq 1) "Now: $($link.TargetPath) $($link.Arguments) $($link.WindowStyle)"
                 Assert-That (@(Get-ChildItem -LiteralPath $desk, $pins).Count -eq 4) 'A shortcut was added or lost'
+                # After an update the picture of the last version is gone. The copies Windows made for Start point to it as well.
+                $gone = [System.IO.Path]::Combine($StylesDir, 'Dash', 'Icons', 'Close All Apps Dash 1.0.ico')
+                New-Old (Join-Path $menu 'Close All Apps.lnk') $AppExe '-Run Close'
+                New-Old (Join-Path $pins 'Close All Apps.lnk') $AppExe '-Run Close'
+                foreach ($place in $menu, $pins) { $link = $shell.CreateShortcut((Join-Path $place 'Close All Apps.lnk')); $link.IconLocation = "$gone,0"; $link.Save() }
+                New-Old (Join-Path $menu 'Race Mode.lnk') $AppExe ''          # the one of the installer
+                Remove-Item -LiteralPath (Join-Path $SettingsDir 'shortcuts.txt') -Force
+                # Windows is using one: the others are done, and that one is tried again next time.
+                $busy = Join-Path $pins 'Close All Apps.lnk'
+                $hold = [System.IO.File]::Open($busy, 'Open', 'Read', 'Read')
+                try { $changed = Update-Shortcuts } finally { $hold.Dispose() }
+                Assert-That ($changed -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $SettingsDir 'shortcuts.txt'))) "With one in use: $changed"
+                Assert-That ((Update-Shortcuts) -eq 1) 'The one that was in use was not tried again'
+                foreach ($place in $menu, $pins) {
+                    $picture = $shell.CreateShortcut((Join-Path $place 'Close All Apps.lnk')).IconLocation
+                    Assert-That ($picture -like "*Close All Apps $IconTag.ico,0" -and (Test-Path -LiteralPath ($picture -replace ',0$', ''))) "Picture: $picture"
+                }
+                Assert-That ($shell.CreateShortcut((Join-Path $menu 'Race Mode.lnk')).IconLocation -eq "$power,0") 'The one of the installer was changed'
+                Assert-That ((Update-Shortcuts) -eq 0) 'They were changed twice after that'
+                Assert-That (@(& { Get-RealPlaces } | Where-Object { $_ }).Count -eq 3) 'A place is missing'
             } finally {
                 Set-Variable -Name AppExe -Scope Script -Value $keepExe
-                Remove-Item -LiteralPath $desk, $pins, (Join-Path $SettingsDir 'shortcuts.txt') -Recurse -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $desk, $pins, $menu, (Join-Path $SettingsDir 'shortcuts.txt') -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
 

@@ -143,7 +143,7 @@ off until you set it up: Setup > Configure triples.
     Overlay apps that ask for Borderless, such as RaceLab, work with Windowed too.
     Fine-tune with Ctrl + = or Ctrl + Shift + =.
   - iRacing keeps in its own file where its window goes, so it opens across your three
-    screens by itself, without a border. In a session? Leave it before you press the mode,
+    screens by itself. Race Mode sets it without a border. In a session? Leave it before you press the mode,
     then join again.
   - iRacing: press Compute once in Settings > Display > Monitor. If iRacing's own window
     is open while Race Mode changes something, it is closed and opened again. VR has a
@@ -493,8 +493,10 @@ Press the "Style" button at the top of the main screen to see a picture of every
 then click the one you want. Race Mode reopens in it. Every button does the same thing in
 all ten: Minimalist (the 4.0 look), Lap Data, Dash, Telemetry, Carbon (the 3.0 look),
 Timing Tower, 80s Dash, Flag Wave, Tachometer and Neon Night.
-Each style has its own desktop icons. Those on your desktop change with the style.
-Windows may show the old picture on a pinned one until you pin it again.
+Each style has its own desktop icons. Those on your desktop, on the taskbar and in the Start
+menu change with the style, and with an update. Windows may show the old picture on a
+pinned one for a while. Is one blank, like a white page? Open Race Mode, pick another style
+and then yours again. Still blank? Unpin that one and pin it again.
 
 
 UPDATING
