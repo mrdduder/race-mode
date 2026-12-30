@@ -3896,7 +3896,10 @@ $UpdateWait = 1500
 function Wait-UpdateCheck {
     if (-not $script:UpdateTask) { return }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    while (-not $script:UpdateTask.IsCompleted -and $clock.ElapsedMilliseconds -lt $UpdateWait) { Update-Ui; Start-Sleep -Milliseconds 20 }
+    $was = @{}
+    foreach ($name in 'HomePage', 'StylePick') { $was[$name] = $script:Ui[$name].IsEnabled; $script:Ui[$name].IsEnabled = $false }          # nothing else starts meanwhile
+    try { while ($script:UpdateTask -and -not $script:UpdateTask.IsCompleted -and $script:Window.IsVisible -and $clock.ElapsedMilliseconds -lt $UpdateWait) { Update-Ui; Start-Sleep -Milliseconds 20 } }
+    finally { foreach ($name in $was.Keys) { $script:Ui[$name].IsEnabled = $was[$name] } }
     Complete-UpdateCheck
 }
 
@@ -3904,7 +3907,9 @@ function Wait-UpdateCheck {
 function Confirm-ModeStart([string]$Mode) {
     try {
         if (Get-RunningGame) { return $true }          # not over a game: this only puts LMU's window in its place, or says that one is running
+        $open = $script:Window.IsVisible
         Wait-UpdateCheck
+        if ($open -and -not $script:Window.IsVisible) { return $false }          # Race Mode was closed meanwhile
         $info = Read-KnownUpdate
         if (-not $info) { return $true }
         if (-not $script:Update) { Show-Update $info }

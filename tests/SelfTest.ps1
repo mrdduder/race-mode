@@ -4880,6 +4880,7 @@ public static class RaceLinkId
                 Assert-That ((Confirm-ModeStart 'Spa') -eq $true -and -not $script:stUpdateAsked.Count) 'It asks before GitHub has answered'
                 Assert-That ($clock.ElapsedMilliseconds -ge 1400 -and $clock.ElapsedMilliseconds -lt 6000) "It waited $($clock.ElapsedMilliseconds) ms"
                 Assert-That ([object]::ReferenceEquals($script:UpdateTask, $slow)) 'The answer is not waited for any more'
+                Assert-That ($script:Ui.HomePage.IsEnabled -and $script:Ui.StylePick.IsEnabled) 'The buttons stay off after waiting'
                 & {
                     function Get-RunningGame { return @{ ProcessName = 'x' } }
                     $clock = [System.Diagnostics.Stopwatch]::StartNew()

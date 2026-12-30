@@ -2,6 +2,7 @@ name: Self test
 
 on:
   push:
+    branches: ['**']          # not once more for the tag of a release: that code has just been tested
   pull_request:
   workflow_dispatch:
 

@@ -281,21 +281,6 @@ Step 'Every desktop icon does its own thing through the program' {
             if (-not $done) { [void]$run.CloseMainWindow(); Check ($run.WaitForExit(15000)) "$($pair[0]): the window did not close" }
             Say "      $($pair[0]): $(if ($done) { 'closed by itself' } else { 'stayed open' })"
         }
-        # A newer version is known: a mode from its icon asks first, and without an answer it starts anyway.
-        $known = Join-Path $home1 'Settings\update-known.json'
-        [System.IO.File]::WriteAllText($known, '{ "tag_name": "v99.0", "draft": false, "prerelease": false, "assets": [] }')
-        [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), '{ "version": 4, "modeOrder": ["VR", "Monitor"], "modes": { "VR": { "name": "VR Gaming", "headset": true }, "Monitor": { "name": "Monitor Gaming" } }, "apps": [], "checkUpdates": true }')
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run Monitor -ErrorFile `"$note`"" -PassThru
-        Start-Sleep -Seconds 8
-        Save-Screen 'update-asked'
-        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
-        Check (-not $run.HasExited -and -not "$log".Contains('--- Monitor Gaming ---')) "The mode started before the question was answered. Log: $log"
-        Check ($run.WaitForExit(60000)) 'It waits for an answer forever'
-        $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
-        Check ("$log".Contains('--- Monitor Gaming ---') -and $clock.Elapsed.TotalSeconds -gt 14) "After no answer: $log"
-        Check (-not (Test-Path -LiteralPath $note)) "$(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
-        Say "      Update known: it asked first, and went on after $([int]$clock.Elapsed.TotalSeconds) seconds"
     } finally {
         Get-App | Stop-Process -Force -ErrorAction SilentlyContinue
         [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\settings.json'), $kept)
@@ -510,23 +495,28 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         $logFile = Join-Path $home1 'Settings\last-run-log.txt'
         foreach ($name in 'update-known.json', 'update-seen.txt') { Remove-Item -LiteralPath (Join-Path $home1 "Settings\$name") -Force -ErrorAction SilentlyContinue }
         $took = @{}
-        foreach ($tag in "v$version", 'v99.0') {
-            [System.IO.File]::WriteAllText($pageFile, "{ `"tag_name`": `"$tag`", `"draft`": false, `"prerelease`": false, `"assets`": [] }")
-            Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
+        foreach ($try in 'nothing new', 'first click', 'second click') {
+            [System.IO.File]::WriteAllText($pageFile, "{ `"tag_name`": `"$(if ($try -eq 'nothing new') { "v$version" } else { 'v99.0' })`", `"draft`": false, `"prerelease`": false, `"assets`": [] }")
+            Remove-Item -LiteralPath $logFile, (Join-Path $home1 'Settings\lastmode.txt') -Force -ErrorAction SilentlyContinue
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
             $run = Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-Run Monitor -ErrorFile `"$note`"" -PassThru
             $keep = $run.Handle
-            if ($tag -eq 'v99.0') {
-                Start-Sleep -Seconds 9
-                Save-Screen 'update-first-click'
+            $log = ''
+            if ($try -ne 'nothing new') {
+                while ($clock.Elapsed.TotalSeconds -lt 40 -and $log -notlike '*Race Mode 99.0 is available*' -and $log -notlike '*--- Monitor Gaming ---*') { Start-Sleep -Milliseconds 200; $log = "$(Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue)" }
+                Start-Sleep -Seconds 3
+                Save-Screen "update-$try"
                 $log = "$(Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue)"
-                Check ($log.Contains('Race Mode 99.0 is available') -and -not $log.Contains('--- Monitor Gaming ---')) "The first click did not ask before it started. Log: $log"
+                Check ($log.Contains('Race Mode 99.0 is available') -and -not $log.Contains('--- Monitor Gaming ---')) "${try}: it did not ask before it started. Log: $log"
             }
-            Check ($run.WaitForExit(60000)) "It did not close ($tag)"
-            $took[$tag] = $clock.Elapsed.TotalSeconds
-            Check ("$(Get-Content -LiteralPath $logFile -Raw)".Contains('READY TO RACE')) "The mode did not start ($tag)"
+            Check ($run.WaitForExit(60000)) "${try}: it did not close"
+            $took[$try] = $clock.Elapsed.TotalSeconds
+            $log = "$(Get-Content -LiteralPath $logFile -Raw)"
+            Check ($log.Contains('--- Monitor Gaming ---') -and $log.Contains('READY TO RACE')) "${try}: the mode did not start. Log: $log"
+            if ($try -ne 'nothing new') { Check ($took[$try] -gt 14) "${try}: it only waited $([int]$took[$try]) seconds for an answer" }
         }
-        Say "      First click after a release: it asked first. Without a new version one click took $([math]::Round($took["v$version"], 1)) s"
+        Check (-not (Test-Path -LiteralPath $note)) "$(Get-Content -LiteralPath $note -Raw -ErrorAction SilentlyContinue)"
+        Say "      After a release: the first click asked before it started, and so did the second. With nothing new one click took $([math]::Round($took['nothing new'], 1)) s"
         Remove-Item -LiteralPath (Join-Path $home1 'Settings\update-known.json') -Force -ErrorAction SilentlyContinue
         [System.IO.File]::WriteAllText($pageFile, $page)
         # What you see on the taskbar: right after the update, and after every change of style, without a restart.
