@@ -1,4 +1,4 @@
-# Race Mode 5.4.1 - one click switches between VR and monitor sim racing.
+# Race Mode 5.4.2 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.4.1'
+$AppVersion = '5.4.2'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -726,6 +726,19 @@ public static class RaceShell
 
     // Tells Windows that a file has changed, so that its new icon shows.
     public static void Refresh(string path) { SHChangeNotify(0x2000, 5, path, IntPtr.Zero); }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern void SHChangeNotify(int what, uint flags, string path, string other);
+    [DllImport("shell32.dll")]
+    static extern void SHChangeNotify(int what, uint flags, IntPtr one, IntPtr other);
+
+    // The taskbar keeps the picture of a pinned one when it only hears that its file has changed. It looks again
+    // once Windows has let go of the pictures it keeps, and the pin is "renamed" to the name it has already.
+    public static void RefreshPins(string[] paths)
+    {
+        SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
+        foreach (string path in paths) { SHChangeNotify(1, 0x1005, path, path); SHChangeNotify(0x2000, 0x1005, path, (string)null); }
+    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern IntPtr OpenProcess(uint access, bool inherit, int id);
@@ -8636,8 +8649,8 @@ function Update-Shortcuts([switch]$All) {
     }
     # One that did not work, for example because Windows was using it, is tried again next time.
     Save-ShortcutNote $failed
-    # The taskbar looks at the copies in Start as well, and those were changed after it was told.
-    if ($count) { foreach ($file in $pinned) { [RaceShell]::Refresh($file) } }
+    # Last, when the copies in Start are right as well: the taskbar looks at those too.
+    if ($count -and $pinned.Count) { [RaceShell]::RefreshPins([string[]]$pinned) }
     return $count
 }
 

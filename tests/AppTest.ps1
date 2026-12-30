@@ -21,6 +21,40 @@ function Save-Screen([string]$Name) {
     try { $draw.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size); $picture.Save((Join-Path $results "$Name.png")) }
     catch { Say "      (no picture: $($_.Exception.Message))" } finally { $draw.Dispose(); $picture.Dispose() }
 }
+# The taskbar itself, without the clock: a picture, and how many dots differ between two of them.
+function Get-Taskbar([string]$Name) {
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = New-Object System.Drawing.Bitmap ([int]($area.Width * 0.72)), 46
+    $draw = [System.Drawing.Graphics]::FromImage($picture)
+    $draw.CopyFromScreen(0, $area.Height - 46, 0, 0, $picture.Size)
+    $draw.Dispose()
+    $picture.Save((Join-Path $results "taskbar-$Name.png"))
+    return $picture
+}
+function Get-Difference($One, $Two) {
+    $count = 0
+    for ($x = 0; $x -lt $One.Width; $x++) { for ($y = 0; $y -lt $One.Height; $y++) {
+        $a = $One.GetPixel($x, $y); $b = $Two.GetPixel($x, $y)
+        if ([math]::Abs($a.R - $b.R) + [math]::Abs($a.G - $b.G) + [math]::Abs($a.B - $b.B) -gt 60) { $count++ }
+    } }
+    return $count
+}
+function Restart-Explorer {
+    Stop-Process -Name explorer -Force
+    for ($i = 0; $i -lt 20 -and -not (Get-Process -Name explorer -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+    if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Start-Sleep 15
+}
+# Really pins these shortcuts, the way a company gives its PCs a taskbar. Only on GitHub, it replaces what was there.
+function Set-Pins($Files) {
+    $layout = Join-Path $env:TEMP 'race-mode-pins.xml'
+    $list = (@($Files) | ForEach-Object { "<taskbar:DesktopApp DesktopApplicationLinkPath=`"$_`"/>" }) -join ''
+    Set-Content -LiteralPath $layout -Encoding UTF8 -Value "<?xml version=`"1.0`" encoding=`"utf-8`"?><LayoutModificationTemplate xmlns=`"http://schemas.microsoft.com/Start/2014/LayoutModification`" xmlns:defaultlayout=`"http://schemas.microsoft.com/Start/2014/FullDefaultLayout`" xmlns:start=`"http://schemas.microsoft.com/Start/2014/StartLayout`" xmlns:taskbar=`"http://schemas.microsoft.com/Start/2014/TaskbarLayout`" Version=`"1`"><CustomTaskbarLayoutCollection PinListPlacement=`"Replace`"><defaultlayout:TaskbarLayout><taskbar:TaskbarPinList>$list</taskbar:TaskbarPinList></defaultlayout:TaskbarLayout></CustomTaskbarLayoutCollection></LayoutModificationTemplate>"
+    $keys = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer', 'HKLM:\Software\Policies\Microsoft\Windows\Explorer'
+    foreach ($key in $keys) { [void](New-Item $key -Force); Set-ItemProperty $key StartLayoutFile $layout -Type ExpandString; Set-ItemProperty $key LockedStartLayout 1 -Type DWord }
+    Restart-Explorer
+    foreach ($key in $keys) { Remove-ItemProperty $key StartLayoutFile, LockedStartLayout -ErrorAction SilentlyContinue }
+}
 function Get-App { Get-Process -Name 'RaceMode' -ErrorAction SilentlyContinue }
 function Wait-Window([int]$Not = 0) {
     for ($i = 0; $i -lt 240; $i++) {
@@ -377,14 +411,27 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
     $link.WorkingDirectory = $home1
     $link.Save()
     # Pinned to the taskbar and to Start, where Windows made a copy, with the pictures of the old version.
-    $copies = @([System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'), [Environment]::GetFolderPath('Programs') | ForEach-Object { [void][System.IO.Directory]::CreateDirectory($_); Join-Path $_ 'Close All Apps.lnk' })
-    foreach ($copy in $copies) {
-        $link = $shell.CreateShortcut($copy)
-        $link.TargetPath = Join-Path $home1 'RaceMode.exe'
-        $link.Arguments = '-Run Close'
-        $link.WorkingDirectory = $home1
-        $link.IconLocation = "$(Join-Path $home1 "Styles\Minimalist\Icons\Close All Apps Minimalist $was.ico"),0"
-        $link.Save()
+    $pins = [System.IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
+    $picture = @{ 'VR Gaming' = 'Mode headset'; 'Monitor Gaming' = 'Mode monitor'; 'Close All Apps' = 'Close All Apps' }
+    $runs = @{ 'VR Gaming' = 'VR'; 'Monitor Gaming' = 'Monitor'; 'Close All Apps' = 'Close' }
+    $copies = @()
+    foreach ($folder in [Environment]::GetFolderPath('Programs'), $pins) {
+        [void][System.IO.Directory]::CreateDirectory($folder)
+        foreach ($name in $runs.Keys) {
+            $copies += Join-Path $folder "$name.lnk"
+            if ($folder -eq $pins -and $env:GITHUB_ACTIONS) { continue }
+            $link = $shell.CreateShortcut((Join-Path $folder "$name.lnk"))
+            $link.TargetPath = Join-Path $home1 'RaceMode.exe'
+            $link.Arguments = "-Run $($runs[$name])"
+            $link.WorkingDirectory = $home1
+            $link.IconLocation = "$(Join-Path $home1 "Styles\Minimalist\Icons\$($picture[$name]) Minimalist $was.ico"),0"
+            $link.Save()
+        }
+    }
+    if ($env:GITHUB_ACTIONS) {
+        Set-Pins @($copies | Where-Object { $_ -notlike "$pins\*" })
+        foreach ($copy in $copies) { Check (Test-Path -LiteralPath $copy) "Not pinned: $copy" }
+        $barBefore = Get-Taskbar '0-before'
     }
     $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
     $hostsKept = [System.IO.File]::ReadAllText($hosts)
@@ -448,7 +495,7 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Check ($icon -like "* $version.ico" -and (Test-Path -LiteralPath $icon)) "The desktop icon has the picture $icon"
         foreach ($copy in $copies) {
             $icon = ($shell.CreateShortcut($copy).IconLocation -split ',')[0]
-            Check ($icon -like "*Close All Apps Minimalist $version.ico" -and (Test-Path -LiteralPath $icon)) "$copy has the picture $icon"
+            Check ($icon -like "*\$($picture[[System.IO.Path]::GetFileNameWithoutExtension($copy)]) Minimalist $version.ico" -and (Test-Path -LiteralPath $icon)) "$copy has the picture $icon"
         }
         $log = Get-Content -LiteralPath (Join-Path $home1 'Settings\last-run-log.txt') -Raw
         Check ($log -like "Race Mode $version,*" -and $log -notmatch 'Could not|went wrong') "Log: $log"
@@ -456,6 +503,32 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Say "      $was showed the update, and one press made it $version with the same settings"
         [void]$again.CloseMainWindow()
         Check ($again.WaitForExit(15000)) 'It did not close'
+        # What you see on the taskbar: right after the update, and after every change of style, without a restart.
+        if ($env:GITHUB_ACTIONS) {
+            Start-Sleep -Seconds 4
+            $bar = Get-Taskbar '1-updated'
+            $said = @("updated $(Get-Difference $barBefore $bar)")
+            $number = 1
+            foreach ($style in 'Neon Night', 'Lap Data', 'Minimalist', 'Timing Tower', 'Telemetry', 'Carbon') {
+                $number++
+                [System.IO.File]::WriteAllText((Join-Path $home1 'Settings\style.txt'), $style)
+                Start-Process -FilePath (Join-Path $home1 'RaceMode.exe') -ArgumentList "-ErrorFile `"$note`""
+                $app = Wait-Window
+                Start-Sleep -Seconds 8
+                [void]$app.CloseMainWindow()
+                Check ($app.WaitForExit(15000)) "It did not close in $style"
+                Start-Sleep -Seconds 4
+                $next = Get-Taskbar "$number-$style"
+                $changed = Get-Difference $bar $next
+                $said += "$style $changed"
+                Check ($changed -gt 250) "The taskbar did not follow the style $style ($($said -join ', '))"
+                $bar = $next
+            }
+            Restart-Explorer
+            $after = Get-Difference $bar (Get-Taskbar '8-explorer-restarted')
+            Check ($after -lt 150) "After restarting Explorer the taskbar shows something else ($after)"
+            Say "      Dots changed on the taskbar: $($said -join ', '), restarted $after"
+        }
     } finally {
         [System.IO.File]::WriteAllText($hosts, $hostsKept)
         & ipconfig /flushdns | Out-Null
