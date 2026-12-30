@@ -54,7 +54,7 @@ Put 'Minimalist' '5.4'
 foreach ($k in $set.Keys) {
     foreach ($folder in $desk, $start) {
         if ($k -eq 'RM A' -and $folder -eq $start) { continue }
-        $l = $shell.CreateShortcut("$folder\$k.lnk"); $l.TargetPath = $exe; $l.Arguments = "-NoProfile -Run $($k[3])"; $l.IconLocation = (Mark 'Minimalist' '5.4' $set[$k]); $l.Save()
+        $l = $shell.CreateShortcut("$folder\$k.lnk"); $l.TargetPath = $exe; $l.Arguments = "-NoProfile -File RaceMode.ps1 -Run $($k[3])"; $l.IconLocation = (Mark 'Minimalist' '5.4' $set[$k]); $l.Save()
         [T]::SHChangeNotify(2, 5, "$folder\$k.lnk", [NullString]::Value)
     }
 }
@@ -96,9 +96,11 @@ function Pins([int]$what, [int]$flags) { foreach ($f in Get-ChildItem $pins -Fil
 Change 'Minimalist' '5.4.1'
 Restart-Bar; Start-Sleep 20
 Shot 'start, Minimalist'
+[void](New-Item "$env:USERPROFILE\Documents\RaceMode\Settings" -ItemType Directory -Force)
 foreach ($to in 'Lap Data', 'Telemetry', 'Dash', 'Neon Night', 'Minimalist', 'Lap Data', 'Telemetry', 'Dash') {
     # Only the files, no signals
     foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark $to '5.4.1' $set[$f.BaseName]); $l.Save() } }
+    if ($Case -eq 'bat') { cmd /c "$PSScriptRoot\fix.bat" }
     switch ($Case) {
         'assoc0' { Assoc; Pins 0x2000 0x1005 }
         'assoc1' { Assoc; Start-Sleep 1; Pins 0x2000 0x1005 }
@@ -110,3 +112,6 @@ foreach ($to in 'Lap Data', 'Telemetry', 'Dash', 'Neon Night', 'Minimalist', 'La
     }
     Shot "$to, $Case"
 }
+Get-Content "$env:USERPROFILE\Documents\RaceMode\Settings\taskbar-check.txt" -EA 0 | % { "   $_" }
+Restart-Bar
+Shot 'Explorer restarted'

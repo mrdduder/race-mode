@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        case: [assoc0, assoc1, assoc3, rename, twice, late, renassoc]
+        case: [bat, renassoc]
     steps:
       - uses: actions/checkout@v7
       - shell: powershell
