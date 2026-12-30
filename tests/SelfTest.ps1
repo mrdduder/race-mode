@@ -4912,6 +4912,34 @@ public static class RaceLinkId
                 $script:UpdateTask = New-Object PSObject -Property @{ IsCompleted = $true; IsFaulted = $false; IsCanceled = $false; Result = (New-Known $AppVersion) }
                 Complete-UpdateCheck
                 Assert-That (-not (Test-Path -LiteralPath $file)) 'An old one was kept'
+                # Found while the mode was starting: it asks when that is done, once, and never in front of a sim.
+                $script:Update = $null
+                Assert-That (Confirm-AfterStart 'VR') 'Without an update the window has to close'
+                $simStart = $Screens['VR'].SimStart
+                try {
+                    $Screens['VR'].SimStart = $false
+                    foreach ($try in @('99.5', $false, $false, $true, 1), @('99.6', $true, $false, $false, 1), @('99.7', $true, $true, $false, 0)) {
+                        $script:Update = Get-UpdateInfo (New-Known $try[0]) $AppVersion
+                        $script:stUpdateNow = $try[1]
+                        $Screens['VR'].SimStart = $try[2]
+                        $script:stUpdateAsked = @()
+                        $script:stStarted = 0
+                        $script:UpdateDownload = $null
+                        Assert-That ((Confirm-AfterStart 'VR') -eq $try[3] -and $script:stUpdateAsked.Count -eq $try[4]) "$($try -join ' '): $($script:stUpdateAsked -join ', ')"
+                        Assert-That ($script:stStarted -eq [int]($try[1] -and -not $try[2])) "$($try -join ' '): started $($script:stStarted)"
+                        Assert-That ((Confirm-AfterStart 'VR') -and $script:stUpdateAsked.Count -eq $try[4]) "$($try -join ' '): it asks twice"
+                    }
+                    $script:Update = Get-UpdateInfo (New-Known '99.8' $false) $AppVersion
+                    $Screens['VR'].SimStart = $false
+                    $script:UpdateDownload = $null
+                    Assert-That (Confirm-AfterStart 'VR') 'With the download page the window can close'
+                    $script:Update = Get-UpdateInfo (New-Known '99.9') $AppVersion
+                    & {
+                        function Get-RunningGame { return @{ ProcessName = 'x' } }
+                        $script:stUpdateAsked = @()
+                        Assert-That (-not (Confirm-AfterStart '') -and -not $script:stUpdateAsked.Count) 'It asks in front of a game'
+                    }
+                } finally { $Screens['VR'].SimStart = $simStart; $script:stUpdateNow = $false; $script:UpdateDownload = $null; $script:Update = $null }
                 # The box itself: everything fits, also with the longest name, and it closes by itself.
                 foreach ($kind in $true, $false) {
                     $info = Get-UpdateInfo (New-Known '99.1' $kind) $AppVersion
@@ -4924,6 +4952,13 @@ public static class RaceLinkId
                     Assert-That ($box.FindName('Left').Text -match 'in 1 second\.') "$($box.FindName('Left').Text)"
                     Update-UpdateAsk $box
                     Assert-That (-not $box.IsVisible -and -not $box.Tag.Now) 'It does not go on by itself'
+                }
+                foreach ($kind in $true, $false) {
+                    $box = New-UpdateAsk (Get-UpdateInfo (New-Known '99.1' $kind) $AppVersion) '' 1
+                    $box.Show(); $box.UpdateLayout(); Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That (-not $cut.Count -and $box.FindName('Left').Text -eq 'No answer? Then this closes in 1 second.' -and $box.FindName('LaterText').Text -eq 'Later' -and $box.FindName('What').Text -notmatch 'start|  ') "Afterwards: $($cut -join ' ; ') $($box.FindName('What').Text) $($box.FindName('Left').Text)"
+                    $box.Close()
                 }
                 $box = New-UpdateAsk $info 'Spa'
                 $box.Show(); Update-Ui

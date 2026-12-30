@@ -3847,17 +3847,18 @@ $UpdateAskXaml = @'
 function Update-UpdateAsk($Box) {
     $job = $Box.Tag
     if ($job.Seconds -le 0) { $Box.Close(); return }
-    $Box.FindName('Left').Text = "No answer? Then $($job.Mode) starts in $($job.Seconds) second$(if ($job.Seconds -ne 1) { 's' })."
+    $Box.FindName('Left').Text = "No answer? Then $(if ($job.Mode) { "$($job.Mode) starts" } else { 'this closes' }) in $($job.Seconds) second$(if ($job.Seconds -ne 1) { 's' })."
     $job.Seconds--
 }
 
+# Without a mode: it has started already, because the new version was only found meanwhile.
 function New-UpdateAsk($Info, [string]$Mode, [int]$Seconds = 15) {
     $box = New-StyledBox $UpdateAskXaml
     $box.Tag = @{ Now = $false; Seconds = $Seconds; Mode = $Mode; Timer = (New-Object System.Windows.Threading.DispatcherTimer) }
     $box.FindName('Head').Text = "Race Mode $($Info.Version) is available"
-    $box.FindName('What').Text = $(if ($Info.Setup) { "Update now? Race Mode downloads it, installs it and opens again. Your settings stay. After that, start $Mode once more." } else { "Your browser opens the download page, and $Mode starts as well." })
+    $box.FindName('What').Text = $(if ($Info.Setup) { "Update now? Race Mode downloads it, installs it and opens again. Your settings stay. $(if ($Mode) { "After that, start $Mode once more." } else { 'The apps you have open stay open.' })" } elseif ($Mode) { "Your browser opens the download page, and $Mode starts as well." } else { 'Your browser opens the download page.' })
     $box.FindName('NowButton').Content = $(if ($Info.Setup) { 'Update now' } else { 'Show the download' })
-    $box.FindName('LaterText').Text = "Later, start $Mode"
+    $box.FindName('LaterText').Text = $(if ($Mode) { "Later, start $Mode" } else { 'Later' })
     $box.FindName('NowButton').Add_Click({ $own = [System.Windows.Window]::GetWindow($this); $own.Tag.Now = $true; $own.Close() })
     $box.FindName('LaterButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     Initialize-Dialog @('NowButton', 'LaterButton' | ForEach-Object { $box.FindName($_) })
@@ -3893,6 +3894,21 @@ function Confirm-ModeStart([string]$Mode) {
         $script:Ui.StatusText.Text = "Updating to $($script:Update.Version)"
         return $false
     } catch { Write-Log "Could not ask about the update: $($_.Exception.Message)"; return $true }
+}
+
+# After something was started from its icon, when the new version was only found meanwhile. The next start asks before
+# it does anything. $true if the window can close. Never in front of a sim: then the window just stays open.
+function Confirm-AfterStart([string]$ModeName) {
+    if (-not (Test-NewNotice)) { return $true }
+    $script:Ui.StatusText.Text = 'New version available. See the top of the window.'
+    try {
+        if ((Get-RunningGame) -or ($ModeName -and $Screens[$ModeName].SimStart)) { return $false }
+        $now = Read-UpdateAsk $script:Update ''
+        if (-not $script:Window.IsVisible) { return $false }
+        if (-not $now) { return $true }
+        Start-Update
+        return (-not $script:UpdateDownload)          # with the download page the window is not needed any more
+    } catch { Write-Log "Could not ask about the update: $($_.Exception.Message)"; return $false }
 }
 
 function Show-Update($Info) {
@@ -3978,8 +3994,8 @@ function Remove-OldUpdates {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# True the first time a new version is seen from a desktop shortcut, so the window stays
-# open that once. After that, shortcuts close the window as usual.
+# True the first time a new version is seen from a desktop shortcut, so it is said that once.
+# After that, shortcuts close the window as usual.
 function Test-NewNotice {
     if (-not $script:Update) { return $false }
     $file = [System.IO.Path]::Combine($SettingsDir, 'update-seen.txt')
@@ -13860,8 +13876,7 @@ $script:Window.Add_ContentRendered({
             Wait-Seconds $(if ($script:DoneText -ceq $TipText) { 7 } else { 3 })
             # You started something in the window meanwhile.
             if ($script:Ui.HomePage.Visibility -ne 'Visible' -or $script:UpdateDownload) { return }
-            if (Test-NewNotice) { $script:Ui.StatusText.Text = 'New version available. See the top of the window.' }
-            else { $script:Window.Close() }
+            if (Confirm-AfterStart $asked) { $script:Window.Close() }
         }
     }
 })

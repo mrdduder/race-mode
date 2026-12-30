@@ -242,6 +242,9 @@ try {
         $lkUpdate = New-UpdateAsk @{ Version = '5.5'; Setup = @{ Name = 'x' } } 'Monitor Gaming'
         Save-Box $lkUpdate '8 update before a mode'
         $lkUpdate.Close()
+        $lkUpdate = New-UpdateAsk @{ Version = '5.5'; Setup = @{ Name = 'x' } } ''
+        Save-Box $lkUpdate '8 update after a mode'
+        $lkUpdate.Close()
         $lkKeep = New-KeepBox
         Save-Box $lkKeep '8 keep'
         $lkKeep.Close()
