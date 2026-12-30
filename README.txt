@@ -109,7 +109,7 @@ off until you set it up: Setup > Configure triples.
   - LMU without Surround runs in a window. Race Mode puts that window across your three
     screens once LMU is open. With "Start the sim too" ticked that goes by itself. Do you
     start LMU yourself? Leave Race Mode open, or press the triples mode once more when LMU
-    is open.
+    is open. A desktop icon closes Race Mode again by itself, so press that icon once more.
   - LMU only on one or two of your screens? It only reads its settings file when it starts.
     Close LMU, press the triples mode, and start LMU again. "Check my triples" can put its
     window in the right place while LMU is open.

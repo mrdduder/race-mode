@@ -694,8 +694,9 @@ public static class RaceFrame
         IntPtr before = Aware();
         try
         {
-            // no z order change | no activate | do not wait for the game
-            return SetWindowPos(window, IntPtr.Zero, x - (inside[0] - all[0]), y - (inside[1] - all[1]), width + all[2] - inside[2], height + all[3] - inside[3], 0x4 | 0x10 | 0x4000);
+            // no z order change | no activate | do not wait for the game | do not limit its size: with a border Windows
+            // else keeps a window about as high as the screens are, which is a little too low for this
+            return SetWindowPos(window, IntPtr.Zero, x - (inside[0] - all[0]), y - (inside[1] - all[1]), width + all[2] - inside[2], height + all[3] - inside[3], 0x4 | 0x10 | 0x4000 | 0x400);
         }
         finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
     }
@@ -5190,8 +5191,10 @@ function Enter-LmuTriples {
 # Without Surround LMU has to run Windowed across the three screens, because its Borderless squashes the picture.
 # Windows can open that window at the corner of the main screen, and then one screen stays empty. So Race Mode puts it
 # across the three once LMU is open, and with your tick it takes the title bar and edges off as well. It looks once a
-# second, for as long as LMU takes to open, and is done after that. Nothing keeps running.
+# second, for as long as LMU takes to open. After that it only looks whether LMU is started again, and only while this
+# window is open. Nothing keeps running.
 $script:BorderWatch = $null
+$LmuSettled = 180          # seconds after which LMU is no longer opening
 
 function Get-LmuProcess { return @(Get-Process -Name 'Le Mans Ultimate' -ErrorAction SilentlyContinue) }
 
@@ -5209,6 +5212,15 @@ function Get-LmuWindow {
 
 function Remove-LmuFrame($Window, $Place) { return [RaceFrame]::Remove($Window, $Place.X, $Place.Y, $Place.Width, $Place.Height) }
 function Move-LmuWindow($Window, $Place) { return [RaceFrame]::Place($Window, $Place.X, $Place.Y, $Place.Width, $Place.Height) }
+
+# How many seconds LMU has been open. $null if Windows does not say.
+function Get-LmuAge {
+    $game = @(Get-LmuProcess)[0]
+    if (-not $game) { return $null }
+    try { if ($game.StartTime) { return ((Get-Date) - $game.StartTime).TotalSeconds } } catch { }
+    # Anti-cheat can keep that from other programs. Windows itself still knows.
+    try { return ((Get-Date) - (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $([int]$game.Id)" -ErrorAction Stop).CreationDate).TotalSeconds } catch { return $null }
+}
 
 # Is the picture in LMU's window exactly on the three screens?
 function Test-LmuPlace($Now, $Place) {
@@ -5238,9 +5250,12 @@ function Test-LmuFile($View) {
     return ((Test-TriplesIn $now $View) -and $store.InPlace -eq 'triples' -and $store.For -ceq (Get-TriplesFor $script:Triples $View))
 }
 
+$LmuNotAcross = "LMU's window is not across your three screens."
+$LmuStill = 'Still not right after that? Check my triples, under Configure triples in Setup, says why.'
+
 # After a mode has started, or when its button is pressed while LMU is open.
 function Start-BorderWatch([string]$Id) {
-    $script:BorderWatch = $null
+    Stop-BorderWatch
     if (-not (Test-LmuMode $Id)) { return }
     $name = $Screens[$Id].Name
     $open = [bool]@(Get-LmuProcess).Count
@@ -5250,13 +5265,17 @@ function Start-BorderWatch([string]$Id) {
     if ($idle -and '', 'LMU' -notcontains $Screens[$Id].Sim) { return }
     $view = Get-TripleView
     if ($view.Why) { Write-Log "LMU's window was left as it is. $($view.Why)"; return }
-    $border = [bool]$script:Triples.Border
-    $script:BorderWatch = @{ Id = $Id; X = $view.X; Y = $view.Y; Width = $view.Width; Height = $view.Height; Border = $border; Idle = $idle; Asked = $asked
-        Until = (Get-Date).AddSeconds($(if ($idle) { 3600 } else { 300 })); Next = (Get-Date); Seen = $false; Wide = $false; Was = ''; Still = 0; Right = 0; Small = 0; Tries = 0 }
-    $what = "put across your three screens$(if ($border) { ', without its border,' })"
+    Set-BorderWatch $Id $view $idle
+    $what = "goes across your three screens$(if ($script:Triples.Border) { ', without its border,' })"
     if ($asked) { Write-Log "LMU's window: $what as soon as LMU is open" }
     elseif ($idle) { Write-Log "LMU's window: $what when LMU opens, if Race Mode is still open then. If not, press $name once more when LMU is open. Tick `"Start the sim too`" in Setup and it goes by itself." }
     if ($script:BorderTimer) { $script:BorderTimer.Start() }
+}
+
+# Idle = waiting for LMU to be started. Rest = the LMU that is open now has been done.
+function Set-BorderWatch([string]$Id, $View, [bool]$Idle, [bool]$Rest = $false) {
+    $script:BorderWatch = @{ Id = $Id; X = $View.X; Y = $View.Y; Width = $View.Width; Height = $View.Height; Idle = $Idle; Rest = $Rest
+        Until = (Get-Date).AddSeconds(300); Next = (Get-Date); Seen = $false; Wide = $false; Was = ''; Still = 0; Right = 0; Small = 0; Tries = 0 }
 }
 
 function Stop-BorderWatch([string]$Say = '') {
@@ -5265,41 +5284,53 @@ function Stop-BorderWatch([string]$Say = '') {
     if ($Say) { Write-Log $Say }
 }
 
+# Done with this LMU. Start it once more while Race Mode is open, and its window is looked at again.
+function Suspend-BorderWatch([string]$Say = '') {
+    $watch = $script:BorderWatch
+    if ($Say) { Write-Log $Say }
+    if ('', 'LMU' -notcontains $Screens[$watch.Id].Sim -or (Get-LastMode) -ne $watch.Id) { Stop-BorderWatch; return }
+    Set-BorderWatch $watch.Id $watch $true ([bool]@(Get-LmuProcess).Count)
+}
+
 function Update-BorderWatch {
     $watch = $script:BorderWatch
     if (-not $watch -or (Get-Date) -lt $watch.Next) { return }
     $watch.Next = (Get-Date).AddSeconds($(if ($watch.Idle) { 2 } else { 1 }))
-    # Another mode was started meanwhile, maybe in another window.
+    # Another mode was started meanwhile, maybe in another window, or Setup was changed.
     $last = Get-LastMode
-    if (($last -and $last -ne $watch.Id) -or (Test-ScreenOnly)) { Stop-BorderWatch; return }
+    if (($last -and $last -ne $watch.Id) -or (Test-ScreenOnly) -or -not (Test-LmuMode $watch.Id)) { Stop-BorderWatch; return }
     $open = [bool]@(Get-LmuProcess).Count
     if ($watch.Idle) {
-        if ((Get-Date) -gt $watch.Until) { Stop-BorderWatch; return }
-        if (-not $open) { return }
-        $watch.Idle = $false
-        $watch.Asked = $true          # it is only just opening
-        $watch.Until = (Get-Date).AddSeconds(300)
+        if (-not $last) { Stop-BorderWatch; return }          # Close All Apps
+        if (-not $open) { $watch.Rest = $false; return }
+        if ($watch.Rest) { return }
+        # Only just started. The screens can be different by now.
+        $view = Get-TripleView
+        if ($view.Why) { Suspend-BorderWatch "LMU's window was left as it is. $($view.Why)"; return }
+        Set-BorderWatch $watch.Id $view $false
+        $watch = $script:BorderWatch
     }
     $now = Get-LmuWindow
-    if (-not $now -and $watch.Seen -and -not $open) { Stop-BorderWatch; return }       # closed again
+    if (-not $now -and $watch.Seen -and -not $open) { Suspend-BorderWatch; return }       # closed again
     if ((Get-Date) -gt $watch.Until) {
-        if ($watch.Seen -and -not $watch.Wide) { Stop-BorderWatch "LMU's window is not across your three screens. $(Get-LmuAgain $watch.Id)" }
-        else { Stop-BorderWatch "LMU's window was left: LMU did not open in time, or did not answer. Press $($Screens[$watch.Id].Name) once more when LMU is open." }
+        if ($watch.Seen -and -not $watch.Wide) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" }
+        else { Suspend-BorderWatch "LMU's window was left: LMU did not open in time, or did not answer. Press $($Screens[$watch.Id].Name) once more when LMU is open." }
         return
     }
     if (-not $now) { return }
     $watch.Seen = $true
     if (-not (Test-LmuAcross $now $watch)) {
-        # While it loads that is normal. LMU that was open already stays like this.
+        # While it loads that is normal. LMU that has been open for a while stays like this.
         $watch.Small++
-        if (-not $watch.Asked -and $watch.Small -ge 20) { Stop-BorderWatch "LMU's window is not across your three screens. $(Get-LmuAgain $watch.Id)" }
+        if ($watch.Small % 20 -eq 0 -and (Get-LmuAge) -gt $LmuSettled) { Suspend-BorderWatch "$LmuNotAcross $(Get-LmuAgain $watch.Id) $LmuStill" }
         return
     }
     if (-not $watch.Wide) { $watch.Wide = $true; $watch.Until = (Get-Date).AddSeconds(120) }
-    if ((Test-LmuPlace $now $watch) -and -not ($watch.Border -and $now.Framed)) {
+    $border = [bool]$script:Triples.Border
+    if ((Test-LmuPlace $now $watch) -and -not ($border -and $now.Framed)) {
         # LMU sets its window up more than once while it loads, so it has to stay that way for a while.
         $watch.Right++
-        if ($watch.Right -ge 15) { Stop-BorderWatch "LMU's window fills your three screens$(if ($watch.Border) { ', without a border' })$(if (-not $watch.Tries) { ', so nothing was changed' })" }
+        if ($watch.Right -ge 15) { Suspend-BorderWatch "LMU's window fills your three screens$(if ($border) { ', without a border' })$(if (-not $watch.Tries) { ', so nothing was changed' })" }
         return
     }
     $watch.Right = 0
@@ -5307,12 +5338,14 @@ function Update-BorderWatch {
     if ($place -cne $watch.Was) { $watch.Was = $place; $watch.Still = 0; return }
     $watch.Still++
     if ($watch.Still -lt 2) { return }
-    if ($watch.Tries -ge 5) { Stop-BorderWatch "LMU's window was left: LMU puts it back every time."; return }
+    if ($watch.Tries -ge 5) { Suspend-BorderWatch "LMU's window was left: LMU puts it back every time.$(if (-not $border) { " $LmuTryBorder" })"; return }
     $watch.Still = 0
-    if (-not (Set-LmuPlace $now.Window $watch $watch.Border)) { return }          # too busy loading to answer: again in a moment
+    if (-not (Set-LmuPlace $now.Window $watch $border)) { return }          # too busy loading to answer: again in a moment
     $watch.Tries++
     if ($watch.Until -lt (Get-Date).AddSeconds(40)) { $watch.Until = (Get-Date).AddSeconds(40) }
 }
+
+$LmuTryBorder = "Try the tick `"Take the border off LMU's window`", under Configure triples in Setup."
 
 function Set-LmuPlace($Window, $Place, [bool]$Border) {
     if ($Border) { return (Remove-LmuFrame $Window $Place) }
@@ -5334,7 +5367,7 @@ function Repair-LmuWindow {
         $done = Set-LmuPlace $now.Window $view $script:Triples.Border
         Wait-Seconds 1
     }
-    $script:FixWhy = $(if ($done) { 'LMU puts its window back every time. Close LMU and start it again.' } else { 'LMU did not answer. If it is still loading, try again in a moment.' })
+    $script:FixWhy = $(if ($done) { "LMU puts its window back every time.$(if ($script:Triples.Border) { ' Close LMU and start it again.' } else { " $LmuTryBorder" })" } else { 'LMU did not answer. If it is still loading, try again in a moment.' })
 }
 
 # Run after the window has closed: finishes that out of sight, then Race Mode exits.
@@ -7729,7 +7762,10 @@ function Invoke-RigMode([string]$ModeName) {
     if ($script:Configured -and (Test-LmuMode $ModeName) -and (Get-LastMode) -eq $ModeName -and -not (Test-ScreenOnly) -and @(Get-LmuProcess).Count) {
         Write-Log "--- $($Screens[$ModeName].Name) ---"
         $view = Get-TripleView
-        if (-not $view.Why -and -not (Test-LmuFile $view)) { Write-Problem "LMU is not set for your three screens yet. $(Get-LmuAgain $ModeName) Nothing was changed."; return }
+        if (-not $view.Why -and -not (Test-LmuFile $view)) { Write-Problem "LMU is not set for your three screens yet. $(Get-LmuAgain $ModeName) Nothing was changed."; Start-ReturnWatch $ModeName; return }
+        # Open for a while and still too small: said at once, before a window opened by a desktop icon closes again.
+        $now = Get-LmuWindow
+        if (-not $view.Why -and $now -and -not (Test-LmuAcross $now $view) -and (Get-LmuAge) -gt $LmuSettled) { Write-Problem "$LmuNotAcross $(Get-LmuAgain $ModeName) $LmuStill"; Start-ReturnWatch $ModeName; return }
         $script:DoneText = "Checking LMU's window"
         Write-Log 'LMU is open, so only its window is looked at.'
         Start-BorderWatch $ModeName
@@ -11040,7 +11076,7 @@ function Get-TriplesHelp([string]$Sim = 'LMU') {
     $size = $(if ($view.Width) { "$($view.Width) x $($view.Height)" } else { 'three screens wide, such as 7680 x 1440' })
     $joined = $(if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { $script:TriplesDraft.Surround } else { $script:Triples.Surround })
     return @(
-        'Press your triples mode in Race Mode first. It fills in LMU''s settings. If LMU then does not open across all three screens, do this once in LMU:'
+        'Press your triples mode in Race Mode first. It fills in LMU''s settings. Was LMU open already? Close it, press your triples mode, and start LMU again. If it then does not open across all three screens, do this once in LMU:'
         '1.  Open Settings, then Graphics.'
         $(if ($joined) { '2.  Set Window Mode to Borderless. With Surround that fills all three screens.' }
           else { "2.  Set Window Mode to Windowed, not Borderless.`n     Borderless can squash the picture." })
@@ -11214,7 +11250,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
         RightLines = @(
             '1. Press your triples mode, then start the sim.'
             '2. Done racing: close the sim, then press Back to normal screen.'
-            'With Start the sim too ticked in Setup, LMU opens and goes across your three screens by itself. Start it yourself? Then leave Race Mode open, or press your triples mode once more when LMU is open.'
+            'With Start the sim too ticked in Setup, LMU opens and goes across your three screens by itself. Start it yourself? Then leave Race Mode open. Do you use a desktop icon for it? That closes Race Mode again, so press the icon once more when LMU is open.'
             'Is something not right? Press Check my triples on the triples screen. It says what, and can fix most of it.'
             'Good to do once as well: set an FPS cap. See the FPS cap tab.'
             'Do the colors of your screens differ, or are they not straight? Lines across my screens, in Check my triples, shows it.')
@@ -12555,7 +12591,7 @@ function Get-LmuCheck($View, [bool]$Ready) {
     $fix = $(if ($open) { '' } else { 'Lmu' })
     $size = "$($View.Width) x $($View.Height)"
     $has = "$($now.VideoResW) x $($now.VideoResH)"
-    $how = 'LMU only reads its settings file when it starts. Close LMU, then press Check again and Fix it.'
+    $how = 'LMU only reads its settings file when it starts. Close LMU, press Check again and Fix it, then start LMU again.'
     if ($has -eq $size) { New-CheckRow 'ok' "LMU's resolution is $size" }
     else { New-CheckRow 'bad' "LMU's resolution is $has" "It should be $size.$(if ($open) { " $how" })" $fix }
     if (-not $View.Surround) {
@@ -12572,7 +12608,7 @@ function Get-LmuCheck($View, [bool]$Ready) {
     if (-not $open) { New-CheckRow 'info' 'LMU is closed' 'Check once more with LMU open, to see if its window fills all three screens.'; return }
     $window = Get-LmuWindow
     if (-not $window) { New-CheckRow 'info' 'LMU is open, but its window does not show yet' 'Is it minimized? Open it first. Else check again in a moment.'; return }
-    $again = 'LMU only reads its settings file when it starts. Close LMU, press your triples mode, and start LMU again.'
+    $again = $(if ((Test-LmuFile $View)) { 'LMU only reads its settings file when it starts. Close LMU, press your triples mode, and start LMU again.' } else { 'Put what is above right first.' })
     if ($window.Width -lt $View.One * 0.9 -or $window.Height -lt $View.Height * 0.8) { New-CheckRow 'info' 'LMU is still opening' 'Check again in a moment.'; return }
     if ($View.Surround) {
         if ([math]::Abs($window.Width - $View.Width) -gt 60 -or [math]::Abs($window.X - $View.X) -gt 60 -or [math]::Abs($window.Height - $View.Height) -gt 120) { New-CheckRow 'bad' "LMU's window does not fill your three screens" "It is $($window.Width) x $($window.Height). $again" }
@@ -12582,9 +12618,9 @@ function Get-LmuCheck($View, [bool]$Ready) {
     if (-not (Test-LmuAcross $window $View)) { New-CheckRow 'bad' "LMU's window does not fill your three screens" "It is $($window.Width) x $($window.Height). $again"; return }
     $off = @('X', 'Y', 'Width', 'Height' | ForEach-Object { [math]::Abs($window.In[$_] - $View[$_]) } | Measure-Object -Maximum)[0].Maximum
     if ($off -gt 60) { New-CheckRow 'bad' "LMU's window does not fill your three screens" 'It is large enough, but not in the right place.' 'Place' }
-    elseif ($off -gt 2) { New-CheckRow 'info' "LMU's window is a little off" 'Its title bar or edges take up some of the picture.' 'Place' }
+    elseif ($off -gt 2) { New-CheckRow 'bad' "LMU's window is a little off" 'Its title bar or edges take up some of the picture.' 'Place' }
     else { New-CheckRow 'ok' "LMU's window fills your three screens" }
-    if ($off -le 2 -and $window.Framed -and $script:Triples.Border) { New-CheckRow 'info' "LMU's window still has its border" '' 'Place' 'Take it off' }
+    if ($off -le 2 -and $window.Framed -and $script:Triples.Border) { New-CheckRow 'bad' "LMU's window still has its border" '' 'Place' 'Take it off' }
 }
 
 function Get-IrCheck($View, [bool]$Ready, [bool]$Game) {
@@ -13450,9 +13486,9 @@ $Tips = @{
     TriplesWhich    = "What Surround does, and why you would or would not want it"
     TriplesLineUp   = "Puts your three screens level, makes the center one your main screen and gives them the same refresh rate"
     TriplesSmooth   = "Where to cap your frame rate in the NVIDIA Control Panel, what number to pick, and whether to use G-SYNC"
-    TriplesBorder   = "Without Surround LMU runs in a window. Race Mode puts it across your three screens either way.`nThis takes its title bar and edges off as well, once LMU is open.`nDo you start LMU yourself? Then press your triples mode once more when it is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
+    TriplesBorder   = "Without Surround LMU runs in a window. Race Mode puts it across your three screens either way.`nThis takes its title bar and edges off as well, once LMU is open.`nDo you start LMU yourself? Leave Race Mode open, or press your triples mode once more when LMU is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
     TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
-    TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode"
+    TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode.`nWithout Surround it also puts LMU's window across your three screens."
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."
     TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nVR has a file of its own, which is never touched."
     TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Press Done and Save, then Report a problem, and post the zip in the Discord. Then it can be added."

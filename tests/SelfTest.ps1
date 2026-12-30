@@ -170,6 +170,9 @@ if ($stLoaded) {
     $stRealLmu = @{}
     foreach ($name in 'Get-LmuProcess', 'Get-LmuWindow', 'Remove-LmuFrame', 'Move-LmuWindow') { $stRealLmu[$name] = (Get-Item "function:$name").ScriptBlock }
     function Get-LmuProcess { return @($script:stLmuOpen) }
+    $stRealLmu['Get-LmuAge'] = ${function:Get-LmuAge}
+    $script:stLmuAge = 1000
+    function Get-LmuAge { return $script:stLmuAge }
     # A pretend window of LMU, given by what is inside its edges. A border adds 8 on the sides and 31 on top.
     function New-FakeLmu([int]$X, [int]$Y, [int]$Width, [int]$Height, [bool]$Framed = $true) {
         $edge, $bar = $(if ($Framed) { 8, 31 } else { 0, 0 })
@@ -3458,7 +3461,7 @@ public static class RaceTestSize {
                 $script:stFrame = New-FakeLmu -2560 0 7680 1440
                 Assert-That ((Get-WindowRow) -eq $fills) "Exactly there: $(Get-WindowRow)"
                 $script:stFrame = New-FakeLmu -2552 31 7680 1440
-                Assert-That ((Get-WindowRow) -eq "info LMU's window is a little off [Place]") "A little off: $(Get-WindowRow)"
+                Assert-That ((Get-WindowRow) -eq "bad LMU's window is a little off [Place]") "A little off: $(Get-WindowRow)"
                 Update-CheckBox $box
                 Invoke-CheckFix $box 'Place'
                 Assert-That ((Get-WindowRow) -eq $fills -and $box.FindName('Say').Text -eq 'Fixed.' -and ($script:stMoves -join ' ') -eq 'move') "A little off, fixed: $(Get-WindowRow) $($box.FindName('Say').Text) $($script:stMoves -join ' ')"
@@ -3480,6 +3483,14 @@ public static class RaceTestSize {
                 Invoke-CheckFix $box 'Place'
                 Assert-That ($box.FindName('Say').Text -match 'did not answer') "No answer: $($box.FindName('Say').Text)"
                 $script:stDeaf = $false
+                # It puts itself back every time.
+                & {
+                    function Move-LmuWindow($Window, $Place) { $script:stMoves += 'move'; return $true }
+                    $script:stMoves = @()
+                    Update-CheckBox $box
+                    Invoke-CheckFix $box 'Place'
+                    Assert-That ($script:stMoves.Count -eq 3 -and $box.FindName('Say').Text -match 'back every time.*Take the border off') "Stubborn: $($script:stMoves.Count) $($box.FindName('Say').Text)"
+                }
                 # Closed since the list was made: nothing is done.
                 $script:stMoves = @()
                 $script:stLmuOpen = @()
@@ -3490,7 +3501,7 @@ public static class RaceTestSize {
                 $script:Triples.Border = $true
                 $script:TriplesSaved.Border = $true; $script:TriplesDraft.Border = $true; $script:Ui.TriplesBorder.IsChecked = $true
                 $script:stFrame = New-FakeLmu -2560 0 7680 1440
-                Assert-That ((Get-WindowRow) -eq "$fills | info LMU's window still has its border [Place]") "Still a border: $(Get-WindowRow)"
+                Assert-That ((Get-WindowRow) -eq "$fills | bad LMU's window still has its border [Place]") "Still a border: $(Get-WindowRow)"
                 Update-CheckBox $box
                 Invoke-CheckFix $box 'Place'
                 Assert-That ((Get-WindowRow) -eq $fills -and ($script:stMoves -join ' ') -eq 'border') "The border: $(Get-WindowRow) $($script:stMoves -join ' ')"
@@ -3926,6 +3937,7 @@ public static class RaceTestSize {
                 if (-not $script:stStubborn) { $script:stWindow = New-FakeLmu $Place.X $Place.Y $Place.Width $Place.Height $false }
                 return $true
             }
+            function Test-Over { return (-not $script:BorderWatch -or $script:BorderWatch.Idle) }
             $script:stPut = 0
             function Move-LmuWindow($Window, $Place) {
                 if ($script:stBusy) { return $false }
@@ -3951,19 +3963,57 @@ public static class RaceTestSize {
                     Start-BorderWatch 'm1'
                     Step-Watch 25
                     Assert-That ($script:stPut -eq 1 -and -not $script:stTaken -and $script:stWindow.In.X -eq -2560 -and $script:stWindow.In.Y -eq 0 -and $script:stWindow.Framed) "From ${x}: put $($script:stPut), border $($script:stTaken), at $($script:stWindow.In.X)"
-                    Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'fills your three screens' -and $script:Ui.LogBox.Text -notmatch 'nothing was changed|without a border') "It says: $($script:Ui.LogBox.Text)"
+                    Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'fills your three screens' -and $script:Ui.LogBox.Text -notmatch 'nothing was changed|without a border') "It says: $($script:Ui.LogBox.Text)"
                 }
                 # Right already: left alone.
                 $script:stPut = 0
                 Start-BorderWatch 'm1'
                 Step-Watch 20
-                Assert-That (-not $script:stPut -and $null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'nothing was changed') 'A window that was right was changed'
+                Assert-That (-not $script:stPut -and (Test-Over) -and $script:Ui.LogBox.Text -match 'nothing was changed') 'A window that was right was changed'
                 # LMU was open already, on one screen: it says what to do, and soon.
                 $script:stWindow = New-FakeLmu 0 0 2560 1440 $false
                 $script:Ui.LogBox.Clear()
                 Start-BorderWatch 'm1'
                 Step-Watch 22
-                Assert-That (-not $script:stPut -and $null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'Close LMU, then press Triples and start LMU again') "On one screen: $($script:Ui.LogBox.Text)"
+                Assert-That (-not $script:stPut -and (Test-Over) -and $script:Ui.LogBox.Text -match 'Close LMU, then press Triples and start LMU again') "On one screen: $($script:Ui.LogBox.Text)"
+                # The same, but LMU was only just started: it can still be loading.
+                $script:stLmuAge = 30
+                Start-BorderWatch 'm1'
+                Step-Watch 60
+                Assert-That (-not (Test-Over)) 'It gives up on LMU that is still loading'
+                $script:BorderWatch.Until = (Get-Date).AddSeconds(-1)
+                $script:Ui.LogBox.Clear()
+                Step-Watch 1
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'not across your three screens') "Never across: $($script:Ui.LogBox.Text)"
+                $script:stLmuAge = 1000
+                # Once done, it waits for the next time you start LMU. The screens and the tick can be different by then.
+                $script:stPut = 0
+                Step-Watch 3
+                Assert-That ($script:BorderWatch.Idle -and $script:BorderWatch.Rest) 'It looks again at LMU that is done'
+                $script:stLmuOpen = @()
+                $script:stWindow = $null
+                Step-Watch 2
+                Assert-That ($script:BorderWatch.Idle -and -not $script:BorderWatch.Rest) 'It does not wait for the next time'
+                foreach ($screen in $script:stRow) { $screen.X += 2560 }
+                $script:Triples.Border = $true
+                $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 2 })
+                $script:stWindow = New-FakeLmu 500 0 7680 1440
+                Step-Watch 25
+                Assert-That ((Test-Over) -and $script:stTaken -eq 1 -and -not $script:stPut -and $script:stWindow.In.X -eq 0) "The second time: border $($script:stTaken), put $($script:stPut), at $($script:stWindow.In.X)"
+                $script:stRow = @(New-FakeRow)
+                $script:Triples.Border = $false
+                $script:stTaken = 0
+                # Setup without LMU, or Close All Apps, meanwhile: it is over.
+                foreach ($how in 'untick', 'close all') {
+                    Start-BorderWatch 'm1'
+                    Step-Watch 25
+                    Assert-That ($script:BorderWatch.Idle) 'It is not waiting'
+                    if ($how -eq 'untick') { $script:Triples.Allow = $false } else { Set-LastMode '' }
+                    Step-Watch 1
+                    Assert-That ($null -eq $script:BorderWatch) "It goes on after: $how"
+                    $script:Triples.Allow = $true
+                    Set-LastMode 'm1'
+                }
                 $script:stWindow = $null
                 $script:Triples.Allow = $false; Start-BorderWatch 'm1'; $script:Triples.Allow = $true
                 Assert-That ($null -eq $script:BorderWatch) 'It starts without LMU ticked'
@@ -3983,14 +4033,14 @@ public static class RaceTestSize {
                 $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
                 $script:stWindow = New-FakeLmu 0 0 7680 1440
                 Step-Watch 25
-                Assert-That ($null -eq $script:BorderWatch -and $script:stTaken -eq 1 -and $script:stWindow.In.X -eq -2560) 'LMU you started yourself was not put in its place'
+                Assert-That ((Test-Over) -and $script:stTaken -eq 1 -and $script:stWindow.In.X -eq -2560) 'LMU you started yourself was not put in its place'
                 $script:stTaken = 0
                 $script:stWindow = $null
                 $script:stLmuOpen = @()
                 Start-BorderWatch 'm1'
                 $script:BorderWatch.Until = (Get-Date).AddSeconds(-1)
                 Step-Watch 1
-                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -notmatch 'in time') 'It says something is wrong when you never started LMU'
+                Assert-That ($script:BorderWatch.Idle -and $script:Ui.LogBox.Text -notmatch 'in time') 'It says something is wrong when you never started LMU'
                 # Closing Race Mode does not leave it waiting out of sight.
                 Start-BorderWatch 'm1'
                 $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -4022,19 +4072,19 @@ public static class RaceTestSize {
                 Assert-That ($script:stTaken -eq 2) 'It did not come off again'
                 $script:Ui.LogBox.Clear()
                 Step-Watch 20
-                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'without a border') "It does not stop: $($script:Ui.LogBox.Text)"
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'without a border') "It does not stop: $($script:Ui.LogBox.Text)"
                 # Without a border from the start: nothing is changed.
                 $script:stTaken = 0
                 $script:Ui.LogBox.Clear()
                 Start-BorderWatch 'm1'
                 Step-Watch 20
-                Assert-That (-not $script:stTaken -and $null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'without a border, so nothing was changed') 'A window without a border was changed'
+                Assert-That (-not $script:stTaken -and (Test-Over) -and $script:Ui.LogBox.Text -match 'without a border, so nothing was changed') 'A window without a border was changed'
                 # Too busy loading to answer: that does not count, and it goes on.
                 $script:stBusy = $true
                 $script:stWindow = New-FakeLmu -2560 0 7680 1440
                 Start-BorderWatch 'm1'
                 Step-Watch 40
-                Assert-That ($null -ne $script:BorderWatch) 'It gives up while LMU is loading'
+                Assert-That (-not (Test-Over)) 'It gives up while LMU is loading'
                 $script:stBusy = $false
                 Step-Watch 4
                 Assert-That ($script:stTaken -eq 1 -and -not $script:stWindow.Framed) 'It did not come off after loading'
@@ -4044,7 +4094,7 @@ public static class RaceTestSize {
                 $script:stWindow = New-FakeLmu -2560 0 7680 1440
                 Start-BorderWatch 'm1'
                 Step-Watch 60
-                Assert-That ($script:stTaken -eq 5 -and $null -eq $script:BorderWatch) "It tried $($script:stTaken) times"
+                Assert-That ($script:stTaken -eq 5 -and (Test-Over)) "It tried $($script:stTaken) times"
                 # Another mode, or LMU closed: it stops.
                 Start-BorderWatch 'm1'
                 Set-LastMode 'Monitor'
@@ -4056,12 +4106,12 @@ public static class RaceTestSize {
                 $script:stLmuOpen = @()
                 $script:stWindow = $null
                 Step-Watch 1
-                Assert-That ($null -eq $script:BorderWatch) 'It goes on after LMU was closed'
+                Assert-That (Test-Over) 'It goes on after LMU was closed'
                 $script:SimAsked = @{ Id = 'LMU'; At = (Get-Date) }
                 Start-BorderWatch 'm1'
                 $script:BorderWatch.Until = (Get-Date).AddSeconds(-1)
                 Step-Watch 1
-                Assert-That ($null -eq $script:BorderWatch -and $script:Ui.LogBox.Text -match 'in time') 'It waits forever'
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'in time') 'It waits forever'
                 # The mode pressed again while LMU is open: only the border, although a game is running.
                 $script:stStubborn = $false
                 $script:stLmuOpen = @(New-Object PSObject -Property @{ Id = 1 })
@@ -4087,6 +4137,17 @@ public static class RaceTestSize {
                     $want = $(if ($sim) { 'press Triples: it starts LMU again\.' } else { 'press Triples and start LMU again\.' })
                     Assert-That ($null -eq $script:BorderWatch -and $script:Problems -eq 1 -and $script:Ui.LogBox.Text -match $want -and [System.IO.File]::ReadAllText($file) -ceq $stIni) "Opened before: $($script:Ui.LogBox.Text)"
                 }
+                # Its file is right: then only its window counts.
+                $Screens['m1'].Sim = ''; $Screens['m1'].SimStart = $false
+                Enter-LmuTriples
+                foreach ($wide in $true, $false) {
+                    $script:stWindow = $(if ($wide) { New-FakeLmu 0 0 7680 1440 } else { New-FakeLmu 0 0 2560 1440 $false })
+                    $script:Problems = 0
+                    $script:Ui.LogBox.Clear()
+                    Invoke-RigMode 'm1'
+                    if ($wide) { Assert-That (-not (Test-Over) -and -not $script:Problems) "With a file that is right: $($script:Ui.LogBox.Text)" }
+                    else { Assert-That ($script:Problems -eq 1 -and $script:Ui.LogBox.Text -match 'not across your three screens') "On one screen: $($script:Ui.LogBox.Text)" }
+                }
                 # The same from another mode.
                 function Get-RunningGame { return @{ ProcessName = 'Le Mans Ultimate' } }
                 Set-LastMode 'Monitor'
@@ -4100,6 +4161,8 @@ public static class RaceTestSize {
                 Assert-That ($script:Problems -eq 1 -and $script:Ui.LogBox.Text -match 'A game is running') "To a mode without triples: $($script:Ui.LogBox.Text)"
             } finally {
                 $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
+                $script:stLmuAge = 1000
+                Remove-Item -LiteralPath (Get-TriplesStoreFile) -Force -ErrorAction SilentlyContinue
                 $script:Problems = 0
                 $script:BorderWatch = $null
                 $script:BorderTimer.Stop()
@@ -4141,10 +4204,11 @@ public static class RaceWideMove
 }
 public class RaceModeWideForm : System.Windows.Forms.Form
 {
+    public bool Room = true;
     protected override void WndProc(ref System.Windows.Forms.Message m)
     {
         base.WndProc(ref m);
-        if (m.Msg != 0x24) return;                      // how large may it be
+        if (m.Msg != 0x24 || !Room) return;             // how large may it be
         System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 32, 9000);
         System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 36, 3000);
     }
@@ -4179,12 +4243,28 @@ public class RaceModeWideForm : System.Windows.Forms.Form
                     Assert-That (($look -join ' ') -eq '-2560 0 7696 1479 1' -and ($shown -join ' ') -eq '100 100 100') 'Moving it does not fill all three'
                     # What Race Mode does without it: the picture exactly on the screens, the border around it.
                     foreach ($i in 1, 2) {
+                        # A game does not have to allow more itself. Then Windows must not make it smaller either.
+                        $wide.Room = ($i -eq 1)
                         Assert-That ([RaceFrame]::Place($handle, -2560, 0, 7680, 1440)) 'Windows refused'
                         [System.Windows.Forms.Application]::DoEvents()
                         Assert-That (([RaceFrame]::Inside($handle) -join ' ') -eq '-2560 0 7680 1440') "Inside: $([RaceFrame]::Inside($handle) -join ' ')"
                         Assert-That ([RaceFrame]::Look($handle)[4] -eq 1) 'The border is gone'
                     }
                     Write-Report "      Race Mode, border on: $([RaceFrame]::Look($handle) -join ' '), inside $([RaceFrame]::Inside($handle) -join ' ')"
+                    # The same through what the app itself uses to find and place LMU's window.
+                    & {
+                        $find, $move, $age = $stRealLmu['Get-LmuWindow'], $stRealLmu['Move-LmuWindow'], $stRealLmu['Get-LmuAge']
+                        function Get-LmuProcess { return @(Get-Process -Id $PID) }
+                        $place = @{ X = -2560; Y = 0; Width = 7680; Height = 1440 }
+                        Assert-That ([RaceFrame]::Place($handle, 0, 0, 7680, 1440)) 'Windows refused'
+                        [System.Windows.Forms.Application]::DoEvents()
+                        $now = & $find
+                        Assert-That ($now.Window -eq $handle -and $now.Framed -and $now.In.X -eq 0 -and $now.In.Width -eq 7680 -and -not (Test-LmuPlace $now $place)) "Found: $($now.Window) $($now.In.X) $($now.In.Width)"
+                        Assert-That (& $move $now.Window $place) 'Not moved'
+                        [System.Windows.Forms.Application]::DoEvents()
+                        Assert-That (Test-LmuPlace (& $find) $place) 'Not in its place'
+                        Assert-That ((& $age) -gt 0 -and (& $age) -lt 7200) "Open for $(& $age) seconds"
+                    }
                     # What Race Mode does with the border option on.
                     Assert-That ([RaceFrame]::Remove($handle, -2560, 0, 7680, 1440)) 'Windows refused'
                     [System.Windows.Forms.Application]::DoEvents()

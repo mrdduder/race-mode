@@ -219,6 +219,10 @@ try {
             function Get-LmuWindow { return @{ Window = 1; X = -8; Y = -31; Width = 7696; Height = 1479; Framed = $true; In = @{ X = 0; Y = 0; Width = 7680; Height = 1440 } } }
             Update-CheckBox $lkCheck
             Save-Box $lkCheck '8 check, LMU on two screens'
+            $script:Triples.Border = $true
+            function Get-LmuWindow { return @{ Window = 1; X = -2568; Y = -31; Width = 7696; Height = 1479; Framed = $true; In = @{ X = -2560; Y = 0; Width = 7680; Height = 1440 } } }
+            Update-CheckBox $lkCheck
+            Save-Box $lkCheck '8 check, LMU still with its border'
             function Get-LmuWindow { return @{ Window = 1; X = 0; Y = 0; Width = 2560; Height = 1440; Framed = $false; In = @{ X = 0; Y = 0; Width = 2560; Height = 1440 } } }
             Set-Content -LiteralPath $script:TriplesFile -Value $lkIni
             Update-CheckBox $lkCheck
