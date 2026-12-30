@@ -8480,7 +8480,7 @@ function Update-Shortcuts([switch]$All) {
     $note = [System.IO.Path]::Combine($SettingsDir, 'shortcuts.txt')
     $before = @(Get-Content -LiteralPath $note -Encoding UTF8 -ErrorAction SilentlyContinue)
     if (-not $All -and ($before -join "`n") -ceq (@(Get-ShortcutNote) -join "`n")) { return 0 }
-    $known = ("$($before | Select-Object -First 1)" -like 'again|*')
+    $known = ("$($before | Select-Object -First 1)" -ceq "again|$(@(Get-ShortcutNote)[0])")          # said before, for this version and style
     # The names given before, and those of the versions that had no note of them.
     $given = @{ VR = @('VR Gaming'); Monitor = @('Monitor Gaming'); Screen = @('Switch VR to Monitor') }
     foreach ($line in @($before | Select-Object -Skip 1)) {
@@ -12716,6 +12716,7 @@ function Repair-LmuTriples {
 
 # The way a triples mode does it, and if that is not enough it asks you.
 function Repair-TriplesRow {
+    if (Get-RunningGame) { return }          # the list says so once it is looked at again
     $list = @(Get-ScreenList)
     $order = Get-RowOrder $list
     $id = Get-ModeInEffect
