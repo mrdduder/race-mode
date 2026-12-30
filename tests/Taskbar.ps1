@@ -89,66 +89,24 @@ function Change([string]$style, [string]$version) {
 }
 $ids = @{}; Get-StartApps | ? Name -like 'RM*' | % { $ids[$_.Name] = $_.AppID }
 function Update-All { Put 'Minimalist' '5.4.1'; Put 'Lap Data' '5.4.1'; Put 'Telemetry' '5.4.1' }
-if ($Case -eq 'replay') {
-    # His PC: at the last start the pins had 5.4 and the copies in Start still pointed to 5.2, which was gone.
-    foreach ($f in Get-ChildItem $start -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark 'Minimalist' '5.2' $set[$f.BaseName]); $l.Save() }
-    Restart-Bar
-    Shot 'pins 5.4, Start copies 5.2 (gone)'
-    Remove-Item "$lib\Minimalist\Icons" -Recurse -Force; Update-All
-    Start-Sleep 5
-    Change 'Minimalist' '5.4.1'
-    Shot 'updated to 5.4.1'
-    Change 'Lap Data' '5.4.1'
-    Shot 'Lap Data'
-    Restart-Bar
-    Shot 'Explorer restarted'
-    Change 'Minimalist' '5.4.1'
-    Shot 'Minimalist again'
-    [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
-    Shot 'ASSOCCHANGED'
-    Restart-Bar
-    Shot 'Explorer restarted again'
-    return
-}
-Update-All
-$old = 'Minimalist'
-function Fix([string]$from, [string]$to) {
-    switch ($Case) {
-        'appsfolder' { foreach ($id in $ids.Values) { "   told $id : $([T]::TellId("shell:AppsFolder\$id", 0x2000))" }; "   folder $([T]::TellId('shell:AppsFolder', 0x1000))" }
-        'updateimage' { foreach ($w in $set.Values) { "   image $([T]::Image((Mark $from '5.4.1' $w).Replace(',0',''))) $([T]::Image((Mark $to '5.4.1' $w).Replace(',0','')))" } }
-        'assoc' { [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
-        'ie4uinit' { & "$env:SystemRoot\System32\ie4uinit.exe" -ClearIconCache; Start-Sleep 2; & "$env:SystemRoot\System32\ie4uinit.exe" -show }
-        'rewrite' { foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { $b = [IO.File]::ReadAllBytes($f.FullName); [IO.File]::Delete($f.FullName); [T]::SHChangeNotify(4, 0x1005, $f.FullName, [NullString]::Value); [IO.File]::WriteAllBytes($f.FullName, $b); [T]::SHChangeNotify(2, 0x1005, $f.FullName, [NullString]::Value); [T]::SHChangeNotify(0x2000, 0x1005, $f.FullName, [NullString]::Value) } }
-    }
-}
-if ($Case -eq 'samefile') {
-    # One fixed file per icon, whose content changes. The shortcuts are never touched again.
-    $fix = "$env:USERPROFILE\Documents\RaceMode\Icons"; [void](New-Item $fix -ItemType Directory -Force)
-    foreach ($w in $set.Values) { Copy-Item "$lib\Minimalist\Icons\$w Minimalist 5.4.1.ico" "$fix\$w.ico" }
-    foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = "$fix\$($set[$f.BaseName]).ico,0"; $l.Save() } }
-    Restart-Bar
-    Shot 'fixed files, Minimalist'
-    foreach ($to in 'Lap Data', 'Telemetry') {
-        foreach ($w in $set.Values) { Copy-Item "$lib\$to\Icons\$w $to 5.4.1.ico" "$fix\$w.ico" -Force; [T]::SHChangeNotify(0x2000, 0x1005, "$fix\$w.ico", [NullString]::Value); "   image $([T]::Image("$fix\$w.ico"))" }
-        Shot "content now $to, UPDATEIMAGE"
-        foreach ($folder in $desk, $start, $pins) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { [T]::SHChangeNotify(0x2000, 0x1005, $f.FullName, [NullString]::Value) } }
-        Shot 'and the shortcuts told'
-        [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
-        Shot 'and ASSOCCHANGED'
-    }
-    Restart-Bar
-    Shot 'Explorer restarted'
-    return
-}
+
+Update-All; Put 'Dash' '5.4.1'; Put 'Neon Night' '5.4.1'
+function Assoc { [T]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
+function Pins([int]$what, [int]$flags) { foreach ($f in Get-ChildItem $pins -Filter 'RM*.lnk') { if ($what -eq 1) { [T]::SHChangeNotify(1, $flags, $f.FullName, $f.FullName) } else { [T]::SHChangeNotify($what, $flags, $f.FullName, [NullString]::Value) } } }
 Change 'Minimalist' '5.4.1'
-Restart-Bar; Start-Sleep 25
-Shot 'start, Minimalist 5.4.1'
-foreach ($to in 'Lap Data', 'Telemetry', 'Minimalist') {
-    Change $to '5.4.1'
-    Shot "$to, as 5.4.1 does it"
-    Fix $old $to
-    Shot "$to, with $Case"
-    $old = $to
+Restart-Bar; Start-Sleep 20
+Shot 'start, Minimalist'
+foreach ($to in 'Lap Data', 'Telemetry', 'Dash', 'Neon Night', 'Minimalist', 'Lap Data', 'Telemetry', 'Dash') {
+    # Only the files, no signals
+    foreach ($folder in $desk, $pins, $start) { foreach ($f in Get-ChildItem $folder -Filter 'RM*.lnk') { $l = $shell.CreateShortcut($f.FullName); $l.IconLocation = (Mark $to '5.4.1' $set[$f.BaseName]); $l.Save() } }
+    switch ($Case) {
+        'assoc0' { Assoc; Pins 0x2000 0x1005 }
+        'assoc1' { Assoc; Start-Sleep 1; Pins 0x2000 0x1005 }
+        'assoc3' { Assoc; Start-Sleep 3; Pins 0x2000 0x1005 }
+        'rename' { Pins 1 0x1005; Pins 0x2000 0x1005 }
+        'twice'  { Pins 0x2000 0x1005; Assoc; Start-Sleep 2; Pins 0x2000 0x1005; Start-Sleep 2; Pins 0x2000 0x1005 }
+        'late'   { Start-Sleep 4; Pins 0x2000 0x1005 }
+        'renassoc' { Assoc; Start-Sleep 1; Pins 1 0x1005; Pins 0x2000 0x1005 }
+    }
+    Shot "$to, $Case"
 }
-Restart-Bar
-Shot 'Explorer restarted'

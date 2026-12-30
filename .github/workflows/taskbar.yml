@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        case: [replay, appsfolder, updateimage, assoc, ie4uinit, rewrite, samefile]
+        case: [assoc0, assoc1, assoc3, rename, twice, late, renassoc]
     steps:
       - uses: actions/checkout@v7
       - shell: powershell
