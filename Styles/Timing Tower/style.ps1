@@ -89,12 +89,12 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Soft" Color="#FF5A5A5A"/>
   <SolidColorBrush x:Key="Ink" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="Lime" Color="#FF7A1FB0"/>
-  <SolidColorBrush x:Key="Fill" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="Fill" Color="#FF7E22B6"/>
   <SolidColorBrush x:Key="Track" Color="#FFC9C9C9"/>
   <SolidColorBrush x:Key="Knob" Color="#FF5A5A5A"/>
   <SolidColorBrush x:Key="Overlay" Color="#2E808080"/>
   <SolidColorBrush x:Key="Thumb" Color="#FFA8A8A8"/>
-  <SolidColorBrush x:Key="Pick" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="Pick" Color="#FF7E22B6"/>
   <SolidColorBrush x:Key="LogText" Color="#FF161616"/>
   <SolidColorBrush x:Key="DetailText" Color="#FF5A5A5A"/>
   <SolidColorBrush x:Key="PlateInk" Color="#FF161616"/>
@@ -103,8 +103,8 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="Head" Color="#FF161616"/>
   <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFF1F1F1" Offset="1"/></LinearGradientBrush>
   <SolidColorBrush x:Key="CardEdge" Color="#FFD2D2D2"/>
-  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF8E2BC9" Offset="0"/><GradientStop Color="#FF5D1690" Offset="1"/></LinearGradientBrush>
-  <SolidColorBrush x:Key="LitEdge" Color="#FF8E2BC9"/>
+  <LinearGradientBrush x:Key="LitBg" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FF7E22B6" Offset="0"/><GradientStop Color="#FF5D1690" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="LitEdge" Color="#FF7E22B6"/>
   <SolidColorBrush x:Key="LitText" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="LitDetail" Color="#FFF0E2FA"/>
   <SolidColorBrush x:Key="LitSim" Color="#FFFFFFFF"/>
@@ -129,8 +129,8 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="TabBg" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="TabEdge" Color="#FFA8A8A8"/>
   <SolidColorBrush x:Key="TabText" Color="#FF161616"/>
-  <SolidColorBrush x:Key="TabOnBg" Color="#FF8E2BC9"/>
-  <SolidColorBrush x:Key="TabOnEdge" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="TabOnBg" Color="#FF7E22B6"/>
+  <SolidColorBrush x:Key="TabOnEdge" Color="#FF7E22B6"/>
   <SolidColorBrush x:Key="TabOnText" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="BadgeBg" Color="#FFE10600"/>
   <SolidColorBrush x:Key="BadgeText" Color="#FFFFFFFF"/>
@@ -141,7 +141,7 @@ $ThemeXaml = @{
   <SolidColorBrush x:Key="NumBg" Color="#FF161616"/>
   <SolidColorBrush x:Key="NumInk" Color="#FFFFFFFF"/>
   <SolidColorBrush x:Key="HeadBg" Color="#FF161616"/>
-  <SolidColorBrush x:Key="Best" Color="#FF8E2BC9"/>
+  <SolidColorBrush x:Key="Best" Color="#FF7E22B6"/>
   <FontFamily x:Key="HeadFont">Segoe UI</FontFamily>
 </ResourceDictionary>
 '@
