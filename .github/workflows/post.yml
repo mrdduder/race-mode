@@ -1,0 +1,18 @@
+name: Post 5.4.5 in Discord
+on:
+  push:
+    branches: ['discord-5.4.5']
+permissions:
+  contents: read
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          [ -n "$WEBHOOK" ] || { echo "No webhook"; exit 1; }
+          jq -Rs '{username:"Race Mode",allowed_mentions:{parse:[]},content:(.|rtrimstr("\n"))}' post.md > post.json
+          curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' -d @post.json "$WEBHOOK?wait=true" | jq '{id,timestamp,length:(.content|length),start:.content[:60]}'
