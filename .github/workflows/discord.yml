@@ -20,11 +20,14 @@ jobs:
         run: |
           if [ -z "$WEBHOOK" ]; then echo "No DISCORD_WEBHOOK secret, so nothing was posted."; exit 0; fi
           # What is new, without the part about installing. Discord takes 2000 characters at most.
+          # Discord shows a preview card for every link without < >. Only the new release gets one, so the
+          # links in the notes, often to an older version, are put in < >.
           jq '.release as $r
-            | "\n\n**Already have it?** Open Race Mode and press the update button at the top.\n**Everyone else:** <\($r.html_url)>" as $end
+            | "\n\n**Already have it?** Open Race Mode and press the update button at the top.\n**Everyone else:** \($r.html_url)" as $end
             | (($r.body // "") | gsub("\r"; "") | split("\n## Install")[0] // "" | sub("^\\s*## [^\n]*\\s*"; "") | sub("\\s+$"; "")) as $new
             | "**\($r.name // $r.tag_name) is out** \ud83c\udfc1\n\n" as $top
             | (1800 - ($top | length) - ($end | length)) as $room
             | { username: "Race Mode", allowed_mentions: { parse: [] },
-                content: ($top + (if ($new | length) > $room then $new[:$room] + "..." else $new end) + $end) }' "$GITHUB_EVENT_PATH" > post.json
+                content: ($top + (if ($new | length) > $room then $new[:$room] + "..." else $new end
+                  | gsub("(?<![<])(?<u>https?://[^\\s<>()\\[\\]`]*[^\\s<>()\\[\\]`.,;:!?*])"; "<\(.u)>")) + $end) }' "$GITHUB_EVENT_PATH" > post.json
           curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' -d @post.json "$WEBHOOK"
