@@ -1,0 +1,24 @@
+name: Post 5.4.5 in Discord with its card
+on:
+  push:
+    branches: ['discord-5.4.5-new']
+permissions:
+  contents: read
+jobs:
+  post:
+    if: ${{ github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          WEBHOOK="$(printf '%s' "$WEBHOOK" | tr -d '[:space:]')"
+          [ -n "$WEBHOOK" ] || { echo "RESULT no webhook"; exit 1; }
+          show() { jq -c '{id, code, message, length: (.content // "" | length), cards: [.embeds[]? | {title, url}]}' a.json; }
+          jq -Rs '{username:"Race Mode",allowed_mentions:{parse:[]},content:(.|rtrimstr("\n"))}' post.md > post.json
+          code=$(curl -sS -o a.json -w '%{http_code}' -H 'Content-Type: application/json' -d @post.json "$WEBHOOK?wait=true")
+          echo "RESULT post $code $(show)"; [ "$code" = 200 ]
+          id=$(jq -r .id a.json)
+          for i in 1 2 3; do sleep 8; curl -sS -o a.json "$WEBHOOK/messages/$id"; echo "RESULT after $(show)"; done
