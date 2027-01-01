@@ -179,6 +179,7 @@ try {
         Save-Look '7 triples'
         $script:Ui.TriplesBorder.IsChecked = $true
         $script:Ui.TriplesBorder.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        $script:Ui.TriplesStretch.IsChecked = $true
         Save-Look '7 triples, border'
         $script:Ui.TriplesBorder.IsChecked = $false
         Show-TriplesNote ''
@@ -195,7 +196,13 @@ try {
             if ($lkStep -eq 'Angle') { $lkWizard.FindName('AcrossBox').Text = '49' }
             Save-Box $lkWizard "8 wizard, $lkStep"
         }
+        $script:Ui.TriplesAllow.IsChecked = $false
+        $script:Ui.TriplesIrAllow.IsChecked = $false
+        foreach ($lkStep in 'Sim', 'Done') { Show-WizardStep $lkWizard $lkStep; Save-Box $lkWizard "8 wizard, another sim, $lkStep" }
         $lkWizard.Close()
+        $script:Ui.TriplesAllow.IsChecked = $true
+        $script:Ui.TriplesIrAllow.IsChecked = $true
+        foreach ($lkSims in @('Other'), @('LMU', 'iRacing', 'Other')) { $lkSteps = New-TriplesHelpBox $lkSims; Save-Box $lkSteps "8 steps, $($lkSims.Count) sims"; $lkSteps.Close() }
         foreach ($lkPlace in 0, 1) { $lkLines = New-AlignBox $lkPlace 2560 1440; Save-Box $lkLines "8 lines, $(('left', 'center')[$lkPlace])"; $lkLines.Close() }
         $lkCheck = New-CheckBox
         Save-Box $lkCheck '8 check, not set up'
@@ -239,10 +246,10 @@ try {
         Save-Box $lkFov '8 fov'
         $lkFov.Close()
         $script:Triples = New-Triples
-        $lkUpdate = New-UpdateAsk @{ Version = '5.5'; Setup = @{ Name = 'x' } } 'Monitor Gaming'
+        $lkUpdate = New-UpdateAsk @{ Version = '5.6'; Setup = @{ Name = 'x' } } 'Monitor Gaming'
         Save-Box $lkUpdate '8 update before a mode'
         $lkUpdate.Close()
-        $lkUpdate = New-UpdateAsk @{ Version = '5.5'; Setup = @{ Name = 'x' } } ''
+        $lkUpdate = New-UpdateAsk @{ Version = '5.6'; Setup = @{ Name = 'x' } } ''
         Save-Box $lkUpdate '8 update after a mode'
         $lkUpdate.Close()
         $lkKeep = New-KeepBox

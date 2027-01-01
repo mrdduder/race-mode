@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-Setup-5.4.5.exe** from the [latest release](../../releases/latest) and open it.
+Get **RaceMode-Setup-5.5.exe** from the [latest release](../../releases/latest) and open it.
 Windows 10 or 11. It installs to **Documents > RaceMode** and does not ask for an administrator.
 
 Windows may say "Windows protected your PC", because the installer is not signed.
@@ -14,7 +14,7 @@ Choose **More info**, then **Run anyway**.
 **Updating from an older version?** Run the installer. It replaces the old files in
 **Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). From 5.0 on you do not need it: press the update button at the top of Race Mode.
 
-Rather have no installer? **RaceMode-5.4.5.zip** is there too. Extract it, put the **RaceMode** folder in
+Rather have no installer? **RaceMode-5.5.zip** is there too. Extract it, put the **RaceMode** folder in
 **Documents** and open **Race Mode.bat**.
 
 ## Features
@@ -32,6 +32,7 @@ Rather have no installer? **RaceMode-5.4.5.zip** is there too. Extract it, put t
 - **Triples in Le Mans Ultimate and iRacing**, with or without Surround: Race Mode finds your monitor's size and bezel, you
   enter distance and angle once, and one click sets the sims for three screens. One click on another mode sets them back. Your original settings files are kept.
   It also lines up your screens and puts LMU's window across them, and a guide in the app explains Surround or not, what to set in the NVIDIA Control Panel, and which FPS cap to pick.
+  Another sim, such as Assetto Corsa Competizione or Automobilista 2? Tick one box and its window is **stretched across your triples** without Surround. No files are changed.
   First time? A setup wizard asks one thing at a time. **Check my triples** lists what is not right and fixes most of it
 - **Separate graphics for VR and monitor** in Le Mans Ultimate, Assetto Corsa, Assetto Corsa Competizione and RaceRoom
 - **Having trouble? Ask Claude**: copies a text with the manual and your setup, to paste into Claude for step by step help

@@ -1,4 +1,4 @@
-# Race Mode 5.4.5 - one click switches between VR and monitor sim racing.
+# Race Mode 5.5 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.4.5'
+$AppVersion = '5.5'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -721,6 +721,16 @@ public static class RaceFrame
             return SetWindowPos(window, IntPtr.Zero, x - (inside[0] - all[0]), y - (inside[1] - all[1]), width + all[2] - inside[2], height + all[3] - inside[3], 0x4 | 0x10 | 0x4000 | 0x400);
         }
         finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
+    }
+
+    [DllImport("shell32.dll")]
+    static extern int SHQueryUserNotificationState(out int state);
+
+    // Whether a game has the screen to itself, full screen. Its window is left alone then.
+    public static bool FullScreen()
+    {
+        int state;
+        return SHQueryUserNotificationState(out state) == 0 && state == 3;
     }
 
     // Takes them off and puts the window exactly there. false if the game is too busy to answer, or Windows refused.
@@ -4669,10 +4679,11 @@ $TriplesLimits = @{ Size = @(15, 65); Distance = @(20, 300); Angle = @(0, 90); G
 # Allow = Race Mode may edit LMU's file, IrAllow = and iRacing's. Surround = the screens are joined by NVIDIA Surround or AMD Eyefinity. File, IrFile = where they are, if you
 # pointed to them yourself. Told, IrTold = the steps in the sim were shown. Sides = the two side screens.
 # Line = line the screens up when a triples mode starts, Order = left, center and right, once you said so. Border = take
-# the title bar and edges off LMU's window.
+# the title bar and edges off LMU's window. Stretch = put the window of any other sim across the three screens, StretchTold =
+# its steps were shown. That changes no file and needs none of the numbers.
 # Monitor = the one from the list that was picked or found, or ''. Its numbers are only a start: Size and Gap are what counts.
 function New-Triples { return @{ Allow = $false; IrAllow = $false; Surround = $false; File = ''; IrFile = ''; IrTold = $false; Size = $null; Distance = $null; Angle = $null; Gap = $null; Cm = $false; Told = $false; Sides = @(); Monitor = ''
-    Line = $true; Order = @(); Border = $false } }
+    Line = $true; Order = @(); Border = $false; Stretch = $false; StretchTold = $false } }
 $script:Triples = New-Triples
 
 function Get-TriplesFile { return [System.IO.Path]::Combine($SettingsDir, 'triples.json') }
@@ -4705,6 +4716,8 @@ function ConvertTo-Triples($Saved) {
     if ($new.Sides.Count -ne 2) { $new.Sides = @() }
     $new.Line = ($Saved.lineUp -ne $false)
     $new.Border = ($Saved.noBorder -eq $true)
+    $new.Stretch = ($Saved.stretch -eq $true)
+    $new.StretchTold = ($Saved.stretchTold -eq $true)
     $new.Order = @($Saved.order | Where-Object { $_ -is [string] -and $_ -and $_.Length -le 400 } | Select-Object -Unique -First 4)
     if ($new.Order.Count -ne 3) { $new.Order = @() }
     $new.Allow = ($Saved.allow -eq $true -and (Test-TriplesFilled $new))
@@ -4712,8 +4725,9 @@ function ConvertTo-Triples($Saved) {
     return $new
 }
 
-# Whether Race Mode may set any sim for three screens.
-function Test-TriplesOn($Set = $script:Triples) { return [bool]($Set.Allow -or $Set.IrAllow) }
+# Whether Race Mode may set any sim for three screens. With Surround every window fills them already, so there is nothing to stretch.
+function Test-StretchOn($Set = $script:Triples) { return [bool]($Set.Stretch -and -not $Set.Surround) }
+function Test-TriplesOn($Set = $script:Triples) { return [bool]($Set.Allow -or $Set.IrAllow -or (Test-StretchOn $Set)) }
 
 function Copy-Triples($Set) { $new = New-Triples; foreach ($part in @($new.Keys)) { $new[$part] = $Set[$part] }; return $new }
 
@@ -4730,7 +4744,8 @@ function Import-Triples {
 function Format-Triples($Set) {
     return [ordered]@{ allow = [bool]$Set.Allow; iracing = [bool]$Set.IrAllow; iracingFile = "$($Set.IrFile)"; iracingTold = [bool]$Set.IrTold; surround = [bool]$Set.Surround; file = "$($Set.File)"; size = $Set.Size; distance = $Set.Distance; angle = $Set.Angle; gap = $Set.Gap
         monitor = "$($Set.Monitor)"; cm = [bool]$Set.Cm; told = [bool]$Set.Told; sides = @($Set.Sides | Where-Object { $_ })
-        lineUp = [bool]$Set.Line; order = @($Set.Order | Where-Object { $_ }); noBorder = [bool]$Set.Border }
+        lineUp = [bool]$Set.Line; order = @($Set.Order | Where-Object { $_ }); noBorder = [bool]$Set.Border
+        stretch = [bool]$Set.Stretch; stretchTold = [bool]$Set.StretchTold }
 }
 
 function Save-Triples($Set) {
@@ -5350,9 +5365,9 @@ $LmuSettled = 300          # seconds after which LMU is no longer opening
 
 function Get-LmuProcess { return @(Get-Process -Name 'Le Mans Ultimate' -ErrorAction SilentlyContinue) }
 
-# LMU's window: Window, X, Y, Width, Height and Framed, and In: what is inside its edges. $null while there is none.
-function Get-LmuWindow {
-    $ids = [int[]]@(Get-LmuProcess | ForEach-Object { $_.Id })
+# The largest window of these programs: Window, X, Y, Width, Height and Framed, and In: what is inside its edges. $null while there is none.
+function Get-GameWindow($Processes) {
+    $ids = [int[]]@($Processes | Where-Object { $_ } | ForEach-Object { $_.Id })
     if (-not $ids.Count) { return $null }
     $window = [RaceFrame]::Largest($ids)
     if (-not $window) { return $null }
@@ -5362,6 +5377,7 @@ function Get-LmuWindow {
     return @{ Window = $window; X = $look[0]; Y = $look[1]; Width = $look[2]; Height = $look[3]; Framed = [bool]$look[4]; In = @{ X = $in[0]; Y = $in[1]; Width = $in[2]; Height = $in[3] } }
 }
 
+function Get-LmuWindow { return (Get-GameWindow (Get-LmuProcess)) }
 function Remove-LmuFrame($Window, $Place) { return [RaceFrame]::Remove($Window, $Place.X, $Place.Y, $Place.Width, $Place.Height) }
 function Move-LmuWindow($Window, $Place) { return [RaceFrame]::Place($Window, $Place.X, $Place.Y, $Place.Width, $Place.Height) }
 
@@ -5599,7 +5615,7 @@ function Get-TriplesFacts {
     $set = $script:Triples
     $modes = @($ModeNames | Where-Object { $Screens[$_].Triples -and -not $Screens[$_].Headset } | ForEach-Object { $Screens[$_].Name })
     if (-not (Test-TriplesOn $set) -and -not $modes.Count -and $null -eq $set.Size) { return }
-    "Triples: LMU $(if ($set.Allow) { 'on' } else { 'off' }), iRacing $(if ($set.IrAllow) { 'on' } else { 'off' }), for $(if ($modes.Count) { $modes -join ', ' } else { 'no mode' })"
+    "Triples: LMU $(if ($set.Allow) { 'on' } else { 'off' }), iRacing $(if ($set.IrAllow) { 'on' } else { 'off' }), other sims $(if (Test-StretchOn $set) { 'stretched' } else { 'off' }), for $(if ($modes.Count) { $modes -join ', ' } else { 'no mode' })"
     $view = Get-TripleView
     if ($view.Why) { "  Screens: $($view.Why)" }
     else { "  Screens: $(if ($view.Surround) { 'joined by Surround or Eyefinity' } else { 'three in a row' }), $($view.Width) x $($view.Height)$(if (-not $view.Middle) { ', main is not the middle one' })$(if (-not $view.Even) { ', not at the same height' })$(if ($view.Hidden) { ', bezel corrected' })" }
@@ -5615,6 +5631,10 @@ function Get-TriplesFacts {
     }
     if ($set.Allow) { Get-LmuIniFacts }
     if ($set.IrAllow) { Get-IrFacts }
+    if (Test-StretchOn $set) {
+        $id = Get-ModeInEffect
+        if (Test-StretchMode $id) { $now = Get-StretchWindow $id; if ($now) { "  $(Get-StretchName $id): its window is $($now.In.Width) x $($now.In.Height) at $($now.In.X), $($now.In.Y), $(if ($now.Framed) { 'with' } else { 'without' }) a border$(if (Test-GameFullScreen) { ', full screen' })" } }
+    }
 }
 
 function Get-LmuIniFacts {
@@ -5624,6 +5644,195 @@ function Get-LmuIniFacts {
     try { "  In it now: $(@((Read-LmuIni $file).Values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; ')" } catch { "  $(Get-PlainReason $_)" }
     foreach ($game in @(Get-Process -Name 'Le Mans Ultimate' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })) {
         "  LMU's window: $([RaceScreens]::Place([long]$game.MainWindowHandle)), $(if ([RaceFrame]::Look([long]$game.MainWindowHandle)[4]) { 'with a border' } else { 'without a border' })"
+    }
+}
+
+# ===================== OTHER SIMS ACROSS THREE SCREENS =====================
+
+# LMU and iRacing have settings files Race Mode knows. For every other sim it can do one thing, with your tick: take the
+# border off its window and put it across the three screens, from outside. No file of the sim is read or changed, so closing
+# the sim is all it takes to undo it. A sim with a triple screen setting of its own can turn the side screens to their angle
+# then. In one without, the sides look stretched.
+# The same as for LMU: it looks while the sim opens, and after that only for as long as this window is open.
+$script:StretchWatch = $null
+$StretchStill = 5          # looks in a row at which the window has to be the same before it is touched the first time
+
+# The names of a sim's own program, without its launchers.
+function Get-SimGames([string]$Sim) {
+    if (-not $SimStarts.ContainsKey($Sim)) { return }
+    return @($SimStarts[$Sim].Running | Where-Object { $GameProcesses -contains $_ })
+}
+
+# $script: because other functions have a $sims of their own, and PowerShell makes no difference between the two.
+function Test-StretchSim([string]$Sim) { return [bool]($script:Sims.Contains($Sim) -and 'LMU', 'iRacing' -notcontains $Sim) }
+
+# The sims this mode can stretch: the one picked for it, or with "Leave as it is" any of them.
+function Get-StretchSims([string]$Id) {
+    $sim = "$($Screens[$Id].Sim)"
+    if ($sim) { if (Test-StretchSim $sim) { return $sim }; return }
+    return @($script:Sims.Keys | Where-Object { Test-StretchSim $_ })
+}
+
+# A mode in which such a window goes across three screens.
+function Test-StretchMode([string]$Id) {
+    return [bool]((Test-StretchOn) -and $Screens[$Id] -and $Screens[$Id].Triples -and -not $Screens[$Id].Headset -and @(Get-StretchSims $Id).Count)
+}
+
+function Get-StretchProcess([string]$Id) {
+    $names = @(Get-StretchSims $Id | ForEach-Object { Get-SimGames $_ })
+    if (-not $names.Count) { return }
+    return @(Get-Process -Name $names -ErrorAction SilentlyContinue)
+}
+function Get-StretchWindow([string]$Id) { return (Get-GameWindow (Get-StretchProcess $Id)) }
+function Test-GameFullScreen { return [RaceFrame]::FullScreen() }
+
+# What the sim that is open is called.
+function Get-StretchName([string]$Id) {
+    $game = @(Get-StretchProcess $Id)[0]
+    $all = @(Get-StretchSims $Id)
+    if ($game) { foreach ($one in $all) { if (@(Get-SimGames $one) -contains $game.ProcessName) { return $script:Sims[$one].Name } } }
+    if ($all.Count -eq 1) { return $script:Sims[$all[0]].Name }
+    return 'Your sim'
+}
+
+function Test-Stretched($Now, $Place) { return [bool]($Now -and (Test-LmuPlace $Now $Place) -and -not $Now.Framed) }
+# The picture itself. The small window most sims show while they load is left alone.
+function Test-StretchReady($Now, $Place) { return [bool]($Now -and $Now.In.Width -ge $Place.One * 0.5 -and $Now.In.Height -ge $Place.Height * 0.5) }
+
+$StretchTip = 'Do the side screens look stretched? Turn on triple screens in the sim''s own settings, if it has that.'
+$StretchFull = 'It runs full screen. Set it to Borderless or Windowed in its own video settings.'
+
+function Set-StretchWatch([string]$Id, $View, [bool]$Idle, [int]$Laps = 0) {
+    $script:StretchWatch = @{ Id = $Id; X = $View.X; Y = $View.Y; Width = $View.Width; Height = $View.Height; One = $View.One; Idle = $Idle; Rest = $false; Laps = $Laps
+        Until = (Get-Date).AddSeconds(300); Next = (Get-Date); Seen = $false; Full = $false; Busy = $false; Was = ''; Still = 0; Right = 0; Tries = 0 }
+}
+
+function Stop-StretchWatch {
+    $script:StretchWatch = $null
+    if ($script:StretchTimer) { $script:StretchTimer.Stop() }
+}
+
+# After a mode has started, or when its button is pressed while the sim is open.
+function Start-StretchWatch([string]$Id) {
+    Stop-StretchWatch
+    if (-not (Test-StretchMode $Id)) { return }
+    $sim = "$($Screens[$Id].Sim)"
+    $open = [bool]@(Get-StretchProcess $Id).Count
+    $asked = ($sim -and $script:SimAsked.Id -eq $sim -and (Get-Date) -lt $script:SimAsked.At.AddSeconds(90))
+    $idle = (-not $open -and -not $asked)
+    if ($idle -and (Get-LastMode) -ne $Id) { return }
+    $view = Get-TripleView
+    if ($view.Why) { Write-Log "Stretch: no window goes across your screens. $($view.Why)"; return }
+    Set-StretchWatch $Id $view $idle
+    $name = Get-StretchName $Id
+    if ($asked) { Write-Log "${name}: its window goes across your three screens as soon as it is open" }
+    elseif ($idle) { Write-Log "${name}: its window goes across your three screens when it opens, if Race Mode is still open then. If not, press $($Screens[$Id].Name) once more when the sim is open." }
+    if ($script:StretchTimer) { $script:StretchTimer.Start() }
+}
+
+# Race Mode was opened again in the mode you were in.
+function Resume-StretchWatch {
+    $id = Get-LastMode
+    if (-not $id -or -not (Test-StretchMode $id) -or (Test-ScreenOnly) -or (Test-FreshStart)) { return }
+    Set-StretchWatch $id @{ X = 0; Y = 0; Width = 0; Height = 0; One = 0 } $true          # the screens are looked at when the sim opens
+    if ($script:StretchTimer) { $script:StretchTimer.Start() }
+}
+
+# Done with this one. It is looked at again when the sim puts its window back itself, such as after you changed its video
+# settings, but not after Final, and not without end.
+function Suspend-StretchWatch([string]$Say = '', [switch]$Final) {
+    $watch = $script:StretchWatch
+    if ($Say) { Write-Log $Say }
+    if ((Get-LastMode) -ne $watch.Id) { Stop-StretchWatch; return }
+    Set-StretchWatch $watch.Id $watch $true $(if ($Final) { 99 } else { $watch.Laps })
+    $script:StretchWatch.Rest = [bool]@(Get-StretchProcess $watch.Id).Count
+}
+
+function Update-StretchWatch {
+    $watch = $script:StretchWatch
+    if (-not $watch -or (Get-Date) -lt $watch.Next) { return }
+    $watch.Next = (Get-Date).AddSeconds($(if ($watch.Idle) { 2 } else { 1 }))
+    # Another mode was started meanwhile, maybe in another window, or Setup was changed.
+    $last = Get-LastMode
+    if (($last -and $last -ne $watch.Id) -or (Test-ScreenOnly) -or -not (Test-StretchMode $watch.Id)) { Stop-StretchWatch; return }
+    $open = [bool]@(Get-StretchProcess $watch.Id).Count
+    if ($watch.Idle) {
+        if (-not $last) { Stop-StretchWatch; return }          # Close All Apps
+        if (-not $open) { $watch.Rest = $false; $watch.Laps = 0; return }
+        if ($watch.Rest) {
+            if ($watch.Laps -ge 5) { return }
+            $now = Get-StretchWindow $watch.Id
+            if (-not (Test-StretchReady $now $watch) -or (Test-Stretched $now $watch) -or (Test-GameFullScreen)) { $watch.Still = 0; return }
+            $watch.Still++
+            if ($watch.Still -lt 2) { return }
+        }
+        # The screens can be different by now.
+        $view = Get-TripleView
+        if ($view.Why) { Suspend-StretchWatch "$(Get-StretchName $watch.Id): its window was left as it is. $($view.Why)" -Final; return }
+        Set-StretchWatch $watch.Id $view $false $(if ($watch.Rest) { $watch.Laps + 1 } else { 0 })
+        $watch = $script:StretchWatch
+    }
+    $name = Get-StretchName $watch.Id
+    if (-not $open) {
+        if ($watch.Seen) { Suspend-StretchWatch }          # closed again
+        elseif ((Get-Date) -gt $watch.Until) { Suspend-StretchWatch "${name}: it did not open in time, so its window was left. Press $($Screens[$watch.Id].Name) once more when it is open." }
+        return
+    }
+    if (-not $watch.Seen) { $watch.Seen = $true; $watch.Until = (Get-Date).AddSeconds(300) }          # from when it opened: Steam can update it first
+    if ((Get-Date) -gt $watch.Until) {
+        $why = $(if ($watch.Full) { $StretchFull } elseif ($watch.Busy) { 'It did not let Race Mode move it. Does the sim run as administrator? Turn that off.' } else { 'It stayed small or minimized. Open it first.' })
+        Suspend-StretchWatch "${name}: its window was left. $why Then press $($Screens[$watch.Id].Name) once more." -Final
+        return
+    }
+    $now = Get-StretchWindow $watch.Id
+    if (-not (Test-StretchReady $now $watch)) { $watch.Still = 0; $watch.Right = 0; return }
+    if (Test-Stretched $now $watch) {
+        # A sim can set its window up more than once while it loads, so it has to stay that way for a while.
+        $watch.Right++
+        if ($watch.Right -ge 15) { Suspend-StretchWatch "${name}: its window fills your three screens$(if ($watch.Tries) { ". $StretchTip" } else { ', so nothing was changed' })" }
+        return
+    }
+    $watch.Right = 0
+    $watch.Full = Test-GameFullScreen
+    if ($watch.Full) { $watch.Still = 0; return }
+    $place = "$($now.Window) $($now.X) $($now.Y) $($now.Width) $($now.Height)"
+    if ($place -cne $watch.Was) { $watch.Was = $place; $watch.Still = 0; return }
+    $watch.Still++
+    if ($watch.Still -lt $(if ($watch.Tries) { 2 } else { $StretchStill })) { return }
+    if ($watch.Tries -ge 5) { Suspend-StretchWatch "${name}: its window was left, because the sim puts it back every time. Set it to Windowed in its own video settings and press $($Screens[$watch.Id].Name) once more." -Final; return }
+    $watch.Still = 0
+    $watch.Busy = -not (Remove-LmuFrame $now.Window $watch)
+    if ($watch.Busy) { return }          # too busy loading to answer: again in a moment
+    $watch.Tries++
+    if ($watch.Until -lt (Get-Date).AddSeconds(40)) { $watch.Until = (Get-Date).AddSeconds(40) }
+}
+
+# Fix it, in Check my triples: the same at once, for the sim that is open.
+function Repair-StretchWindow([string]$Id = (Get-ModeInEffect)) {
+    $view = Get-TripleView
+    if ($view.Why -or -not (Test-StretchMode $Id)) { return }
+    if (Test-GameFullScreen) { $script:FixWhy = $StretchFull; return }
+    for ($i = 0; $i -lt 4; $i++) {
+        $now = Get-StretchWindow $Id
+        if (-not (Test-StretchReady $now $view)) { return }
+        if (Test-Stretched $now $view) {
+            if ($i) { Write-Log "$(Get-StretchName $Id): its window was put across your three screens" }
+            return
+        }
+        if ($i -eq 3) { break }
+        $done = Remove-LmuFrame $now.Window $view
+        Wait-Seconds 1
+    }
+    $script:FixWhy = $(if ($done) { 'The sim puts its window back every time. Set it to Windowed in its own video settings.' } else { 'The sim did not answer. If it is still loading, try again in a moment.' })
+}
+
+# Run after the window has closed: finishes that out of sight, then Race Mode exits.
+function Complete-StretchWatch {
+    while ($script:StretchWatch) {
+        if ($script:StretchWatch.Idle) { Stop-StretchWatch; break }
+        try { Update-StretchWatch } catch { break }
+        [void](Test-ReturnNow -Hidden)
+        Start-Sleep -Milliseconds 500
     }
 }
 
@@ -7940,6 +8149,18 @@ function Invoke-RigMode([string]$ModeName) {
         Start-ReturnWatch $ModeName
         return
     }
+    # The same for another sim that is open: only its window.
+    if ($script:Configured -and (Test-StretchMode $ModeName) -and (Get-LastMode) -eq $ModeName -and -not (Test-ScreenOnly) -and @(Get-StretchProcess $ModeName).Count) {
+        Write-Log "--- $($Screens[$ModeName].Name) ---"
+        $name = Get-StretchName $ModeName
+        $view = Get-TripleView
+        if ($view.Why) { Write-Problem "${name}: its window was left as it is. $($view.Why)"; Start-ReturnWatch $ModeName; return }
+        $script:DoneText = "Checking your sim's window"
+        Write-Log "$name is open, so only its window is looked at."
+        Start-StretchWatch $ModeName
+        Start-ReturnWatch $ModeName
+        return
+    }
     if (-not (Test-Ready $ModeName)) { return }
     Write-Log "--- $($Screens[$ModeName].Name) ---"
     $script:DoneText = "$($Screens[$ModeName].Name) is ready"
@@ -7979,6 +8200,7 @@ function Invoke-RigMode([string]$ModeName) {
         Write-StartCheck $ModeName
         Start-ModeSim $ModeName
         Start-BorderWatch $ModeName
+        Start-StretchWatch $ModeName
         Start-ReturnWatch $ModeName
         return
     }
@@ -7999,6 +8221,7 @@ function Invoke-RigMode([string]$ModeName) {
             Write-StartCheck $ModeName
             Start-ModeSim $ModeName
             Start-BorderWatch $ModeName
+            Start-StretchWatch $ModeName
             Start-ReturnWatch $ModeName
             return
         }
@@ -8007,6 +8230,7 @@ function Invoke-RigMode([string]$ModeName) {
         Write-StartCheck $ModeName
         Start-ModeSim $ModeName
         Start-BorderWatch $ModeName
+        Start-StretchWatch $ModeName
         Start-ReturnWatch $ModeName
         return
     }
@@ -8039,6 +8263,7 @@ function Invoke-RigMode([string]$ModeName) {
     Write-StartCheck $ModeName
     Start-ModeSim $ModeName
     Start-BorderWatch $ModeName
+    Start-StretchWatch $ModeName
     Start-ReturnWatch $ModeName
 
     if ($script:Problems) { Write-Log "Finished with $($script:Problems) problem(s). See above." }
@@ -9665,7 +9890,7 @@ function Get-ModeDetail([string]$Id) {
         $parts += "$w x $h", "$hz Hz"
     } elseif ($want.Scale) { $parts += "Scaling $($want.Scale)%" }
     else { $parts += 'Screen stays as it is' }
-    if ((Test-TriplesOn) -and $want.Triples -and -not $want.Headset) { $parts += $(if (-not $script:Triples.IrAllow) { 'LMU triples' } elseif (-not $script:Triples.Allow) { 'iRacing triples' } else { 'Triples' }) }
+    if ((Test-TriplesOn) -and $want.Triples -and -not $want.Headset) { $parts += $(if (Test-StretchOn) { 'Triples' } elseif (-not $script:Triples.IrAllow) { 'LMU triples' } elseif (-not $script:Triples.Allow) { 'iRacing triples' } else { 'Triples' }) }
     elseif ($want.Sim -and $Sims.Contains($want.Sim)) { $parts += $Sims[$want.Sim].Name }
     return $parts -join ' | '
 }
@@ -10599,6 +10824,8 @@ $TriplesXaml = @'
         </DockPanel>
         <TextBlock x:Name="TriplesIrPath" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,4,0,0"/>
         <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,10,0,14"/>
+        <CheckBox x:Name="TriplesStretch" Style="{DynamicResource Tick}" Content="Stretch the window of any other sim"/>
+        <TextBlock x:Name="TriplesStretchText" Text="For ACC, AMS2 and more. No files are changed." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,4,0,14"/>
         <TextBlock x:Name="TriplesHead2" Text="Use three screens in"/>
         <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="96" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
           <StackPanel x:Name="TriplesModes"/>
@@ -10672,7 +10899,7 @@ $TriplesXaml = @'
 </Grid>
 '@
 
-$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesAsk', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
+$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesAsk', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesStretch', 'TriplesStretchText', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
     'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesMonitor', 'TriplesFound', 'TriplesMaker', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
     'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton',
     'TriplesWhich', 'TriplesStrip', 'TriplesBorder', 'TriplesStripText', 'TriplesSmooth', 'TriplesLineUp', 'TriplesWizard', 'TriplesCheck'
@@ -10795,6 +11022,9 @@ function Read-IrIniPlace {
     if ($pick.ShowDialog((Get-TopBox)) -ne $true) { return '' }
     return $pick.FileName
 }
+
+# What is ticked on the triples screen for other sims. With Surround there is no such tick.
+function Test-StretchTicked { return [bool]($script:Ui.TriplesStretch.IsChecked -and -not $script:TriplesDraft.Surround) }
 
 # The size of your three monitors in whole inches, as Windows says it, or $null if there are no three of the same.
 function Get-MonitorInches {
@@ -10986,6 +11216,7 @@ function Update-TriplesHint {
     $script:Ui.TriplesBorder.Visibility = $(if ($own) { 'Visible' } else { 'Collapsed' })
     $script:Ui.TriplesStripText.Visibility = $(if ($own) { 'Collapsed' } else { 'Visible' })
     $script:Ui.TriplesLineUp.Visibility = $(if ($set.Surround) { 'Collapsed' } else { 'Visible' })
+    foreach ($name in 'TriplesStretch', 'TriplesStretchText') { $script:Ui[$name].Visibility = $(if ($set.Surround) { 'Collapsed' } else { 'Visible' }) }
     Update-TriplesFound
 }
 
@@ -11070,6 +11301,7 @@ function Open-TriplesPage {
     $script:Ui.TriplesAllow.IsChecked = [bool]$script:TriplesDraft.Allow
     $script:Ui.TriplesIrAllow.IsChecked = [bool]$script:TriplesDraft.IrAllow
     $script:Ui.TriplesBorder.IsChecked = [bool]$script:TriplesDraft.Border
+    $script:Ui.TriplesStretch.IsChecked = [bool]$script:TriplesDraft.Stretch
     Show-TriplesFile
     Show-TriplesNumbers
     Update-TriplesHint
@@ -11121,8 +11353,10 @@ function Select-IrIni {
 function Close-TriplesPage {
     $lmu = [bool]$script:Ui.TriplesAllow.IsChecked
     $iracing = [bool]$script:Ui.TriplesIrAllow.IsChecked
-    $allow = ($lmu -or $iracing)
+    $stretch = Test-StretchTicked
+    $allow = ($lmu -or $iracing -or $stretch)
     $wrong = Read-TriplesBoxes
+    if (-not $lmu -and -not $iracing) { $wrong = '' }          # a window that is stretched needs no numbers
     $picked = @($script:Ui.TriplesModes.Children | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
     if ($allow) {
         if ($lmu -and -not $script:TriplesFile) { Show-TriplesNote "Race Mode needs LMU's settings file. Press `"Show where it is`"."; return }
@@ -11136,6 +11370,7 @@ function Close-TriplesPage {
     $draft = $script:TriplesDraft
     $draft.Allow = $lmu
     $draft.IrAllow = $iracing
+    $draft.Stretch = [bool]$script:Ui.TriplesStretch.IsChecked
     $draft.Border = [bool]$script:Ui.TriplesBorder.IsChecked
     # "Not in the list" is only remembered against a monitor Race Mode recognized. Else a later version may still find yours.
     $title = Get-Choice $script:Ui.TriplesMonitor
@@ -11200,8 +11435,10 @@ function Add-TriplesMode {
     $flat = @($script:DraftOrder | Where-Object { -not $script:Drafts[$_].Headset })
     $sims = @($(if ($script:TriplesSaved.Allow) { 'LMU' }), $(if ($script:TriplesSaved.IrAllow) { 'iRacing' }) | Where-Object { $_ })
     $same = @(foreach ($sim in $sims) { $flat | Where-Object { $script:Drafts[$_].Sim -eq $sim } })
+    # Only for other sims: the one you have on the monitor, else any sim you start.
+    if (-not $sims.Count) { $same = @($flat | Where-Object { Test-StretchSim "$($script:Drafts[$_].Sim)" }) }
     $from = @($same + @($flat | Where-Object { $_ -eq (Get-NormalMode) }) + $flat | Where-Object { $_ })[0]
-    $sim = $(if ($same.Count) { $script:Drafts[$same[0]].Sim } else { $sims[0] })
+    $sim = $(if ($same.Count) { $script:Drafts[$same[0]].Sim } elseif ($sims.Count) { $sims[0] } else { '' })
     Add-ModeDraft "$from"
     $id = $script:SetupMode
     $mode = $script:Drafts[$id]
@@ -11251,14 +11488,24 @@ function Undo-Triples {
 
 # Those the steps are for: the ones you ticked, else the ones that were found.
 function Get-TriplesSims {
-    if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { $lmu = [bool]$script:Ui.TriplesAllow.IsChecked; $iracing = [bool]$script:Ui.TriplesIrAllow.IsChecked }
-    else { $lmu = $script:Triples.Allow; $iracing = $script:Triples.IrAllow }
-    if (-not $lmu -and -not $iracing) { $lmu = [bool]$script:TriplesFile; $iracing = [bool]$script:TriplesIrFile }
-    if (-not $lmu -and -not $iracing) { $lmu = $iracing = $true }
-    return @($(if ($lmu) { 'LMU' }), $(if ($iracing) { 'iRacing' }) | Where-Object { $_ })
+    if ($script:Ui.TriplesPage.Visibility -eq 'Visible') { $lmu = [bool]$script:Ui.TriplesAllow.IsChecked; $iracing = [bool]$script:Ui.TriplesIrAllow.IsChecked; $other = Test-StretchTicked }
+    else { $lmu = $script:Triples.Allow; $iracing = $script:Triples.IrAllow; $other = Test-StretchOn }
+    if (-not $lmu -and -not $iracing -and -not $other) { $lmu = [bool]$script:TriplesFile; $iracing = [bool]$script:TriplesIrFile }
+    if (-not $lmu -and -not $iracing -and -not $other) { $lmu = $iracing = $true }
+    return @($(if ($lmu) { 'LMU' }), $(if ($iracing) { 'iRacing' }), $(if ($other) { 'Other' }) | Where-Object { $_ })
 }
 
 function Get-TriplesHelp([string]$Sim = 'LMU') {
+    if ($Sim -eq 'Other') {
+        return @(
+            'Press your triples mode in Race Mode first, then start the sim. Its window goes across all three screens by itself. To finish, do this once in the sim:'
+            "1.  Open its video settings and set it to`n     Borderless or Windowed, not Full Screen."
+            "2.  Does it have a triple screen setting?`n     Turn it on and fill in your angle there.`n     Without one, the sides look stretched."
+            "3.  Blurry? Pick the resolution for triples,`n     if it is in the list."
+            'Did its window go back to one screen after that? Race Mode puts it across again while it is open. Did you close Race Mode? Press your triples mode once more.'
+            'Which sim: the one picked for the mode in Setup, under Sim. With "Leave as it is", any sim you start.'
+        )
+    }
     if ($Sim -eq 'iRacing') {
         return @(
             'Press your triples mode in Race Mode first. It sets iRacing across all three screens, with your numbers. To finish, do this once in iRacing:'
@@ -11303,6 +11550,11 @@ $TriplesHelpXaml = @'
           <TextBlock Text="First time in iRacing" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
           <StackPanel x:Name="LinesIr"/>
         </StackPanel>
+        <Border x:Name="Between2" Width="36"/>
+        <StackPanel x:Name="PartOther" Width="440">
+          <TextBlock Text="First time in another sim" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
+          <StackPanel x:Name="LinesOther"/>
+        </StackPanel>
       </StackPanel>
       <Button x:Name="OkButton" Style="{DynamicResource Primary}" Height="44" Margin="0,18,0,0" Content="Got it" IsCancel="True" IsDefault="True"/>
     </StackPanel>
@@ -11314,8 +11566,10 @@ function New-TriplesHelpBox($Sims = @(Get-TriplesSims)) {
     $box = [System.Windows.Markup.XamlReader]::Parse($TriplesHelpXaml)
     $box.Resources.MergedDictionaries.Add($script:Window.Resources)
     $box.FontFamily = $script:Window.FontFamily
-    if (@($Sims).Count -lt 2) { $box.FindName('Between').Visibility = 'Collapsed' }
-    foreach ($part in @('LMU', 'PartLmu', 'Lines'), @('iRacing', 'PartIr', 'LinesIr')) {
+    if (@($Sims) -notcontains 'LMU' -or @($Sims) -notcontains 'iRacing') { $box.FindName('Between').Visibility = 'Collapsed' }
+    if (@($Sims) -notcontains 'Other' -or @($Sims).Count -lt 2) { $box.FindName('Between2').Visibility = 'Collapsed' }
+    if (@($Sims).Count -gt 2) { foreach ($name in 'PartLmu', 'PartIr', 'PartOther') { $box.FindName($name).Width = 360 } }
+    foreach ($part in @('LMU', 'PartLmu', 'Lines'), @('iRacing', 'PartIr', 'LinesIr'), @('Other', 'PartOther', 'LinesOther')) {
         if (@($Sims) -notcontains $part[0]) { $box.FindName($part[1]).Visibility = 'Collapsed'; continue }
         foreach ($line in @(Get-TriplesHelp $part[0])) {
             $text = New-Object System.Windows.Controls.TextBlock
@@ -11329,6 +11583,7 @@ function New-TriplesHelpBox($Sims = @(Get-TriplesSims)) {
     }
     $box.FindName('OkButton').Add_Click({ $box.Close() }.GetNewClosure())
     Initialize-Dialog @($box.FindName('OkButton'))
+    $box.Add_Loaded({ try { Set-BoxFit $this } catch { } })
     return $box
 }
 
@@ -11362,7 +11617,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
                 '+ Nothing to switch on before you race, or off after it.'
                 '+ Less picky when your monitors are not quite the same.'
                 '- G-SYNC can work this way too, but NVIDIA does not officially support it. Try it: some PCs run it fine, others flicker.'
-                '- Only for games that can do it themselves. LMU and iRacing can.')
+                '- LMU and iRacing fill them by themselves. For other sims Race Mode can stretch the window, with your tick.')
             RightLines = @(
                 '+ NVIDIA supports G-SYNC across all three screens, if they are the same model.'
                 '+ Fills three screens in games that know nothing of triples. The sides look stretched there.'
@@ -11370,7 +11625,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
                 '- Windows becomes one very wide desktop, until you turn it off again.'
                 '- All three screens need the same resolution and refresh rate.'
                 '- You turn it on and off yourself. Race Mode cannot do that for you.')
-            Bottom = 'Not sure? For LMU and iRacing, go Without Surround. Try Surround if G-SYNC flickers or stutters, or if you also play games that cannot do triples.'
+            Bottom = 'Not sure? For LMU and iRacing, go Without Surround. Try Surround if G-SYNC flickers or stutters, or if a game does not let its window be stretched.'
         }
     }
     if ($Tab -eq 'Nvidia') {
@@ -11441,7 +11696,7 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
         Left = 'Once, on the triples screen'; Right = 'Each time you race'
         LeftLines = @(
             '1. Press Line up my screens and say which one is left, center and right. Race Mode does the rest: it turns them on, puts them level and gives them the same refresh rate.'
-            '2. Tick your sim, such as Le Mans Ultimate.'
+            '2. Tick your sim, such as Le Mans Ultimate. Another one, such as ACC? Tick Stretch the window of any other sim. Then you can skip step 3.'
             '3. Fill in how far your eyes are from the center screen, and the angle of your side screens. The size and bezel are filled in for you, but can be wrong: measure them to be 100% sure.'
             '4. Only want the center screen when you are not racing? Tick Turn the side screens off in other modes.'
             '5. Press Done, then Save.')
@@ -11806,7 +12061,7 @@ function Start-LineUp {
     $plan = Get-RowPlan $list $pick.Ids (Get-RowWish)
     if ($plan.Why) { Show-TriplesNote $plan.Why; return }
     $next = $(if ($script:NoteBox) { '' }
-        elseif ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked) { 'Press Done, then Save, so that Race Mode remembers it.' }
+        elseif ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked -or (Test-StretchTicked)) { 'Press Done, then Save, so that Race Mode remembers it.' }
         else { 'Now tick your sim, and fill in your eye distance and the angle of your side screens. Then press Done, then Save.' })
     $linedBefore = $script:TriplesLined          # for when this does not work out
     $script:TriplesLined = "$($plan.Width),$($plan.Height),$($plan.Hz)"
@@ -11905,7 +12160,11 @@ $WizardXaml = @'
             <CheckBox x:Name="IrTick" Style="{DynamicResource Tick}" Content="iRacing" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock x:Name="IrFound" FontSize="13" TextWrapping="Wrap" Margin="2,5,0,0" Foreground="{DynamicResource Soft}"/>
-          <DockPanel Margin="0,26,0,0">
+          <StackPanel x:Name="OtherPart" Margin="0,16,0,0">
+            <CheckBox x:Name="OtherTick" Style="{DynamicResource Tick}" Content="Any other sim"/>
+            <TextBlock Text="Race Mode puts its window across your three screens. Best in a sim with a triple screen setting of its own. In others the sides look stretched." FontSize="13" TextWrapping="Wrap" Margin="2,5,0,0" Foreground="{DynamicResource Soft}"/>
+          </StackPanel>
+          <DockPanel Margin="0,20,0,0">
             <Button x:Name="WhyButton" Style="{DynamicResource Pill}" Content="Surround or not?" DockPanel.Dock="Right" Height="30" MinWidth="0" Padding="14,0" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="JoinedText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Soft}"/>
           </DockPanel>
@@ -12033,7 +12292,8 @@ function Get-WizardSteps {
     $joined = [bool]$script:TriplesDraft.Surround
     'Sim'
     if (-not $joined) { 'Screens' }
-    'Monitor'; 'Eyes'; 'Angle'
+    # Only LMU and iRacing are told how your screens stand.
+    if ($script:Ui.TriplesAllow.IsChecked -or $script:Ui.TriplesIrAllow.IsChecked -or -not (Test-StretchTicked)) { 'Monitor'; 'Eyes'; 'Angle' }
     'After'; 'Done'
 }
 
@@ -12084,14 +12344,15 @@ function Test-LinesUpLater {
 function Update-WizardBox($Box) {
     $Box.Tag.Loading = $true
     try {
-        foreach ($pair in @('LmuTick', 'TriplesAllow'), @('IrTick', 'TriplesIrAllow')) { $Box.FindName($pair[0]).IsChecked = [bool]$script:Ui[$pair[1]].IsChecked }
+        foreach ($pair in @('LmuTick', 'TriplesAllow'), @('IrTick', 'TriplesIrAllow'), @('OtherTick', 'TriplesStretch')) { $Box.FindName($pair[0]).IsChecked = [bool]$script:Ui[$pair[1]].IsChecked }
+        $Box.FindName('OtherPart').Visibility = $(if ($script:TriplesDraft.Surround) { 'Collapsed' } else { 'Visible' })
         $Box.FindName('LmuFound').Text = $(if ($script:TriplesFile) { 'Found on this PC.' } else { 'Not found. Start LMU once and close it again, or show Race Mode where its settings file is.' })
         $Box.FindName('IrFound').Text = $(if ($script:TriplesIrFile) { 'Found on this PC.' } else { 'Not found. Do you use it? Start it once on your monitor and close it again, or show Race Mode where its settings file is.' })
         $Box.FindName('LmuBrowse').Visibility = $(if ($script:TriplesFile) { 'Collapsed' } else { 'Visible' })
         $Box.FindName('IrBrowse').Visibility = $(if ($script:TriplesIrFile) { 'Collapsed' } else { 'Visible' })
         $Box.FindName('JoinedText').Text = $(if ($script:TriplesDraft.Surround) { 'Windows sees one very wide screen, so NVIDIA Surround or Eyefinity is on. The wizard sets it up that way.' }
             elseif ($script:WizardLost) { 'You used Surround or Eyefinity before, but it is off now, so this sets it up without. Want to keep it? Close this, turn it on and open the wizard again.' }
-            else { 'This sets it up without NVIDIA Surround. For these two sims that is the easier way.' })
+            else { 'This sets it up without NVIDIA Surround. That is the easier way.' })
         foreach ($name in $WizardBoxes.Keys) {
             $text = $script:Ui[$WizardBoxes[$name]].Text
             if ($Box.FindName($name).Text -cne $text) { $Box.FindName($name).Text = $text }
@@ -12172,13 +12433,15 @@ function Get-WizardLines($Job) {
     $set = $script:TriplesDraft
     $unit = $(if ($set.Cm) { 'cm' } else { 'inch' })
     $sims = @($(if ($script:Ui.TriplesAllow.IsChecked) { 'Le Mans Ultimate' }), $(if ($script:Ui.TriplesIrAllow.IsChecked) { 'iRacing' }) | Where-Object { $_ })
-    "+ Sim: $($sims -join ' and ')"
+    $numbers = [bool]$sims.Count
+    if (Test-StretchTicked) { $sims += 'any other sim, with its window stretched' }
+    "+ Sim: $(if ($sims.Count -gt 2) { "$($sims[0]), $($sims[1]) and $($sims[2])" } else { $sims -join ' and ' })"
     if ($set.Surround) { "+ Screens: joined by Surround or Eyefinity, $($script:TriplesView.Width) x $($script:TriplesView.Height)" }
     elseif (Test-LinedUp) { "+ Screens: lined up, $($script:TriplesView.Width) x $($script:TriplesView.Height) together" }
     elseif ($script:TriplesView.Why -and (Test-LinesUpLater)) { '+ Screens: your triples mode turns the side screens on and lines them up' }
     else { '- Screens: not lined up yet. Go back and press Line up my screens, or do it later on the triples screen.' }
     $say = { param($Value, $Digits) ([math]::Round([double]$Value, $Digits)).ToString('0.##') }
-    "+ Yours: $(& $say $set.Size 1) inch screens, eyes $(& $say ($set.Distance / (Get-TriplesUnit 'Distance')) 1) $unit away, sides at $(& $say $set.Angle 1) degrees, $(& $say ($set.Gap / (Get-TriplesUnit 'Gap')) 2) $unit bezel"
+    if ($numbers) { "+ Yours: $(& $say $set.Size 1) inch screens, eyes $(& $say ($set.Distance / (Get-TriplesUnit 'Distance')) 1) $unit away, sides at $(& $say $set.Angle 1) degrees, $(& $say ($set.Gap / (Get-TriplesUnit 'Gap')) 2) $unit bezel" }
     $names = @(Get-PickedTriplesModes)
     $name = $(if ($names -contains '+') { Get-FreeName 'Triples' @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() }) } elseif ($names.Count) { Get-FreeName $script:Drafts[$names[0]].Name @() } else { 'your triples mode' })
     if ($names -contains '+') { "+ Race Mode makes a new mode called $name, with an icon on your desktop" } elseif ($names.Count) { "+ Mode: $name" }
@@ -12207,7 +12470,7 @@ function Get-WizardProblem([string]$Step, $Box) {
     $iracing = [bool]$script:Ui.TriplesIrAllow.IsChecked
     if ($Step -eq 'Sim') {
         Find-TriplesFiles          # maybe you have started the sim since
-        if (-not $lmu -and -not $iracing) { return 'Tick the sim you race first. One is enough.' }
+        if (-not $lmu -and -not $iracing -and -not (Test-StretchTicked)) { return 'Tick the sim you race first. One is enough.' }
         if ($lmu -and -not $script:TriplesFile) { return "LMU's settings file was not found. Start LMU once and close it, then press Next again. Or press Show where it is." }
         if ($iracing -and -not $script:TriplesIrFile) { return "iRacing's settings file was not found. Start iRacing once on your monitor and close it, then press Next again. Or press Show where it is." }
         $problem = $(if ($lmu) { Get-LmuIniProblem $script:TriplesFile })
@@ -12326,8 +12589,9 @@ function New-WizardBox {
     $box.FindName('NextButton').Add_Click({ Invoke-Safely { Step-Wizard ([System.Windows.Window]::GetWindow($this)) 1 } })
     $box.FindName('BackButton').Add_Click({ Invoke-Safely { Step-Wizard ([System.Windows.Window]::GetWindow($this)) -1 } })
     $box.FindName('NoButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
-    $box.FindName('LmuTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
-    $box.FindName('IrTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesIrAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Set-WizardSay ([System.Windows.Window]::GetWindow($this)) '' } })
+    $box.FindName('LmuTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Show-WizardStep ([System.Windows.Window]::GetWindow($this)) 'Sim'; [void]$this.Focus() } })
+    $box.FindName('IrTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesIrAllow.IsChecked = $this.IsChecked; Update-TriplesHint; Show-WizardStep ([System.Windows.Window]::GetWindow($this)) 'Sim'; [void]$this.Focus() } })
+    $box.FindName('OtherTick').Add_Click({ Invoke-Safely { $script:Ui.TriplesStretch.IsChecked = $this.IsChecked; Update-TriplesHint; Show-WizardStep ([System.Windows.Window]::GetWindow($this)) 'Sim'; [void]$this.Focus() } })
     $box.FindName('ReturnTick').Add_Click({ Invoke-Safely { $script:TriplesReturn = [bool]$this.IsChecked; [System.Windows.Window]::GetWindow($this).Tag.Return = $script:TriplesReturn } })
     $box.FindName('LmuBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-LmuIni }; Update-WizardBox $own } })
     $box.FindName('IrBrowse').Add_Click({ Invoke-Safely { $own = [System.Windows.Window]::GetWindow($this); Invoke-InBox $own { Select-IrIni }; Update-WizardBox $own } })
@@ -12711,6 +12975,7 @@ function Test-TriplesUnsaved {
     $set = $script:Triples
     $draft = $script:TriplesDraft
     if ([bool]$script:Ui.TriplesAllow.IsChecked -ne $set.Allow -or [bool]$script:Ui.TriplesIrAllow.IsChecked -ne $set.IrAllow -or $draft.Surround -ne $set.Surround) { return $true }
+    if (-not $draft.Surround -and [bool]$script:Ui.TriplesStretch.IsChecked -ne $set.Stretch) { return $true }
     if ($set.Allow -and -not $set.Surround -and [bool]$script:Ui.TriplesBorder.IsChecked -ne $set.Border) { return $true }
     $picked = @(Get-PickedTriplesModes | Sort-Object) -join ' '
     if ((Test-TriplesOn) -and $picked -cne (@(Get-TriplesModeList | Sort-Object) -join ' ')) { return $true }
@@ -12777,6 +13042,7 @@ function Get-TriplesCheck {
     $ready = ($on -and -not $view.Why)
     if ($set.Allow) { Get-LmuCheck $view $ready }
     if ($set.IrAllow) { Get-IrCheck $view $ready $game }
+    if (Test-StretchOn $set) { Get-StretchCheck $view $ready $last }
     New-CheckRow 'info' 'FPS cap: Race Mode cannot see that one' 'Did you set it in the NVIDIA Control Panel? It keeps the picture steady.' 'Fps' 'Show me'
 }
 
@@ -12823,6 +13089,22 @@ function Get-LmuCheck($View, [bool]$Ready) {
     elseif ($off -gt 2) { New-CheckRow 'bad' "LMU's window is a little off" 'Its title bar or edges take up some of the picture.' 'Place' }
     else { New-CheckRow 'ok' "LMU's window fills your three screens" }
     if ($off -le 2 -and $window.Framed -and $script:Triples.Border) { New-CheckRow 'bad' "LMU's window still has its border" '' 'Place' 'Take it off' }
+}
+
+# Other sims: there is only a window to look at.
+function Get-StretchCheck($View, [bool]$Ready, [string]$Id) {
+    if (-not @(Get-TriplesModeList | Where-Object { @(Get-StretchSims $_).Count }).Count) {
+        New-CheckRow 'bad' 'No triples mode is for another sim' 'You ticked Stretch the window of any other sim. In Setup, pick that sim for your triples mode, under Sim.' -Mild
+        return
+    }
+    if (-not $Ready -or -not (Test-StretchMode $Id)) { return }
+    $name = Get-StretchName $Id
+    if (-not @(Get-StretchProcess $Id).Count) { New-CheckRow 'info' "$name is closed" 'Check once more with the sim open, to see if its window fills all three screens.'; return }
+    $now = Get-StretchWindow $Id
+    if (-not (Test-StretchReady $now $View)) { New-CheckRow 'info' "$name is open, but its window does not show yet" 'Is it minimized? Open it first. Else check again in a moment.' }
+    elseif (Test-Stretched $now $View) { New-CheckRow 'ok' "The window of $name fills your three screens"; New-CheckRow 'info' 'Do the sides look stretched?' 'Turn on triple screens in the sim''s own settings, if it has that.' }
+    elseif (Test-GameFullScreen) { New-CheckRow 'bad' "$name runs full screen" 'Set it to Borderless or Windowed in its own video settings.' }
+    else { New-CheckRow 'bad' "The window of $name does not fill your three screens" "It is $($now.In.Width) x $($now.In.Height)." 'Stretch' }
 }
 
 function Get-IrCheck($View, [bool]$Ready, [bool]$Game) {
@@ -12975,7 +13257,7 @@ function Invoke-CheckFix($Box, [string]$Fix) {
             elseif ('File', 'IrFile' -contains $Fix) { Save-PickedFile $Fix }
             else {
                 $script:Busy = $true
-                try { if (-not (Invoke-Alone { if ($Fix -eq 'Place') { Repair-LmuWindow } elseif ($Fix -eq 'Lmu') { Repair-LmuTriples } else { Enter-IrTriples } })) { $script:FixWhy = 'Race Mode is working in another window. Try again in a moment.' } } finally { $script:Busy = $false }
+                try { if (-not (Invoke-Alone { if ($Fix -eq 'Place') { Repair-LmuWindow } elseif ($Fix -eq 'Stretch') { Repair-StretchWindow } elseif ($Fix -eq 'Lmu') { Repair-LmuTriples } else { Enter-IrTriples } })) { $script:FixWhy = 'Race Mode is working in another window. Try again in a moment.' } } finally { $script:Busy = $false }
             }
         } catch { $script:FixWhy = "That did not work. $(Get-PlainReason $_)" }
     }
@@ -13072,11 +13354,12 @@ function Complete-Triples($Before) {
             Show-Note "$sim could not be set back$(if ($done) { ', because its settings file is not there now' } else { '. The Activity tab says why' }). Its box in Configure triples is ticked again, so that Race Mode sets it back when you start another mode."
         }
     }
-    $new = (($script:Triples.Allow -and -not $script:Triples.Told) -or ($script:Triples.IrAllow -and -not $script:Triples.IrTold))
+    $new = (($script:Triples.Allow -and -not $script:Triples.Told) -or ($script:Triples.IrAllow -and -not $script:Triples.IrTold) -or ((Test-StretchOn) -and -not $script:Triples.StretchTold))
     if (-not $new -or $script:VrOn -or -not @($ModeNames | Where-Object { $Screens[$_].Triples }).Count) { return }
     $script:TriplesView = Get-TripleView
     if ($script:Triples.Allow) { $script:Triples.Told = $true }
     if ($script:Triples.IrAllow) { $script:Triples.IrTold = $true }
+    if (Test-StretchOn) { $script:Triples.StretchTold = $true }
     Save-Triples $script:Triples
     Show-TriplesHelp
 }
@@ -13640,6 +13923,9 @@ $script:SoundTimer.Add_Tick({ try { if (-not $script:Busy) { Update-ModeSound } 
 $script:BorderTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:BorderTimer.Interval = [TimeSpan]::FromSeconds(1)
 $script:BorderTimer.Add_Tick({ try { Update-BorderWatch } catch { } })
+$script:StretchTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:StretchTimer.Interval = [TimeSpan]::FromSeconds(1)
+$script:StretchTimer.Add_Tick({ try { Update-StretchWatch } catch { } })
 $script:ReturnTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:ReturnTimer.Interval = [TimeSpan]::FromSeconds(5)
 $script:ReturnTimer.Add_Tick({ try { Update-ReturnWatch } catch { } })
@@ -13652,7 +13938,7 @@ $script:UpdateTimer.Add_Tick({ try {
     if ($script:UpdateDownload) { Complete-UpdateDownload } else { Complete-UpdateCheck }
 } catch { $script:UpdateTimer.Stop() } })
 $script:Window.Add_Closed({
-    foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:SoundTimer, $script:BorderTimer, $script:ReturnTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
+    foreach ($timer in $script:ThemeTimer, $script:StatusTimer, $script:MinTimer, $script:SoundTimer, $script:BorderTimer, $script:StretchTimer, $script:ReturnTimer, $script:NumberTimer, $script:UpdateTimer) { $timer.Stop() }
     Close-ScreenNumbers
     Close-Alignment
     # An update that is still coming in does not start later, out of sight.
@@ -13678,10 +13964,11 @@ $Tips = @{
     BackupButton    = "One file with all your modes, apps and options, as you last saved them.`nHandy before a new PC. Keep it for yourself."
     RestoreButton   = "Opens a backup, or a mode a friend shared.`nA backup asks before it replaces anything. A shared mode is added next to yours."
     ShareButton     = "One mode in a file for a friend.`nYour name and folders are left out."
-    TriplesButton   = "Le Mans Ultimate and iRacing on three screens, with or without Surround.`nOne click on a mode sets it, one click on another sets it back."
+    TriplesButton   = "Le Mans Ultimate, iRacing and other sims on three screens, with or without Surround.`nOne click on a mode sets it, one click on another sets it back."
     TriplesApart    = "Windows sees three screens. The sim runs in one window across them."
     TriplesJoined   = "Windows sees one very wide screen.`nRace Mode does not turn Surround or Eyefinity itself on or off."
-    TriplesHelpButton = "What to do in LMU or iRacing the first time"
+    TriplesHelpButton = "What to do in LMU, iRacing or another sim the first time"
+    TriplesStretch  = "Takes the border off the sim's window and puts it across your three screens, from outside.`nIt never touches the sim's files or memory, and closing the sim undoes it.`nIt is for the sim picked for the mode, under Sim, or with `"Leave as it is`" for any sim you start.`nTurn on triple screens in the sim itself if it has that. Without it, the sides look stretched.`nMany sims use anti-cheat, and nobody can promise how that looks at it, so it is off until you tick it."
     TriplesAsk      = "Copies what Claude needs to know to help you with Race Mode, step by step"
     OptionsAsk      = "Copies what Claude needs to know to help you with Race Mode, step by step"
     TriplesWizard   = "Asks for what is on this screen one step at a time, and saves it for you at the end"
@@ -13810,7 +14097,7 @@ $script:Ui.TriplesApart.Add_Click({ Invoke-Safely { Set-TriplesJoined $false; Up
 $script:Ui.TriplesJoined.Add_Click({ Invoke-Safely { Set-TriplesJoined $true; Update-TriplesHint } })
 $script:Ui.TriplesBrowse.Add_Click({ Invoke-Safely { Select-LmuIni } })
 $script:Ui.TriplesIrBrowse.Add_Click({ Invoke-Safely { Select-IrIni } })
-foreach ($name in 'TriplesAllow', 'TriplesIrAllow') { $script:Ui[$name].Add_Click({ Invoke-Safely { Update-TriplesHint } }) }
+foreach ($name in 'TriplesAllow', 'TriplesIrAllow', 'TriplesStretch') { $script:Ui[$name].Add_Click({ Invoke-Safely { Update-TriplesHint } }) }
 $script:Ui.TriplesInch.Add_Click({ Invoke-Safely { Set-TriplesUnit $false } })
 $script:Ui.TriplesCm.Add_Click({ Invoke-Safely { Set-TriplesUnit $true } })
 foreach ($name in 'TriplesAsk', 'OptionsAsk') { $script:Ui[$name].Add_Click({ Invoke-Safely { Show-AskBox } }) }
@@ -13904,6 +14191,7 @@ $script:Window.Add_ContentRendered({
             if (-not (Start-CloseAll)) { $script:Window.Close(); return }
         } else {
             Resume-BorderWatch
+            Resume-StretchWatch
             if ($Run) { $script:Ui.StatusText.Text = 'That mode is no longer there. Pick a mode' }
             return
         }
@@ -13957,5 +14245,6 @@ if (-not $NoShow) {
     Complete-MinimizeWatch
     Complete-ModeSound
     Complete-BorderWatch
+    Complete-StretchWatch
     if ($script:ReturnWatch) { Complete-ReturnWatch; Complete-ModeSound }
 }

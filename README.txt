@@ -1,10 +1,10 @@
-RACE MODE 5.4.5
+RACE MODE 5.5
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.4.5.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.5.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -152,6 +152,32 @@ off until you set it up: Setup > Configure triples.
   - "Put my original back" restores your own settings, and Race Mode leaves them alone.
   - A copy of each file is also kept before every change, in Settings > LMU backups or
     iRacing backups (the newest ten).
+
+
+OTHER SIMS ACROSS YOUR TRIPLES (optional)
+Tick "Stretch the window of any other sim" in Setup > Configure triples, or "Any other sim" in
+the setup wizard there. It is for every sim in the Sim list except LMU and iRacing, which have
+their own ticks, and for three screens without Surround.
+  - Start the sim in your triples mode. Race Mode takes the border off its window and puts it
+    across your three screens. It needs no numbers, and changes no files.
+  - In the sim's video settings, pick Borderless or Windowed. A sim that runs full screen is
+    left alone, and the Activity tab says so.
+  - Does the sim have a triple screen setting of its own? Turn it on, and fill in the angle of
+    your side screens there. Without one the picture is only wider, so the sides look
+    stretched. A few sims, such as RaceRoom, can fill three screens by themselves: then
+    nothing is changed.
+  - Which sim: the one picked for that mode in Setup, under Sim. With "Leave as it is", any
+    sim you start. A mode that has LMU or iRacing picked leaves the others alone.
+  - With "Start the sim too" ticked it goes by itself. Do you start the sim yourself? Leave
+    Race Mode open, or press the triples mode once more when the sim is open.
+  - Did you change the video settings and is the sim back on one screen? Race Mode puts it
+    across again while it is open. Did you close it? Press the triples mode once more.
+  - Picture blurry? Pick the resolution for your triples in the sim, if it is in the list.
+  - Close the sim and it is undone. Some sims remember the size of their window. Does one
+    still open too wide in another mode? Set its resolution once in its video settings.
+  - It only changes the window, from outside, never the game's files or memory. Many sims use
+    anti-cheat, and nobody can promise how that will always look at it, so it waits until you
+    tick it.
 
 
 SOUND PER MODE (optional)

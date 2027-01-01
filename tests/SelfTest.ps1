@@ -185,6 +185,12 @@ if ($stLoaded) {
         return @{ Window = 5; X = $X - $edge; Y = $Y - $bar; Width = $Width + 2 * $edge; Height = $Height + $bar + $edge; Framed = $Framed; In = @{ X = $X; Y = $Y; Width = $Width; Height = $Height } }
     }
     $script:stLmuOpen = @()
+    # Nor are your other sims.
+    foreach ($name in 'Get-StretchProcess', 'Get-StretchWindow', 'Test-GameFullScreen') { $stRealLmu[$name] = (Get-Item "function:$name").ScriptBlock }
+    $script:stSimOpen = @()
+    function Get-StretchProcess([string]$Id) { $names = @(Get-StretchSims $Id | ForEach-Object { Get-SimGames $_ }); return @($script:stSimOpen | Where-Object { $names -contains $_.ProcessName }) }
+    $script:stFull = $false
+    function Test-GameFullScreen { return $script:stFull }
     # Your own LMU and iRacing are never looked for or changed.
     $script:LmuFolderOverride = Join-Path $stTemp 'no lmu'
     $script:IrFolderOverride = Join-Path $stTemp 'no iracing'
@@ -3932,6 +3938,297 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case "Any other sim: its window goes across three screens, only with your tick, and then it stops" {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            $script:stWindow = $null
+            function Get-StretchWindow([string]$Id) { if (@(Get-StretchProcess $Id).Count) { return $script:stWindow } }
+            $script:stStubborn = $false
+            $script:stBusy = $false
+            $script:stTaken = 0
+            function Remove-LmuFrame($Window, $Place) {
+                if ($script:stBusy) { return $false }
+                $script:stTaken++
+                if (-not $script:stStubborn) { $script:stWindow = New-FakeLmu $Place.X $Place.Y $Place.Width $Place.Height $false }
+                return $true
+            }
+            function New-Game([string]$Name) { return (New-Object PSObject -Property @{ Id = 7; ProcessName = $Name }) }
+            function Step-Watch([int]$Times) { foreach ($i in 1..$Times) { if ($script:StretchWatch) { $script:StretchWatch.Next = (Get-Date).AddSeconds(-1); Update-StretchWatch } } }
+            function Test-Over { return (-not $script:StretchWatch -or $script:StretchWatch.Idle) }
+            function Test-There { return ($script:stWindow.In.X -eq -2560 -and $script:stWindow.In.Width -eq 7680 -and $script:stWindow.In.Height -eq 1440 -and -not $script:stWindow.Framed) }
+            try {
+                Reset-Screens
+                $script:ModeNames = @('VR', 'Monitor', 'm1')
+                $Screens['m1'] = New-Mode 'Triples'
+                $Screens['m1'].Triples = $true
+                $Screens['m1'].Sim = 'ACC'
+                $script:Configured = $true
+                Set-LastMode 'm1'
+                # It needs no numbers, and it is saved and read back.
+                $script:Triples = ConvertTo-Triples (ConvertFrom-Json '{ "stretch": true }')
+                Assert-That ((Test-StretchOn) -and (Test-TriplesOn) -and -not $script:Triples.Allow -and -not $script:Triples.IrAllow) 'The tick alone is not enough'
+                $back = ConvertTo-Triples (ConvertFrom-Json (Format-ShareJson (Format-Triples $script:Triples)))
+                Assert-That ($back.Stretch -and -not $back.StretchTold) 'It is not saved'
+                Assert-That (-not (ConvertTo-Triples (ConvertFrom-Json '{ "stretch": "yes" }')).Stretch -and -not (New-Triples).Stretch) 'It is on without your tick'
+                # Which sims, and every one of them by the name of its own program.
+                Assert-That ((@(Get-StretchSims 'm1') -join ' ') -eq 'ACC' -and (@(Get-SimGames 'ACC') -join ' ') -eq 'AC2-Win64-Shipping') "For ACC: $(@(Get-StretchSims 'm1') -join ' '), $(@(Get-SimGames 'ACC') -join ' ')"
+                foreach ($sim in $Sims.Keys) { Assert-That (@(Get-SimGames $sim).Count -gt 0) "$sim has no program to look for" }
+                foreach ($sim in 'LMU', 'iRacing') { $Screens['m1'].Sim = $sim; Assert-That (-not (Test-StretchMode 'm1')) "It stretches in a mode for $sim" }
+                $Screens['m1'].Sim = ''
+                Assert-That ((Test-StretchMode 'm1') -and @(Get-StretchSims 'm1').Count -eq $Sims.Count - 2) 'Leave as it is does not take any sim'
+                $Screens['m1'].Sim = 'ACC'
+                Assert-That (-not (Test-StretchMode 'Monitor') -and -not (Test-StretchMode 'VR')) 'It is for a mode without triples'
+                $script:Triples.Surround = $true
+                Assert-That (-not (Test-StretchOn) -and -not (Test-TriplesOn) -and -not (Test-StretchMode 'm1')) 'With Surround there is nothing to stretch'
+                $script:Triples.Surround = $false
+
+                # Started by Race Mode. First a small window while it loads, then one screen, and then it goes across.
+                $script:SimAsked = @{ Id = 'ACC'; At = (Get-Date) }
+                $script:Ui.LogBox.Clear()
+                Start-StretchWatch 'm1'
+                Assert-That ($script:StretchWatch -and -not $script:StretchWatch.Idle -and $script:Ui.LogBox.Text -match 'Assetto Corsa Competizione: its window goes across your three screens as soon as it is open') "It says: $($script:Ui.LogBox.Text)"
+                Step-Watch 3
+                $script:StretchWatch.Until = (Get-Date).AddSeconds(5)
+                $script:stSimOpen = @(New-Game 'AC2-Win64-Shipping')
+                $script:stWindow = New-FakeLmu 900 400 700 300 $false
+                Step-Watch 12
+                Assert-That (-not $script:stTaken -and $script:StretchWatch.Until -gt (Get-Date).AddSeconds(250)) 'The window while it loads was changed, or the time does not start when it opens'
+                $script:stWindow = New-FakeLmu 0 0 2560 1440 $false
+                Step-Watch 4
+                Assert-That (-not $script:stTaken) 'It is too quick'
+                Step-Watch 4
+                Assert-That ($script:stTaken -eq 1 -and (Test-There)) "Taken $($script:stTaken) time(s), at $($script:stWindow.In.X), $($script:stWindow.In.Width) wide"
+                # The sim sets its window up again while it loads.
+                Step-Watch 5
+                $script:stWindow = New-FakeLmu 300 200 1920 1080
+                Step-Watch 5
+                Assert-That ($script:stTaken -eq 2 -and (Test-There)) 'It did not go across again'
+                $script:Ui.LogBox.Clear()
+                Step-Watch 20
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'Competizione: its window fills your three screens\. Do the side screens look stretched') "It does not stop: $($script:Ui.LogBox.Text)"
+                # Other video settings put it back on one screen: across again, but not without end.
+                $script:stTaken = 0
+                $script:Ui.LogBox.Clear()
+                Step-Watch 5
+                Assert-That ($script:StretchWatch.Rest -and -not $script:stTaken) 'It looks for work when all is right'
+                foreach ($i in 1..8) { $script:stWindow = New-FakeLmu 0 0 2560 1440; Step-Watch 40 }
+                Assert-That ($script:stTaken -eq 5 -and $script:StretchWatch.Laps -eq 5) "Put across again $($script:stTaken) time(s)"
+                # Minimized, or gone for a moment: nothing to do and no crash.
+                $script:stWindow = $null
+                Step-Watch 3
+                # Closed and started again while Race Mode is open, with the screens in another place.
+                $script:stSimOpen = @()
+                Step-Watch 2
+                Assert-That ($script:StretchWatch.Idle -and -not $script:StretchWatch.Rest -and -not $script:StretchWatch.Laps) 'It does not wait for the next time'
+                $script:stTaken = 0
+                $script:stSimOpen = @(New-Game 'AC2-Win64-Shipping')
+                $script:stWindow = New-FakeLmu 0 0 2560 1440
+                Step-Watch 30
+                Assert-That ($script:stTaken -eq 1 -and (Test-There) -and (Test-Over)) "The second time: $($script:stTaken)"
+                # Across already, such as a sim that does it by itself: left alone.
+                $script:stTaken = 0
+                $script:Ui.LogBox.Clear()
+                Start-StretchWatch 'm1'
+                Step-Watch 20
+                Assert-That (-not $script:stTaken -and (Test-Over) -and $script:Ui.LogBox.Text -match 'so nothing was changed') "Right already: $($script:Ui.LogBox.Text)"
+                # Full screen: never touched, and it says what to do.
+                $script:stFull = $true
+                $script:stWindow = New-FakeLmu 0 0 2560 1440 $false
+                Start-StretchWatch 'm1'
+                Step-Watch 30
+                Assert-That (-not $script:stTaken -and -not (Test-Over)) 'A full screen sim was changed'
+                $script:StretchWatch.Until = (Get-Date).AddSeconds(-1)
+                $script:Ui.LogBox.Clear()
+                Step-Watch 1
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'runs full screen\. Set it to Borderless or Windowed') "Full screen: $($script:Ui.LogBox.Text)"
+                $script:stFull = $false
+                # It does not answer.
+                $script:stBusy = $true
+                Start-StretchWatch 'm1'
+                Step-Watch 30
+                Assert-That (-not (Test-Over)) 'It gives up while the sim is loading'
+                $script:StretchWatch.Until = (Get-Date).AddSeconds(-1)
+                $script:Ui.LogBox.Clear()
+                Step-Watch 1
+                Assert-That ((Test-Over) -and $script:Ui.LogBox.Text -match 'run as administrator') "No answer: $($script:Ui.LogBox.Text)"
+                $script:stBusy = $false
+                # It puts its window back every time: five tries, and not again after that.
+                $script:stStubborn = $true
+                $script:stTaken = 0
+                $script:Ui.LogBox.Clear()
+                Start-StretchWatch 'm1'
+                Step-Watch 90
+                Assert-That ($script:stTaken -eq 5 -and (Test-Over) -and $script:Ui.LogBox.Text -match 'puts it back every time') "It tried $($script:stTaken) times: $($script:Ui.LogBox.Text)"
+                $script:stStubborn = $false
+                # Another mode, your tick gone, or Close All Apps: it is over.
+                foreach ($how in 'mode', 'untick', 'close all') {
+                    $script:stTaken = 0
+                    $script:stWindow = New-FakeLmu 0 0 2560 1440
+                    Start-StretchWatch 'm1'
+                    if ($how -eq 'mode') { Set-LastMode 'Monitor' } elseif ($how -eq 'untick') { $script:Triples.Stretch = $false } else { Step-Watch 40; $script:stTaken = 0; Set-LastMode '' }
+                    Step-Watch 10
+                    Assert-That ($null -eq $script:StretchWatch -and -not $script:stTaken) "It goes on after: $how"
+                    $script:Triples.Stretch = $true
+                    Set-LastMode 'm1'
+                }
+                # You start the sim yourself.
+                $script:stSimOpen = @()
+                $script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }
+                $Screens['m1'].Sim = ''
+                $script:Ui.LogBox.Clear()
+                Start-StretchWatch 'm1'
+                Assert-That ($script:StretchWatch.Idle -and $script:Ui.LogBox.Text -match 'Your sim: .*press Triples once more when the sim is open') "It says: $($script:Ui.LogBox.Text)"
+                Assert-That ((Get-StretchName 'm1') -eq 'Your sim') 'It names a sim that is not open'
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                Complete-StretchWatch
+                Assert-That ($null -eq $script:StretchWatch -and $clock.Elapsed.TotalSeconds -lt 5) 'It waits out of sight for a sim'
+                Resume-StretchWatch
+                if (-not (Test-FreshStart)) {
+                    $script:stTaken = 0
+                    $script:stSimOpen = @(New-Game 'AMS2AVX')
+                    $script:stWindow = New-FakeLmu 0 0 2560 1440
+                    Step-Watch 30
+                    Assert-That ($script:stTaken -eq 1 -and (Test-There) -and (Get-StretchName 'm1') -eq 'Automobilista 2') "Race Mode opened again: $($script:stTaken), $(Get-StretchName 'm1')"
+                }
+                # The mode pressed again while the sim is open: only its window, although a game is running.
+                $script:stSimOpen = @(New-Game 'AMS2AVX')
+                function Get-RunningGame { return @{ ProcessName = 'AMS2AVX' } }
+                $script:stWindow = New-FakeLmu 0 0 2560 1440
+                $script:Problems = 0
+                $script:Ui.LogBox.Clear()
+                Invoke-RigMode 'm1'
+                Assert-That ($script:StretchWatch -and -not $script:Problems -and $script:DoneText -eq "Checking your sim's window" -and $script:Ui.LogBox.Text -match 'Automobilista 2 is open' -and $script:Ui.LogBox.Text -notmatch 'READY|A game is running') "Pressed again: $($script:Ui.LogBox.Text)"
+                # From another mode nothing is changed under it.
+                Set-LastMode 'Monitor'
+                $script:Problems = 0
+                Invoke-RigMode 'm1'
+                Assert-That ($script:Problems -eq 1 -and (Get-LastMode) -eq 'Monitor') 'A mode started over a game'
+                Set-LastMode 'm1'
+
+                # Check my triples.
+                function Get-ScreenRate($Screen) { return 240 }
+                function Get-Rows { return (@(Get-TriplesCheck | Where-Object { $_.Text -match 'Automobilista|another sim' } | ForEach-Object { "$($_.Mark) $($_.Text) [$($_.Fix)]" }) -join ' | ') }
+                Assert-That ((Get-Rows) -eq 'bad The window of Automobilista 2 does not fill your three screens [Stretch]') "On one screen: $(Get-Rows)"
+                $script:stFull = $true
+                Assert-That ((Get-Rows) -eq 'bad Automobilista 2 runs full screen []') "Full screen: $(Get-Rows)"
+                $script:stFull = $false
+                & {
+                    function Wait-Seconds($Seconds) { }
+                    $script:FixWhy = ''
+                    Repair-StretchWindow
+                }
+                Assert-That ((Test-There) -and -not $script:FixWhy -and (Get-Rows) -eq 'ok The window of Automobilista 2 fills your three screens []') "After Fix it: $(Get-Rows) $($script:FixWhy)"
+                Assert-That ((@(Get-TriplesFacts) -join "`n") -match 'other sims stretched(?s:.*)Automobilista 2: its window is 7680 x 1440') 'Check apps does not say it'
+                $script:stWindow = $null
+                Assert-That ((Get-Rows) -match '^info .*does not show yet') "No window: $(Get-Rows)"
+                $script:stSimOpen = @()
+                $Screens['m1'].Sim = 'ACC'
+                Assert-That (@(Get-TriplesCheck | Where-Object { $_.Text -eq 'Assetto Corsa Competizione is closed' }).Count -eq 1) 'It does not say the sim is closed'
+                $Screens['m1'].Sim = 'LMU'
+                Assert-That ((Get-Rows) -eq 'bad No triples mode is for another sim []') "A mode for LMU: $(Get-Rows)"
+                Assert-That ((Get-ModeDetail 'm1') -match 'Triples$') "On the main screen: $(Get-ModeDetail 'm1')"
+            } finally {
+                $script:Problems = 0
+                $script:FixWhy = ''
+                $script:StretchWatch = $null
+                $script:StretchTimer.Stop()
+                Stop-ReturnWatch
+                $script:stSimOpen = @()
+                $script:stFull = $false
+                $script:SimAsked = @{ Id = ''; At = [datetime]::MinValue }
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+            }
+        }
+
+        Invoke-Case 'Any other sim, on the triples screen and in the wizard: no numbers asked, saved, and gone with Surround' {
+            $script:stRow = @(New-FakeRow)
+            function Get-ScreenList { return @($script:stRow) }
+            function Get-ScreenRate($Screen) { return 240 }
+            function Get-ScreenRates($Screen, [int]$Width, [int]$Height) { return 60, 120, 240 }
+            $script:stHelped = 0
+            function Show-TriplesHelp { $script:stHelped++ }
+            try {
+                Reset-Screens
+                $script:Triples = New-Triples
+                $script:Configured = $true
+                $Screens['Monitor'].Sim = 'AMS2'
+                Open-Setup
+                Select-NoScreenChange
+                Open-TriplesPage
+                Assert-That (-not $script:Ui.TriplesStretch.IsChecked -and $script:Ui.TriplesStretch.Visibility -eq 'Visible') 'It is ticked by itself, or does not show'
+                Invoke-Click $script:Ui.TriplesJoined
+                Assert-That ($script:Ui.TriplesStretch.Visibility -eq 'Collapsed' -and $script:Ui.TriplesStretchText.Visibility -eq 'Collapsed') 'It shows with Surround'
+                Invoke-Click $script:Ui.TriplesApart
+                Assert-That ((@(Get-WizardSteps) -join ' ') -eq 'Sim Screens Monitor Eyes Angle After Done') "Nothing ticked: $(@(Get-WizardSteps) -join ' ')"
+                foreach ($name in $TriplesBoxes.Values) { $script:Ui[$name].Text = '' }
+                # Through the wizard.
+                $box = New-WizardBox
+                $box.Show()
+                $box.UpdateLayout()
+                $box.FindName('OtherTick').IsChecked = $true
+                Invoke-Click $box.FindName('OtherTick')
+                Assert-That ($script:Ui.TriplesStretch.IsChecked -and $box.FindName('StepText').Text -eq 'Step 1 of 4' -and (@(Get-WizardSteps) -join ' ') -eq 'Sim Screens After Done') "Only other sims: $($box.FindName('StepText').Text), $(@(Get-WizardSteps) -join ' ')"
+                foreach ($step in 'Sim', 'Screens', 'After', 'Done') {
+                    $box.UpdateLayout()
+                    Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That ($box.Tag.Step -eq $step -and -not $cut.Count) "At $($box.Tag.Step) and not ${step}: $($box.FindName('Say').Text) $($cut -join ' ; ')"
+                    if ($step -ne 'Done') { Invoke-Click $box.FindName('NextButton') }
+                }
+                $said = @(Get-WizardLines $box.Tag) -join ' | '
+                Assert-That ($said -match 'Sim: any other sim, with its window stretched' -and $said -notmatch 'Yours:' -and $said -match 'new mode called Triples') "It comes down to: $said"
+                # LMU as well: then it does need the numbers.
+                $box.FindName('BackButton').Focus() | Out-Null
+                Show-WizardStep $box 'Sim'
+                $box.FindName('LmuTick').IsChecked = $true
+                Invoke-Click $box.FindName('LmuTick')
+                Assert-That ($box.FindName('StepText').Text -eq 'Step 1 of 7') "With LMU: $($box.FindName('StepText').Text)"
+                $box.FindName('LmuTick').IsChecked = $false
+                Invoke-Click $box.FindName('LmuTick')
+                $box.Close()
+                Assert-That ((@(Get-TriplesSims) -join ' ') -eq 'Other') "The steps are for: $(@(Get-TriplesSims) -join ' ')"
+                Assert-That (Test-TriplesUnsaved) 'It does not see that this is not saved'
+                # Saved, with a mode for the sim you have on the monitor, and no numbers.
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Assert-That ($script:Ui.TriplesPage.Visibility -ne 'Visible') "Done: $($script:Ui.TriplesNote.Text)"
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                $made = @($ModeNames | Where-Object { $Screens[$_].Triples })
+                Assert-That ($script:Triples.Stretch -and $script:Triples.StretchTold -and -not $script:Triples.Allow -and $script:stHelped -eq 1) "Saved: $(Format-ShareJson (Format-Triples $script:Triples)), steps shown $($script:stHelped)"
+                Assert-That ($made.Count -eq 1 -and $Screens[$made[0]].Sim -eq 'AMS2' -and (Test-StretchMode $made[0])) "Made: $($made.Count), for '$(if ($made.Count) { $Screens[$made[0]].Sim })'"
+                Import-Triples
+                Assert-That ($script:Triples.Stretch) 'It is gone after starting again'
+                # Shown again, and the tick off: no mode has triples any more.
+                Open-Setup
+                Select-NoScreenChange
+                Open-TriplesPage
+                Assert-That ($script:Ui.TriplesStretch.IsChecked -and -not (Test-TriplesUnsaved)) 'It does not show what was saved'
+                $script:Ui.TriplesStretch.IsChecked = $false
+                Invoke-Click $script:Ui.TriplesDoneButton
+                Select-NoScreenChange
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That (-not $script:Triples.Stretch -and -not @($ModeNames | Where-Object { $Screens[$_].Triples }).Count) 'It stays on'
+                # The steps, alone and next to the two others.
+                foreach ($which in @('Other'), @('LMU', 'Other'), @('LMU', 'iRacing', 'Other')) {
+                    $box = New-TriplesHelpBox $which
+                    $box.Show()
+                    $box.UpdateLayout()
+                    Update-Ui
+                    $cut = @(Get-CutText $box.Content)
+                    Assert-That (-not $cut.Count -and $box.ActualWidth -le 1260 -and $box.FindName('PartOther').Visibility -eq 'Visible') "$($which -join ', '): $($box.ActualWidth) wide, cut off: $($cut -join ' ; ')"
+                    $box.Close()
+                }
+            } finally {
+                $script:Triples = New-Triples
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-TriplesFile) -Force -ErrorAction SilentlyContinue
+                Clear-Settings
+                Reset-Screens
+                Update-Cards
+            }
+        }
+
         Invoke-Case "LMU's window: across three screens, without its border only with your tick, and then it stops" {
             $script:stRow = @(New-FakeRow)
             function Get-ScreenList { return @($script:stRow) }
@@ -4328,6 +4625,20 @@ public class RaceModeWideForm : System.Windows.Forms.Form
                         [System.Windows.Forms.Application]::DoEvents()
                         Assert-That (Test-LmuPlace (& $find) $place) 'Not in its place'
                         Assert-That ((& $age) -gt 0 -and (& $age) -lt 7200) "Open for $(& $age) seconds"
+                    }
+                    # And for any other sim.
+                    & {
+                        $wide.Room = $true
+                        function Get-StretchProcess([string]$Id) { return @(Get-Process -Id $PID) }
+                        Assert-That ([RaceFrame]::Place($handle, 0, 0, 2560, 1440)) 'Windows refused'
+                        [System.Windows.Forms.Application]::DoEvents()
+                        $place = @{ X = -2560; Y = 0; Width = 7680; Height = 1440; One = 2560 }
+                        $now = & $stRealLmu['Get-StretchWindow'] 'x'
+                        Assert-That ($now.Window -eq $handle -and (Test-StretchReady $now $place) -and -not (Test-Stretched $now $place)) "Found: $($now.Window), $($now.In.Width) wide"
+                        Assert-That (& $stRealLmu['Remove-LmuFrame'] $now.Window $place) 'Windows refused to stretch it'
+                        [System.Windows.Forms.Application]::DoEvents()
+                        Assert-That (Test-Stretched (& $stRealLmu['Get-StretchWindow'] 'x') $place) 'It is not across three screens'
+                        Assert-That ((& $stRealLmu['Test-GameFullScreen']) -eq $false) 'Windows says a game runs full screen'
                     }
                     # What Race Mode does with the border option on. Without a border it is as large as the three screens
                     # together, which Windows allows. This PC has one screen, so here the window allows it itself.
