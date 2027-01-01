@@ -1,0 +1,23 @@
+name: Show the card on the 5.4.5 Discord post
+on:
+  push:
+    branches: ['discord-5.4.5-card']
+permissions:
+  contents: read
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          WEBHOOK="$(printf '%s' "$WEBHOOK" | tr -d '[:space:]')"
+          [ -n "$WEBHOOK" ] || { echo "RESULT no webhook"; exit 1; }
+          M="$WEBHOOK/messages/1588454810305302529"
+          show() { jq -c '{code, message, edited_timestamp, end: (.content // "" | .[-70:]), cards: [.embeds[]? | {title, url}]}' a.json; }
+          jq -Rs '{allowed_mentions:{parse:[]},content:(.|rtrimstr("\n"))}' post.md > post.json
+          code=$(curl -sS -o a.json -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d @post.json "$M")
+          echo "RESULT edit $code $(show)"; [ "$code" = 200 ]
+          sleep 12; curl -sS -o a.json "$M"; echo "RESULT after $(show)"
