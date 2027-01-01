@@ -738,6 +738,8 @@ public static class RaceTestSize {
                 Assert-That $used 'The heading font was not applied'
             }
             Assert-That (Get-Picture "Race Mode $IconTag.png") 'The picture of the window could not be read'
+            $sizes = @($script:Window.Icon.Decoder.Frames | ForEach-Object { $_.PixelWidth })
+            foreach ($size in 16, 20, 24, 32, 40, 48, 256) { Assert-That ($sizes -contains $size) "The icon of the window has no drawing of $size dots: $($sizes -join ', ')" }
             foreach ($icon in $ModeIcons) {
                 foreach ($part in $ModePictures[$icon]) { if ($part) { Assert-That ([System.Windows.Media.Geometry]::Parse($part)) "The picture $icon cannot be drawn" } }
             }

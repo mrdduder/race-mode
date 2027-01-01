@@ -1,4 +1,4 @@
-# Race Mode 5.4.3 - one click switches between VR and monitor sim racing.
+# Race Mode 5.4.4 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.4.3'
+$AppVersion = '5.4.4'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -9544,6 +9544,13 @@ function Get-Picture([string]$Name) {
     } catch { return $null }
 }
 
+# The icon of the window. The .ico has a simpler drawing for each small size, and Windows picks the right one.
+function Get-WindowIcon {
+    $file = Join-Path $StyleDir "Icons\Race Mode $IconTag.ico"
+    try { return [System.Windows.Media.Imaging.BitmapFrame]::Create((New-Object System.Uri($file)), [System.Windows.Media.Imaging.BitmapCreateOptions]::None, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad) }
+    catch { return Get-Picture "Race Mode $IconTag.png" }
+}
+
 # The box that is open on top of the window, or the window itself.
 $script:TopBox = $null
 function Get-TopBox { if ($script:TopBox) { return $script:TopBox } else { return $script:Window } }
@@ -13652,7 +13659,7 @@ $script:Window.Add_Closed({
     $script:UpdateDownload = $null
     $script:UpdateTask = $null
 })
-$windowIcon = Get-Picture "Race Mode $IconTag.png"
+$windowIcon = Get-WindowIcon
 if ($windowIcon) { $script:Window.Icon = $windowIcon }
 
 # What shows when you point at something. The styles have the rest.

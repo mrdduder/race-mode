@@ -519,6 +519,22 @@ if ($OldSetup) { Step 'The released version sees the update, and its button inst
         Say "      After a release: the first click asked before it started, and so did the second. With nothing new one click took $([math]::Round($took['nothing new'], 1)) s"
         Remove-Item -LiteralPath (Join-Path $home1 'Settings\update-known.json') -Force -ErrorAction SilentlyContinue
         [System.IO.File]::WriteAllText($pageFile, $page)
+        # The program has the icon of this version, at the size of the desktop.
+        $bytes = [System.IO.File]::ReadAllBytes((Join-Path $home1 "Styles\Minimalist\Icons\Race Mode Minimalist $version.ico"))
+        $wanted = $null
+        for ($n = 0; $n -lt [BitConverter]::ToUInt16($bytes, 4); $n++) {
+            if ($bytes[6 + 16 * $n] -ne 32) { continue }
+            $memory = New-Object System.IO.MemoryStream(, [byte[]]$bytes[([BitConverter]::ToInt32($bytes, 18 + 16 * $n))..([BitConverter]::ToInt32($bytes, 18 + 16 * $n) + [BitConverter]::ToInt32($bytes, 14 + 16 * $n) - 1)])
+            $wanted = New-Object System.Drawing.Bitmap($memory)
+        }
+        $shown = [System.Drawing.Icon]::ExtractAssociatedIcon((Join-Path $home1 'RaceMode.exe')).ToBitmap()
+        $shown.Save((Join-Path $results 'program-icon.png'))
+        $wrong = 0
+        for ($x = 0; $x -lt 32; $x++) { for ($y = 0; $y -lt 32; $y++) {
+            $a = $wanted.GetPixel($x, $y); $b = $shown.GetPixel($x, $y)
+            if ($a.A -eq 255 -and ([math]::Abs($a.R - $b.R) + [math]::Abs($a.G - $b.G) + [math]::Abs($a.B - $b.B)) -gt 24) { $wrong++ }
+        } }
+        Check ($wrong -eq 0) "RaceMode.exe has another icon ($wrong dots differ)"
         # What you see on the taskbar: right after the update, and after every change of style, without a restart.
         if ($env:GITHUB_ACTIONS) {
             Start-Sleep -Seconds 4

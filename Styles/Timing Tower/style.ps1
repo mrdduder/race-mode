@@ -1,7 +1,7 @@
 # Race Mode style "Timing Tower": television timing graphics. A position tower on the left, your apps as a timing sheet on the right.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Timing Tower 5.4.3' # ends the names of this style's desktop icons
+$IconTag = 'Timing Tower 5.4.4' # ends the names of this style's desktop icons
 $ModeCaps = $true               # mode names in capitals
 
 $ThemeXaml = @{
@@ -671,7 +671,7 @@ $MainXaml = @'
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
           <Border Background="{DynamicResource BadgeBg}" Padding="9,2" Margin="0,2,13,0" VerticalAlignment="Center"><TextBlock Text="LIVE" FontFamily="{DynamicResource HeadFont}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource BadgeText}"/></Border>
           <TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="30" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontWeight="Bold"/>
-          <TextBlock Text="5.4.3" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
+          <TextBlock Text="5.4.4" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,6,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>

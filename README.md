@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-Setup-5.4.3.exe** from the [latest release](../../releases/latest) and open it.
+Get **RaceMode-Setup-5.4.4.exe** from the [latest release](../../releases/latest) and open it.
 Windows 10 or 11. It installs to **Documents > RaceMode** and does not ask for an administrator.
 
 Windows may say "Windows protected your PC", because the installer is not signed.
@@ -14,7 +14,7 @@ Choose **More info**, then **Run anyway**.
 **Updating from an older version?** Run the installer. It replaces the old files in
 **Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). From 5.0 on you do not need it: press the update button at the top of Race Mode.
 
-Rather have no installer? **RaceMode-5.4.3.zip** is there too. Extract it, put the **RaceMode** folder in
+Rather have no installer? **RaceMode-5.4.4.zip** is there too. Extract it, put the **RaceMode** folder in
 **Documents** and open **Race Mode.bat**.
 
 ## Features

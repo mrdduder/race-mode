@@ -1,7 +1,7 @@
 # Race Mode style "Minimalist": rounded tiles and the Roboto font (the 4.0 look).
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Minimalist 5.4.3'        # ends the names of this style's desktop icons
+$IconTag = 'Minimalist 5.4.4'        # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -546,7 +546,7 @@ $MainXaml = @'
       <Grid x:Name="TitleBar" Background="Transparent">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0">
           <TextBlock Text="Race Mode" FontSize="38" FontWeight="Light" VerticalAlignment="Center"/>
-          <TextBlock Text="5.4.3" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
+          <TextBlock Text="5.4.4" FontSize="14" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="12,9,0,0"/>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed">
           <TextBlock Text="Setup" FontSize="38" FontWeight="Light" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>

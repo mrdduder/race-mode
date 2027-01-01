@@ -33,7 +33,8 @@ Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=force
 RestartApplications=no
-ChangesAssociations=no
+; Has Windows look at the icons again. It keeps the old picture of a program otherwise.
+ChangesAssociations=yes
 
 [InstallDelete]
 ; Icons and pictures carry the version in their names, so the ones of the last version would pile up.
