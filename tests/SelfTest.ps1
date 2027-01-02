@@ -6637,7 +6637,7 @@ public static class RaceLinkId
                     "$id triples=$([bool]($draft.Triples -and -not $draft.Headset))"
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
-                "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"(told|iracingTold)": \w+', ''
+                "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"(told|iracingTold|stretchTold)": \w+', ''
                 "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
