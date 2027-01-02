@@ -4159,9 +4159,19 @@ public static class RaceTestSize {
                 Open-TriplesPage
                 Assert-That (-not $script:Ui.TriplesStretch.IsChecked -and $script:Ui.TriplesStretch.Visibility -eq 'Visible') 'It is ticked by itself, or does not show'
                 Invoke-Click $script:Ui.TriplesJoined
-                Assert-That ($script:Ui.TriplesStretch.Visibility -eq 'Collapsed' -and $script:Ui.TriplesStretchText.Visibility -eq 'Collapsed') 'It shows with Surround'
+                Assert-That ($script:Ui.TriplesStretch.Visibility -eq 'Collapsed') 'It shows with Surround'
                 Invoke-Click $script:Ui.TriplesApart
                 Assert-That ((@(Get-WizardSteps) -join ' ') -eq 'Sim Screens Monitor Eyes Angle After Done') "Nothing ticked: $(@(Get-WizardSteps) -join ' ')"
+                # With long paths and four modes the buttons at the bottom still show whole, in every style.
+                foreach ($id in 'x1', 'x2', 'x3') { New-TriplesTick $id 'One more mode' $false }
+                foreach ($name in 'TriplesPath', 'TriplesIrPath') { $script:Ui[$name].Text = 'C:\Users\somebody\AppData\Local\Temp\RaceMode\SteamLibrary\steamapps\common\Le Mans Ultimate\UserData\Config_DX11.ini' }
+                $script:Window.UpdateLayout()
+                Update-Ui
+                $strip, $foot = $script:Ui.TriplesStrip, $script:Ui.TriplesDoneButton
+                $end = $strip.TranslatePoint((New-Object System.Windows.Point(0, $strip.ActualHeight)), $script:Ui.TriplesPage).Y
+                $top = $foot.TranslatePoint((New-Object System.Windows.Point(0, 0)), $script:Ui.TriplesPage).Y
+                Assert-That ($strip.ActualHeight -gt 30 -and $end -le $top) "The buttons at the bottom end at $end, and Done starts at $top"
+                foreach ($id in 'x1', 'x2', 'x3') { $script:Ui.TriplesModes.Children.RemoveAt($script:Ui.TriplesModes.Children.Count - 1) }
                 foreach ($name in $TriplesBoxes.Values) { $script:Ui[$name].Text = '' }
                 # Through the wizard.
                 $box = New-WizardBox
@@ -4217,7 +4227,7 @@ public static class RaceTestSize {
                     $box.UpdateLayout()
                     Update-Ui
                     $cut = @(Get-CutText $box.Content)
-                    Assert-That (-not $cut.Count -and $box.ActualWidth -le 1260 -and $box.FindName('PartOther').Visibility -eq 'Visible') "$($which -join ', '): $($box.ActualWidth) wide, cut off: $($cut -join ' ; ')"
+                    Assert-That (-not $cut.Count -and $box.ActualWidth -le 1060 -and $box.FindName('PartOther').Visibility -eq 'Visible') "$($which -join ', '): $($box.ActualWidth) wide, cut off: $($cut -join ' ; ')"
                     $box.Close()
                 }
             } finally {

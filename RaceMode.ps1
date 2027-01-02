@@ -10824,13 +10824,11 @@ $TriplesXaml = @'
         </DockPanel>
         <TextBlock x:Name="TriplesIrPath" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,4,0,0"/>
         <TextBlock x:Name="TriplesKept" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,10,0,14"/>
-        <CheckBox x:Name="TriplesStretch" Style="{DynamicResource Tick}" Content="Stretch the window of any other sim"/>
-        <TextBlock x:Name="TriplesStretchText" Text="For ACC, AMS2 and more. No files are changed." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,4,0,14"/>
+        <CheckBox x:Name="TriplesStretch" Style="{DynamicResource Tick}" Content="Stretch the window of any other sim" Margin="0,0,0,14"/>
         <TextBlock x:Name="TriplesHead2" Text="Use three screens in"/>
         <ScrollViewer x:Name="TriplesModeScroll" MaxHeight="96" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
           <StackPanel x:Name="TriplesModes"/>
         </ScrollViewer>
-        <TextBlock Text="Every other mode gets back what you had before." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0"/>
       </StackPanel>
     </Border>
     <Border x:Name="TriplesRight" Grid.Row="1" Grid.Column="2" Padding="20,12">
@@ -10899,7 +10897,7 @@ $TriplesXaml = @'
 </Grid>
 '@
 
-$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesAsk', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesStretch', 'TriplesStretchText', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
+$TriplesParts = 'TriplesTitle', 'TriplesHelpButton', 'TriplesAsk', 'TriplesTop', 'TriplesApart', 'TriplesJoined', 'TriplesLeft', 'TriplesHead1', 'TriplesPath', 'TriplesBrowse', 'TriplesAllow', 'TriplesIrPath', 'TriplesIrBrowse', 'TriplesIrAllow', 'TriplesKept', 'TriplesStretch', 'TriplesHead2', 'TriplesModeScroll', 'TriplesModes',
     'TriplesRight', 'TriplesHead3', 'TriplesCm', 'TriplesInch', 'TriplesMonitor', 'TriplesFound', 'TriplesMaker', 'TriplesFrame1', 'TriplesSize', 'TriplesDistanceLabel', 'TriplesFrame2', 'TriplesDistance', 'TriplesFrame3', 'TriplesAngle',
     'TriplesGapLabel', 'TriplesFrame4', 'TriplesGap', 'TriplesHint', 'TriplesSidesOff', 'TriplesNote', 'TriplesOriginal', 'TriplesBackButton', 'TriplesDoneButton',
     'TriplesWhich', 'TriplesStrip', 'TriplesBorder', 'TriplesStripText', 'TriplesSmooth', 'TriplesLineUp', 'TriplesWizard', 'TriplesCheck'
@@ -11216,7 +11214,7 @@ function Update-TriplesHint {
     $script:Ui.TriplesBorder.Visibility = $(if ($own) { 'Visible' } else { 'Collapsed' })
     $script:Ui.TriplesStripText.Visibility = $(if ($own) { 'Collapsed' } else { 'Visible' })
     $script:Ui.TriplesLineUp.Visibility = $(if ($set.Surround) { 'Collapsed' } else { 'Visible' })
-    foreach ($name in 'TriplesStretch', 'TriplesStretchText') { $script:Ui[$name].Visibility = $(if ($set.Surround) { 'Collapsed' } else { 'Visible' }) }
+    $script:Ui.TriplesStretch.Visibility = $(if ($set.Surround) { 'Collapsed' } else { 'Visible' })
     Update-TriplesFound
 }
 
@@ -11229,7 +11227,7 @@ function Show-TriplesFile {
         $script:Ui[$one.Path].Text = $(if ($one.File) { $one.File } else { "Not found. $(if ($one.Sim -eq 'iRacing') { 'Not using iRacing? Leave this unticked. Else start it once on your monitor' } else { 'Start LMU once' }), or show Race Mode where its settings file is." })
         $script:Ui[$one.Browse].Content = $(if ($one.File) { 'Pick another file' } else { 'Show where it is' })
     }
-    $script:Ui.TriplesKept.Text = 'Nothing is edited without these ticks. Your original is saved first, next to the file, with _old behind its name.'
+    $script:Ui.TriplesKept.Text = 'Your original is saved first, and every other mode gets back what you had before.'
     $script:Ui.TriplesOriginal.Visibility = $(if ((Test-TriplesOriginal $script:TriplesFile) -or (Test-TriplesOriginal $script:TriplesIrFile)) { 'Visible' } else { 'Collapsed' })
 }
 
@@ -11492,7 +11490,10 @@ function Get-TriplesSims {
     else { $lmu = $script:Triples.Allow; $iracing = $script:Triples.IrAllow; $other = Test-StretchOn }
     if (-not $lmu -and -not $iracing -and -not $other) { $lmu = [bool]$script:TriplesFile; $iracing = [bool]$script:TriplesIrFile }
     if (-not $lmu -and -not $iracing -and -not $other) { $lmu = $iracing = $true }
-    return @($(if ($lmu) { 'LMU' }), $(if ($iracing) { 'iRacing' }), $(if ($other) { 'Other' }) | Where-Object { $_ })
+    # One by one: in a list, Windows PowerShell loses what comes after two that are empty.
+    if ($lmu) { 'LMU' }
+    if ($iracing) { 'iRacing' }
+    if ($other) { 'Other' }
 }
 
 function Get-TriplesHelp([string]$Sim = 'LMU') {
@@ -11568,7 +11569,7 @@ function New-TriplesHelpBox($Sims = @(Get-TriplesSims)) {
     $box.FontFamily = $script:Window.FontFamily
     if (@($Sims) -notcontains 'LMU' -or @($Sims) -notcontains 'iRacing') { $box.FindName('Between').Visibility = 'Collapsed' }
     if (@($Sims) -notcontains 'Other' -or @($Sims).Count -lt 2) { $box.FindName('Between2').Visibility = 'Collapsed' }
-    if (@($Sims).Count -gt 2) { foreach ($name in 'PartLmu', 'PartIr', 'PartOther') { $box.FindName($name).Width = 360 } }
+    if (@($Sims).Count -gt 2) { foreach ($name in 'PartLmu', 'PartIr', 'PartOther') { $box.FindName($name).Width = 314 }; foreach ($name in 'Between', 'Between2') { $box.FindName($name).Width = 20 } }
     foreach ($part in @('LMU', 'PartLmu', 'Lines'), @('iRacing', 'PartIr', 'LinesIr'), @('Other', 'PartOther', 'LinesOther')) {
         if (@($Sims) -notcontains $part[0]) { $box.FindName($part[1]).Visibility = 'Collapsed'; continue }
         foreach ($line in @(Get-TriplesHelp $part[0])) {
@@ -13978,9 +13979,9 @@ $Tips = @{
     TriplesSmooth   = "Where to cap your frame rate in the NVIDIA Control Panel, what number to pick, and whether to use G-SYNC"
     TriplesBorder   = "Without Surround LMU runs in a window. Race Mode puts it across your three screens either way.`nThis takes its title bar and edges off as well, once LMU is open.`nDo you start LMU yourself? Leave Race Mode open, or press your triples mode once more when LMU is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
     TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
-    TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode.`nWithout Surround it also puts LMU's window across your three screens."
+    TriplesAllow    = "Race Mode only changes the lines about the screen in this file, when you change mode.`nYour original is saved next to it, with _old behind its name.`nWithout Surround it also puts LMU's window across your three screens."
     TriplesIrBrowse = "Pick $IrMonitorName yourself. It is in Documents\iRacing."
-    TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nVR has a file of its own, which is never touched."
+    TriplesIrAllow  = "Race Mode only changes the lines about your screens in this file, and the field of view in $IrAppName next to it.`nYour originals are saved next to them, with _old behind their names.`nVR has a file of its own, which is never touched."
     TriplesMonitor  = "Fills in the size and bezel the maker gives. You can still change them.`nMissing yours? Press Done and Save, then Report a problem, and post the zip in the Discord. Then it can be added."
     TriplesMaker    = "Puts the maker's size and bezel back in"
     TriplesSize     = "Of the picture itself, corner to corner. All three have to be the same.`nWhat is filled in comes from a list and can be wrong. Measure yours to be 100% sure."
