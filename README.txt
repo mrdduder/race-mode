@@ -62,7 +62,7 @@ Shows the Race Mode window in front of you inside the headset.
 TWO OR MORE SCREENS (optional)
 These choices appear in Setup when Windows sees two or more screens.
   - Screens: under each mode, click a screen to turn it on or off for that
-    mode. The main screen always stays on. Up to four screens can be switched.
+    mode. The main screen always stays on (with triples, your center screen). Up to four screens can be switched.
     Nothing is switched until you turn one off and press Save.
   - Show screen numbers: puts a big number on every screen that is on.
   - Opens on: pick the screen an app's window moves to when Race Mode opens it.
@@ -86,12 +86,16 @@ off until you set it up: Setup > Configure triples.
     Panel for either one, and which FPS cap to pick.
   - Without Surround: press "Line up my screens" once and say which one is left, center
     and right. Race Mode turns them on if they are off, puts them level, makes the
-    center one your main screen and gives them the same refresh rate. It checks that
+    center one the main display in Windows and gives them the same refresh rate. It checks that
     each time a triples mode starts, unless you untick that. All three have to be able
     to run the same resolution. A mode without triples gives the side screens back the
     resolution and refresh rate they had. What the button itself changes stays, like a
     change in Windows' own settings.
-  - Only that button changes which screen is your main one. A triples mode never does.
+  - Only that button changes which screen Windows uses as its main display. A triples
+    mode never does.
+  - Your center screen and your main monitor are two different things. The center screen is
+    the middle one of your triples. Your main monitor is what "Back to normal screen" goes
+    back to, and you pick it in Setup with "Set as my main monitor".
   - Only want the center screen when you are not racing? Tick "Turn the side screens off in
     other modes".
   - Tick the sims Race Mode may edit. That is Config_DX11.ini for LMU, and

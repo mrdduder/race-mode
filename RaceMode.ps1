@@ -4102,6 +4102,17 @@ function Set-RigScale([int]$Percent) {
     return $false
 }
 
+# What Windows' main display is called. With three screens set up in a row, without Surround, it is the center one of them,
+# and "main monitor" is something else: whose screen "Back to normal screen" goes back to.
+function Get-MainWord($List) {
+    if (-not (Test-TriplesOn) -or $script:Triples.Surround -or @($List).Count -lt 3) { return 'Main' }
+    $main = @($List | Where-Object { $_.Main })[0]
+    $others = @($List | Where-Object { -not $_.Main -and $_.Active })
+    # The side screens can be off now. With both on, the main one has to be between them.
+    if (-not $main -or ($others.Count -ge 2 -and (-not @($others | Where-Object { $_.X -lt $main.X }).Count -or -not @($others | Where-Object { $_.X -gt $main.X }).Count))) { return 'Main' }
+    return 'Center'
+}
+
 # The connected screens in the order they are numbered, each with its number and label.
 function Get-ScreenList {
     try { $found = @([RaceScreens]::List()) } catch { Write-Log "Screens: $($_.Exception.Message)"; return }
@@ -4113,7 +4124,7 @@ function Get-ScreenList {
     foreach ($screen in $ordered) {
         $number++
         $label = "Screen $number"
-        if ($screen.Main) { $label = 'Main' }
+        if ($screen.Main) { $label = Get-MainWord $found }
         New-Object PSObject -Property @{
             Id = $screen.Id; Name = $screen.Name; Device = $screen.Device; Number = $number; Label = $label; Active = $screen.Active
             Main = $screen.Main; Shared = $screen.Shared; X = $screen.X; Y = $screen.Y; Width = $screen.Width; Height = $screen.Height
@@ -4191,7 +4202,7 @@ function Show-ScreenNumbers {
     foreach ($screen in @(Get-ScreenList | Where-Object { $_.Active })) {
         $box = [System.Windows.Markup.XamlReader]::Parse($NumberXaml)
         $box.FindName('Number').Text = "$($screen.Number)"
-        if ($screen.Main) { $box.FindName('Caption').Text = 'Main' }
+        if ($screen.Main) { $box.FindName('Caption').Text = $screen.Label }
         $box.Show()
         $handle = (New-Object System.Windows.Interop.WindowInteropHelper($box)).Handle
         [RaceScreens]::Center($handle, $screen.X, $screen.Y, $screen.Width, $screen.Height, 320)
@@ -5058,7 +5069,7 @@ function Switch-LmuScreens([string]$Id) {
 # What can spoil the picture although everything is set.
 function Write-TripleTips($View) {
     if (-not $View.Even) { Write-Log 'Triples: your screens are not at the same height in Windows, so the picture can be cut off at the top or bottom of one. Press Line up my screens, under Configure triples in Setup.' }
-    if (-not $View.Middle) { Write-Log 'Triples: your main screen in Windows is not the middle one of the three. Line up my screens, under Configure triples in Setup, puts that right.' }
+    if (-not $View.Middle) { Write-Log 'Triples: your center screen is not the main display in Windows. Line up my screens, under Configure triples in Setup, puts that right.' }
 }
 
 # ---- Lining the three screens up, without Surround ----
@@ -5284,7 +5295,7 @@ function Set-TriplesRow($Want, [switch]$Always) {
         if (-not $order) { return }
         if (-not $order.Sure) { Write-Log 'Triples: Race Mode is not sure which of your screens is left, center and right, so it moved none. Press Line up my screens once, under Configure triples in Setup.'; return }
         # Another main screen is a big change in Windows, so only the button does that, when you say so.
-        if (-not @($list | Where-Object { $_.Main -and $_.Id -eq $order.Ids[1] }).Count) { Write-Log 'Triples: the center one of your three screens is not your main screen, so none was moved. Press Line up my screens, under Configure triples in Setup, to put that right.'; return }
+        if (-not @($list | Where-Object { $_.Main -and $_.Id -eq $order.Ids[1] }).Count) { Write-Log 'Triples: your center screen is not the main display in Windows, so none was moved. Press Line up my screens, under Configure triples in Setup, to put that right.'; return }
         $plan = Get-RowPlan $list $order.Ids "$($Want.Screen)"
         if ($plan.Why) { Write-Log "Triples: your screens were not lined up. $($plan.Why)"; return }
         if ($plan.Same) { Write-Log 'Triples: your screens are lined up already'; return }
@@ -10232,13 +10243,15 @@ function Set-ColumnWidths($Grid) {
     for ($i = 0; $i -lt 5; $i++) { $Grid.ColumnDefinitions[$i + 1].Width = New-Object System.Windows.GridLength($widths[$i]) }
 }
 
+$SurroundNote = 'NVIDIA Surround and AMD Eyefinity count as one screen.'
+
 # One screen of one mode: two buttons on top of each other, one for on and one for off.
 function New-ScreenChip($Screen, [bool]$On) {
     $holder = New-Object System.Windows.Controls.Grid
     $holder.Margin = New-Object System.Windows.Thickness(0, 0, 5, 0)
     $holder.Tag = @{ Id = $Screen.Id; On = $On; Start = $On; Main = $Screen.Main }
     $short = "$($Screen.Number)"
-    if ($Screen.Main) { $short = 'Main' }
+    if ($Screen.Main) { $short = $Screen.Label }
     $yes = New-Object System.Windows.Controls.Button
     $yes.Content = "$short $([char]0x2713)"
     $no = New-Object System.Windows.Controls.Button
@@ -10254,7 +10267,7 @@ function New-ScreenChip($Screen, [bool]$On) {
         $button.FontSize = 12
         $button.Tag = $holder
         $button.ToolTip = "$tip. Click to turn it on or off in this mode."
-        if ($Screen.Main) { $button.ToolTip = 'The main screen always stays on.' }
+        if ($Screen.Main) { $button.ToolTip = "The $("$($Screen.Label)".ToLower()) screen always stays on.`n$SurroundNote" }
         [void]$holder.Children.Add($button)
         $button.Add_Click({ $chip = $this.Tag; Invoke-Safely { Switch-ScreenChip $chip } })
     }
@@ -10325,8 +10338,7 @@ function Open-ScreenChoices {
     $show = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
     foreach ($name in 'ModeScreens', 'ScreensLabel', 'NumbersButton', 'OpensHead') { $script:Ui[$name].Visibility = $show }
     if ($script:MultiScreen) {
-        $script:Ui.ScreenNoteText.Text = 'NVIDIA Surround and AMD Eyefinity count as one screen.'
-        $script:Ui.ScreenNoteText.ToolTip = "Windows sees screens joined by NVIDIA Surround or AMD Eyefinity as one,`nso Race Mode can't switch them off separately. Your main screen always stays on."
+        $script:Ui.ScreensLabel.ToolTip = "Windows sees screens joined by NVIDIA Surround or AMD Eyefinity as one,`nso Race Mode can't switch them off separately. Your main or center screen always stays on."
     } elseif ($shared) {
         $script:Ui.ScreenNoteText.Text = 'Your screens are duplicated, so they stay as they are.'
         $script:Ui.ScreenNoteText.ToolTip = $null
@@ -10334,6 +10346,8 @@ function Open-ScreenChoices {
         $script:Ui.ScreenNoteText.Text = 'With two or more screens, side screens can be set here.'
         $script:Ui.ScreenNoteText.ToolTip = "Side screens show here when Windows sees two or more.`nNVIDIA Surround and AMD Eyefinity count as one."
     }
+    # With the screens to click it is not needed, and the list of apps can use its room.
+    $script:Ui.ScreenNoteText.Visibility = $(if ($script:MultiScreen) { 'Collapsed' } else { 'Visible' })
     Set-ColumnWidths $script:Ui.AppHead
 }
 
@@ -10854,7 +10868,7 @@ function Show-MainTick {
     $headset = [bool]$script:Drafts[$id].Headset
     $script:Ui.MainTick.IsChecked = ($main -eq $id)
     $script:Ui.MainTick.IsEnabled = ($main -eq $id -or -not $headset)
-    $now = 'None yet'
+    $now = 'none yet'
     if ($main -eq $OwnScreen) { $now = 'your own settings, under Options' }
     elseif ($main) { $now = Get-TabText $script:Drafts[$main].Name }
     # One line, so that the list of apps keeps its room on a small screen. The rest is in the tip.
@@ -11833,9 +11847,9 @@ function Get-TriplesGuide([string]$Tab, [int]$Hz = 0) {
     }
     if ($Tab -eq 'Fps') {
         $numbers = $(if (-not $fps.Hz) { @('Pick a number that goes into your refresh rate evenly: 120 or 80 at 240 Hz, 72 at 144 Hz.') }
-            elseif (-not $fps.Caps.Count) { @("Your main screen runs at $($fps.Hz) Hz. Pick about half of that: $cap.") }
-            elseif ($fps.Caps.Count -eq 1) { @("Your main screen runs at $($fps.Hz) Hz. Pick $cap, which goes into that evenly. Every frame then stays up equally long, so motion looks even.") }
-            else { @("Your main screen runs at $($fps.Hz) Hz. Pick $cap, or $($fps.Caps[1]) if your PC cannot hold that.", 'Both go into that evenly. Every frame then stays up equally long, so motion looks even.') })
+            elseif (-not $fps.Caps.Count) { @("Your center screen runs at $($fps.Hz) Hz. Pick about half of that: $cap.") }
+            elseif ($fps.Caps.Count -eq 1) { @("Your center screen runs at $($fps.Hz) Hz. Pick $cap, which goes into that evenly. Every frame then stays up equally long, so motion looks even.") }
+            else { @("Your center screen runs at $($fps.Hz) Hz. Pick $cap, or $($fps.Caps[1]) if your PC cannot hold that.", 'Both go into that evenly. Every frame then stays up equally long, so motion looks even.') })
         return @{
             Top = 'Three screens are a lot of work for a graphics card. A frame rate that stays the same looks smoother than a higher one that jumps up and down.'
             Left = 'Where to set it'; Right = 'Which number'
@@ -12108,12 +12122,12 @@ function Update-LineUpBox($Job) {
     $plan = Get-RowPlan $Job.List $Job.Pick.Ids (Get-RowWish)
     foreach ($i in 0..2) {
         $screen = @($Job.List | Where-Object { $_.Id -eq $Job.Pick.Ids[$i] })[0]
-        [void]$rows.Children.Add((New-GuideText "$($i + 1) $(('Left', 'Center', 'Right')[$i]): $($screen.Name), $($screen.Width) x $($screen.Height) at $(Get-ScreenRate $screen) Hz$(if ($screen.Main) { ', main screen' })" 13.5))
+        [void]$rows.Children.Add((New-GuideText "$($i + 1) $(('Left', 'Center', 'Right')[$i]): $($screen.Name), $($screen.Width) x $($screen.Height) at $(Get-ScreenRate $screen) Hz$(if ($screen.Main) { ', main display in Windows' })" 13.5))
     }
     $Job.Window.FindName('GoButton').IsEnabled = -not $plan.Why
     $Job.Window.FindName('WillText').Text = $(if ($plan.Why) { $plan.Why }
-        elseif ($plan.Same) { 'Level, the same size, and the center one is your main screen. Nothing has to change.' }
-        else { "Race Mode puts them level, makes the center one your main screen and sets all three to $($plan.Width) x $($plan.Height) at $(if ($script:RowAsNow) { 'the refresh rate your center screen has now' } else { 'the highest refresh rate they share' }): $($plan.Hz) Hz." })
+        elseif ($plan.Same) { 'Level, the same size, and your center screen is the main display in Windows. Nothing has to change.' }
+        else { "Race Mode puts them level, makes your center screen the main display in Windows and sets all three to $($plan.Width) x $($plan.Height) at $(if ($script:RowAsNow) { 'the refresh rate your center screen has now' } else { 'the highest refresh rate they share' }): $($plan.Hz) Hz." })
 }
 
 # The box, not yet shown, and what comes out of it.
@@ -13207,13 +13221,13 @@ function Get-TriplesCheck {
         elseif ($view.Why) { New-CheckRow 'bad' 'Your three screens are not side by side' ($view.Why -replace ' Press Line up my screens.*\z', '') $fix 'Line up' }
         else {
             New-CheckRow 'ok' "Three screens side by side: $($view.Width) x $($view.Height)"
-            if (-not $view.Middle) { New-CheckRow 'bad' 'Your center screen is not your main screen' '' $fix 'Line up' -Mild }
+            if (-not $view.Middle) { New-CheckRow 'bad' 'Your center screen is not the main display in Windows' '' $fix 'Line up' -Mild }
             else {
                 $order = Get-RowOrder $list
                 if ($order -and $order.Sure -and ($order.Ids -join '|') -cne (@(Get-ViewScreens $list $view | ForEach-Object { $_.Id }) -join '|')) { New-CheckRow 'bad' 'Your left and right screen are swapped in Windows' '' $fix 'Line up' -Mild:(-not $set.Line) }
             }
             if (-not $view.Even) { New-CheckRow 'bad' 'Your screens are not level in Windows' 'The picture can be cut off at the top or bottom of one.' $fix 'Line up' -Mild:(-not $set.Line) }
-            elseif ($view.Middle) { New-CheckRow 'ok' 'Level, with the center one as your main screen' }
+            elseif ($view.Middle) { New-CheckRow 'ok' 'Level, with your center screen as the main display in Windows' }
             $rates = @(Get-ViewScreens $list $view | ForEach-Object { Get-ScreenRate $_ })
             $spread = $rates | Measure-Object -Maximum -Minimum
             if ($spread.Maximum - $spread.Minimum -le 1) { New-CheckRow 'ok' "All three run at $($spread.Maximum) Hz" }
@@ -14165,7 +14179,7 @@ $Tips = @{
     TriplesWizard   = "Asks for what is on this screen one step at a time, and saves it for you at the end"
     TriplesCheck    = "Looks at your screens and your sims and tells you what is not right yet.`nMost of it can be fixed with one click."
     TriplesWhich    = "What Surround does, and why you would or would not want it"
-    TriplesLineUp   = "Puts your three screens level, makes the center one your main screen and gives them the same refresh rate"
+    TriplesLineUp   = "Puts your three screens level, makes your center screen the main display in Windows and gives them the same refresh rate.`nThis is not your main monitor: that is what Back to normal screen goes back to, and you set it with its own tick in Setup."
     TriplesSmooth   = "Where to cap your frame rate in the NVIDIA Control Panel, what number to pick, and whether to use G-SYNC"
     TriplesBorder   = "Without Surround LMU runs in a window. Race Mode puts it across your three screens either way.`nThis takes its title bar and edges off as well, once LMU is open.`nDo you start LMU yourself? Leave Race Mode open, or press your triples mode once more when LMU is open.`nIt only changes the window, from outside, never the game's files or memory. LMU uses Easy Anti-Cheat,`nand nobody can promise how that will always look at it. That is why this is off until you tick it."
     TriplesBrowse   = "Pick $LmuIniName yourself.`nIn Steam: right-click Le Mans Ultimate, Manage, Browse local files. It is in UserData."
@@ -14180,7 +14194,7 @@ $Tips = @{
     TriplesGap      = "The frame of one monitor, from its outer edge to where the picture starts.`n0 if you have a bezel-free kit.`nWhat is filled in comes from a list and can be wrong. Measure yours to be 100% sure."
     TriplesSidesOff = "One click back to a single screen. The same as the Screens buttons in Setup."
     TriplesOriginal = "The settings file as it was before Race Mode first changed it.`nIt asks for each sim."
-    ModeScreen      = "The resolution and refresh rate your main screen gets in this mode"
+    ModeScreen      = "The resolution and refresh rate your main screen gets in this mode. With triples, that is your center screen."
     ModeScale       = "How large Windows draws text and windows in this mode"
     NumbersButton   = "Puts a big number on every screen, so you know which is which"
     AddButton       = "Add any program, or its desktop shortcut"
@@ -14189,12 +14203,12 @@ $Tips = @{
     SaveButton      = "Keeps everything you changed, in every mode"
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
-    MainTick        = "Back to normal screen closes all your apps, then sets the resolution, refresh rate, scaling and screens of this mode.`nAlready in this mode? Then it only closes your apps, like Close All Apps.`nOne mode at a time. You can also set it by hand in Options."
+    MainTick        = "Back to normal screen closes all your apps, then sets the resolution, refresh rate, scaling and screens of this mode.`nAlready in this mode? Then it only closes your apps, like Close All Apps.`nOne mode at a time. You can also set it by hand in Options.`n`nNot the same as your center screen in triples. That one is set with Line up my screens, under Configure triples."
     NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" closes your apps, then puts it back.`n`"Choose for me`" takes your monitor mode. `"Same as`" follows a mode you pick. `"My own settings`" is what you set below."
     NormalScreen    = "The resolution and refresh rate your main monitor goes back to. Changing it makes it your own setting."
     NormalScale     = "How large Windows draws text and windows on your main monitor. Changing it makes it your own setting."
     NormalNow       = "Set your screen the way you like it in Windows, then press this.`nIt fills in the resolution, refresh rate, scaling and which side screens are on."
-    NormalSides     = "For triples, or any screens next to your main one: only the main monitor stays on when you go back to normal."
+    NormalSides     = "For triples: only your center screen stays on when you go back to normal.`nAlso for any other screens next to your main one."
     QuietPanel      = "Quiet PC closes background programs you pick, such as OneDrive or game launchers, and stops pop-ups while you race.`nIt frees up memory and processor time for your sim. Your racing apps are never closed.`nClose All Apps opens everything again."
     QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
     QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."

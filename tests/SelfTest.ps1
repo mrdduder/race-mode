@@ -1585,6 +1585,22 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'With triples the main screen is called the center screen, and only then' {
+            $was = $script:Triples
+            try {
+                $row = @(New-FakeRow)
+                Assert-That ((Get-MainWord $row) -eq 'Main') 'Without triples it is called the center screen'
+                $script:Triples = New-Triples
+                $script:Triples.Allow = $true
+                Assert-That ((Get-MainWord $row) -eq 'Center' -and (Get-MainWord @(New-FakeRow $false)) -eq 'Center') 'With triples it is not called the center screen'
+                Assert-That ((Get-MainWord @(New-FakeScreens 1)) -eq 'Main') 'A single screen is called the center screen'
+                $row[0].X = -9000
+                Assert-That ((Get-MainWord $row) -eq 'Main') 'A screen on the side is called the center screen'
+                $script:Triples.Surround = $true
+                Assert-That ((Get-MainWord @(New-FakeRow)) -eq 'Main') 'With Surround it is called the center screen'
+            } finally { $script:Triples = $was }
+        }
+
         Invoke-Case 'Set as my main monitor: a tick for each mode, one at a time, the same as in Options' {
             try {
                 Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor", "m1"], "modes": { "VR": { "name": "VR Gaming", "headset": true, "screen": "800,600,60" }, "Monitor": { "name": "Monitor Gaming", "screen": "1920,1080,120", "scale": "150" }, "m1": { "name": "League", "screen": "2560,1440,120", "scale": "200" } }, "apps": [] }'
@@ -3103,7 +3119,7 @@ public static class RaceTestSize {
                 $script:Triples.Order = @('test-screen-2', 'test-screen-1', 'test-screen-3')
                 $script:stPlaced = @()
                 Set-TriplesRow $mode
-                Assert-That (-not $script:stPlaced.Count -and $desk.Main -and $script:Ui.LogBox.Text -match 'is not your main screen') 'The main screen was changed without asking'
+                Assert-That (-not $script:stPlaced.Count -and $desk.Main -and $script:Ui.LogBox.Text -match 'center screen is not the main display in Windows') 'The main screen was changed without asking'
                 # A side screen you moved since then gets its refresh rate back and stays where you put it.
                 $script:stRow = @(New-FakeRow)
                 $script:stRow[2].Y = 300
@@ -6583,7 +6599,7 @@ public static class RaceLinkId
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
             $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'ModeList', 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'StatusDetail', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'QuietAuto', 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'MainTick', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
+            $setupParts = 'QuietAuto', 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'MainTick', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
