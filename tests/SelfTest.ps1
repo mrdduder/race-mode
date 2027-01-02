@@ -1485,6 +1485,106 @@ public static class RaceTestSize {
             } finally { Reset-Screens; $script:stChoice = 'Close' }
         }
 
+        Invoke-Case 'Your main monitor: as a mode, its own settings, as it is now, and with the side screens off' {
+            $script:stWide = $true
+            function Get-ScreenList { New-FakeRow $script:stWide }
+            function Get-CurrentScreen { return '2560,1440,240' }
+            function Get-CurrentScale { return '200' }
+            function Get-NormalBoxes { return "$(Get-Choice $script:Ui.NormalPick)/$(Get-Choice $script:Ui.NormalScreen)/$(Get-Choice $script:Ui.NormalScale)/$([bool]$script:Ui.NormalSides.IsChecked)" }
+            function Get-Saved { return (Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json) }
+            try {
+                Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor", "m1"], "modes": { "VR": { "name": "VR Gaming", "headset": true, "screen": "800,600,60", "scale": "100" }, "Monitor": { "name": "Monitor Gaming", "screen": "1920,1080,120", "scale": "150" }, "m1": { "name": "Triples", "screen": "2560,1440,120" } }, "apps": [] }'
+                Import-Settings
+                Update-Cards
+                Assert-That ((Get-NormalMode) -eq 'Monitor' -and -not $Screens.ContainsKey($OwnScreen)) 'Earlier settings have another main monitor now'
+                Assert-That ($script:Ui.SwitchCard.ToolTip -match '^Closes your apps' -and $script:Ui.SwitchCard.ToolTip -match '1920 x 1080  at 120 Hz, scaling 150%, as in Monitor Gaming') "It explains: $($script:Ui.SwitchCard.ToolTip)"
+
+                # The boxes follow what is picked.
+                Open-Setup
+                Invoke-Click $script:Ui.OptionsButton
+                Assert-That ((Get-NormalBoxes) -eq '/1920,1080,120/150/False') "Choose for me: $(Get-NormalBoxes)"
+                Assert-That ($script:Ui.NormalSides.Visibility -eq 'Visible') 'The side screens cannot be chosen'
+                $script:Ui.NormalPick.SelectedIndex = 3
+                Assert-That ((Get-NormalBoxes) -eq 'm1/2560,1440,120//False') "As a mode: $(Get-NormalBoxes)"
+                Assert-That ($null -eq $script:NormalOwn) 'Looking at a mode made settings of its own'
+                # Changing one makes it your own, and leaves the mode alone.
+                $script:Ui.NormalScale.SelectedIndex = [Array]::IndexOf([string[]]@($script:Ui.NormalScale.Tag), '125')
+                Assert-That ((Get-NormalBoxes) -eq 'own/2560,1440,120/125/False') "Changed: $(Get-NormalBoxes)"
+                Assert-That ($script:Drafts['m1'].Scale -eq '') 'It changed the mode too'
+                # Another pick and back: yours is still there.
+                $script:Ui.NormalPick.SelectedIndex = 0
+                Assert-That ((Get-NormalBoxes) -eq '/1920,1080,120/150/False') "Back to Choose for me: $(Get-NormalBoxes)"
+                $script:Ui.NormalPick.SelectedIndex = 4
+                Assert-That ((Get-NormalBoxes) -eq 'own/2560,1440,120/125/False') "Yours again: $(Get-NormalBoxes)"
+                Invoke-Click $script:Ui.NormalNow
+                Assert-That ((Get-NormalBoxes) -eq 'own/2560,1440,240/200/False') "As it is now: $(Get-NormalBoxes)"
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-NormalMode) -eq 'own' -and $Screens['own'].Screen -eq '2560,1440,240' -and $Screens['own'].Scale -eq '200' -and -not $Screens['own'].Headset) 'It was not saved'
+                Assert-That (($ModeNames -join ',') -eq 'VR,Monitor,m1' -and $script:Ui.ModeList.Children.Count -eq 3 -and (Find-Mode 'own') -eq '') 'It became a mode'
+                Assert-That (-not $script:ScreenControl) 'Side screens are switched although none has to go off'
+                Assert-That ((Get-UsualMode) -eq 'Monitor') "Apps start as in $(Get-UsualMode)"
+                Assert-That ($script:Ui.SwitchCard.ToolTip -match '2560 x 1440  at 240 Hz, scaling 200%' -and $script:Ui.SwitchCard.ToolTip -notmatch 'as in') "It explains: $($script:Ui.SwitchCard.ToolTip)"
+
+                # Pressing the button uses it, and a mode with another screen counts as away from it.
+                & {
+                    $got = New-Object System.Collections.Generic.List[string]
+                    function Set-RigDisplay($Want) { $got.Add("$($Want.Screen)/$($Want.Scale)"); return $true }
+                    function Set-RigScreens([string]$ModeName) { $got.Add($ModeName); return $true }
+                    Set-LastMode 'Monitor'
+                    Assert-That (Test-AwayFromNormal) 'Monitor Gaming counts as the main monitor'
+                    if (-not (Get-RunningGame)) {
+                        Invoke-Click $script:Ui.SwitchCard
+                        Assert-That (($got -join ' ') -eq 'own 2560,1440,240/200') "It did: $($got -join ' ')"
+                        Assert-That (-not (Test-AwayFromNormal) -and (Get-ModeInEffect) -eq 'own') 'It does not count as back'
+                    }
+                }
+
+                # Center screen only. The triples mode keeps all three, also when the sides are off right now.
+                $script:Problems = 0
+                $script:stWide = $false
+                Open-Setup
+                $script:Drafts['m1'].Triples = $true
+                Invoke-Click $script:Ui.OptionsButton
+                Assert-That ((Get-NormalBoxes) -eq 'own/2560,1440,240/200/False') "Opened again: $(Get-NormalBoxes)"
+                Invoke-Click $script:Ui.NormalNow
+                Assert-That $script:Ui.NormalSides.IsChecked 'It did not see that the side screens are off'
+                $script:Ui.NormalSides.IsChecked = $false
+                Invoke-Click $script:Ui.NormalSides
+                Assert-That (-not @($script:NormalOwn.Off).Count) 'The side screens cannot be left on'
+                $script:Ui.NormalSides.IsChecked = $true
+                Invoke-Click $script:Ui.NormalSides
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Invoke-Click $script:Ui.SaveButton
+                $saved = Get-Saved
+                Assert-That ($script:ScreenControl -and (@($Screens['own'].Off) -join ',') -eq 'test-screen-2,test-screen-3') "Off: $(@($Screens['own'].Off) -join ',')"
+                Assert-That (-not @($saved.modes.m1.screensOff).Count) 'The triples mode lost its side screens'
+                Assert-That ((@((Get-ScreenChange @(New-FakeRow) 'own').Off) -join ',') -eq 'test-screen-2,test-screen-3') 'The side screens would stay on'
+
+                # A backup with nonsense in it, and settings an older version saved again.
+                $script:BackupSkipped = @()
+                $saved.normalScreen.screen = 'x'
+                $clean = ConvertTo-CleanSettings $saved | ConvertFrom-Json
+                Assert-That ($clean.normalScreen.screen -eq '' -and $clean.normalScreen.scale -eq '200') 'A damaged backup was not cleaned'
+                # Cancel keeps nothing.
+                Open-Setup
+                Invoke-Click $script:Ui.OptionsButton
+                $script:Ui.NormalPick.SelectedIndex = 1
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Invoke-Click $script:Ui.CancelButton
+                Assert-That ((Get-NormalMode) -eq 'own') 'Cancel changed the main monitor'
+            } finally {
+                $script:BackupSkipped = @()
+                $script:Problems = 0
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                $script:Triples = New-Triples
+                $Apps.Clear()
+                $script:AppOrder = @()
+                Reset-Screens
+                Update-Cards
+            }
+        }
+
         Invoke-Case 'The Close All question: each button gives its answer, in this style' {
             foreach ($pair in @(@('BothButton', 'Switch'), @('OnlyButton', 'Close'), @('NoButton', ''))) {
                 $ask = New-CloseBox
@@ -5388,7 +5488,7 @@ public static class RaceLinkId
             Invoke-Click $script:Ui.MoveUpButton
             Assert-That (($script:DraftOrder -join ',') -eq "VR,Monitor,$copy,$new") "Order: $($script:DraftOrder -join ',')"
             Invoke-Click $script:Ui.OptionsButton
-            Assert-That ($script:Ui.OptionsPage.Visibility -eq 'Visible' -and $script:Ui.NormalPick.Items.Count -eq 5) 'Options does not list the modes'
+            Assert-That ($script:Ui.OptionsPage.Visibility -eq 'Visible' -and $script:Ui.NormalPick.Items.Count -eq 6) 'Options does not list the modes'
             Save-Picture (Join-Path $stResults 'options.png')
             $script:Ui.NormalPick.SelectedIndex = 4
             Invoke-Click $script:Ui.OptionsDoneButton
@@ -6684,7 +6784,8 @@ public static class RaceLinkId
                     "$id screens=$(@($script:ScreenList | Select-Object -First 4 | ForEach-Object { $draft.Chips[$_.Id] }) -join ',')"
                 }
                 "triples=$(Format-ShareJson (Format-Triples $script:TriplesSaved))" -replace '"(told|iracingTold|stretchTold)": \w+', ''
-                "order=$($script:DraftOrder -join ',') normal=$(@($script:DraftOrder | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
+                "order=$($script:DraftOrder -join ',') normal=$(@(@($script:DraftOrder) + $OwnScreen | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
+                if ($script:NormalOwn) { "main monitor=$($script:NormalOwn.Screen)|$($script:NormalOwn.Scale)|$(@($script:NormalOwn.Off) -join ',')" }
             }
             function Read-File { if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw } }
             # A PC from a small laptop to an ultrawide, in the units Windows gives a window.

@@ -1773,6 +1773,15 @@ function New-Mode([string]$Name, [string]$Icon = 'wheel') {
     return @{ Name = $Name; Icon = $Icon; Headset = ($Icon -eq 'headset'); Screen = ''; Scale = ''; Sim = ''; Profiles = @{}; Off = @(); Quiet = $false; SoundOut = $null; SoundIn = $null; SimStart = $false; Triples = $false; Return = $false; HideBar = $false }
 }
 
+# The settings of your main monitor itself: one flat screen, never three.
+function New-OwnScreen([string]$Screen, [string]$Scale, $Off) {
+    $own = New-Mode 'main monitor' 'monitor'
+    if ($Screen -match '^\d{1,5},\d{1,5},\d{1,4}\z') { $own.Screen = $Screen }
+    if ($Scale -match '^\d{3}\z') { $own.Scale = $Scale }
+    $own.Off = @($Off | Where-Object { $_ } | ForEach-Object { "$_" })
+    return $own
+}
+
 # A new ID, never one that means something else on the command line.
 function New-ModeId {
     do { $id = 'm' + [guid]::NewGuid().ToString('N').Substring(0, 7) } while ($Screens.ContainsKey($id))
@@ -1798,9 +1807,20 @@ function Get-FreeName([string]$Name, $Taken) {
     }
 }
 
-# The mode whose screen is your normal one, for "Back to normal screen": the one picked in Setup,
-# else Monitor, else the first without a headset that sets the screen, else the first without one. '' = none.
+# Your main monitor can have settings of its own. They are kept next to the modes, under this ID, and are no mode:
+# not in $ModeNames, without a button, an icon or apps.
+$OwnScreen = 'own'
+
+# Whose screen is your main monitor's, for "Back to normal screen": its own settings or the mode picked in Setup,
+# else what Get-UsualMode says. '' = none.
 function Get-NormalMode {
+    if ($script:NormalMode -eq $OwnScreen -and $Screens.ContainsKey($OwnScreen)) { return $OwnScreen }
+    return (Get-UsualMode)
+}
+
+# Always a real mode: the one picked in Setup, else Monitor, else the first without a headset that sets the screen,
+# else the first without one. '' = none.
+function Get-UsualMode {
     if ($script:NormalMode -and $ModeNames -contains $script:NormalMode) { return $script:NormalMode }
     if ($ModeNames -contains 'Monitor' -and -not $Screens['Monitor'].Headset) { return 'Monitor' }
     $flat = @($ModeNames | Where-Object { -not $Screens[$_].Headset })
@@ -1887,6 +1907,7 @@ function Import-Settings {
                 $Screens[$id] = $mode
             }
             $script:NormalMode = "$($saved.normalMode)"
+            if ($saved.normalScreen) { $Screens[$OwnScreen] = New-OwnScreen "$($saved.normalScreen.screen)" "$($saved.normalScreen.scale)" $saved.normalScreen.screensOff }
             foreach ($row in @($saved.apps)) {
                 $key = "$($row.key)"
                 $path = "$($row.path)"
@@ -7387,6 +7408,14 @@ function ConvertTo-CleanSettings($Data) {
             if (-not (Test-JsonObject $value) -or @($value.Id, $value.Name | Where-Object { $null -ne $_ -and ($_ -isnot [string] -or $_.Length -gt 300) }).Count) { Set-JsonPart $mode $device $null "the sound of $show" }
         }
     }
+    if ($Data.normalScreen) {
+        $own = $Data.normalScreen
+        if (-not (Test-JsonObject $own)) { Set-JsonPart $Data 'normalScreen' $null 'your main monitor' }
+        else {
+            if ("$($own.screen)" -notmatch '^[0-9]{1,5},[0-9]{1,5},[0-9]{1,4}\z') { Set-JsonPart $own 'screen' '' 'the screen of your main monitor' }
+            if (-not (Format-ShareScale $own.scale)) { Set-JsonPart $own 'scale' '' 'the scaling of your main monitor' }
+        }
+    }
     if (-not $usable) { throw 'That backup has no modes in it, so nothing was changed.' }
     $rows = @()
     $seen = @{}
@@ -7925,6 +7954,8 @@ function Get-HelpFacts {
         $sim = $(if ($mode.Sim -and $Sims.Contains($mode.Sim)) { $Sims[$mode.Sim].Name } else { 'none picked' })
         $info += "Mode `"$($mode.Name)`": $(if ($mode.Headset) { 'VR headset' } else { 'monitor' }), screen $(if ($mode.Screen) { Format-Screen $mode.Screen } else { 'left as it is' }), sim $sim$(if ($mode.SimStart) { ' (started too)' })$(if ($mode.Triples) { ', triples' })$(if ($mode.Return) { ', back to normal when the sim closes' })$(if ($mode.HideBar) { ', hides the taskbar' })$(if (@($mode.Off | Where-Object { $_ }).Count) { ", $(@($mode.Off | Where-Object { $_ }).Count) side screen(s) off" }), opens: $(if ($opens.Count) { $opens -join ', ' } else { 'no apps' })"
     }
+    $normal = Get-NormalMode
+    if ($normal) { $info += "Main monitor: $(if ($Screens[$normal].Screen) { Format-Screen $Screens[$normal].Screen } else { 'left as it is' })$(if ($Screens[$normal].Scale) { ", scaling $($Screens[$normal].Scale)%" }), $(if ($normal -eq $OwnScreen) { 'own settings' } else { "as in $(Get-ModeName $normal)" })" }
     $last = Get-LastMode
     if ($last) { $info += "Mode used last: $(Get-ModeName $last)$(if (Test-ScreenOnly) { ', and Back to normal screen after it' })" }
     try { $info += @(Get-TriplesFacts) } catch { }
@@ -8445,7 +8476,7 @@ function Invoke-SwitchScreen([switch]$ByItself) {
         Restore-Taskbar
         Stop-Quiet
         if ($ByItself) { Set-ScreenOnly; Write-Log 'Your screen was left as it is.' }
-        else { Write-Problem 'No screen settings are saved for a mode without a headset, so only your apps were closed. Choose them in Setup.' }
+        else { Write-Problem 'No settings are saved for your main monitor, so only your apps were closed. Set them in Setup, under Options.' }
         return
     }
     $want = $Screens[$id]
@@ -8590,7 +8621,7 @@ function Invoke-SingleApp([string]$Key, [string]$What) {
     # A Steam link such as SteamVR starts Steam by itself, so there is nothing to wait for.
     # With no mode in use, after Close All Apps for example, it starts as in your normal mode.
     $last = Get-LastMode
-    Set-ModeMinimize $Key $(if ($ModeNames -contains $last) { $last } else { Get-NormalMode })
+    Set-ModeMinimize $Key $(if ($ModeNames -contains $last) { $last } else { Get-UsualMode })
     if ($app.Url) { Start-RigApp $Key $target (Get-StartChoices $Key (Get-LastMode) $target); return }
     Open-RigApps @($Key) @{ $Key = $target } (Get-LastMode)
 }
@@ -9418,7 +9449,7 @@ foreach ($name in @('TitleBar','HomeTitle','SetupTitle','SetupIntro','OptionsBut
         'QuietPanel','QuietAuto','QuietButton',
         'TriplesButton',
         'AddButton','FindButton','HelpButton','ProfilesButton','AppHead','OpensHead','AppScroll','AppList','CopyModeButton','DeleteModeButton','MoveUpButton','MoveDownButton','SaveButton','CancelButton',
-        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','VrKeyButton','VrKeyNote','OptionsDoneButton',
+        'OptionsPage','OptionsPanel','LightBox','MatchBox','UpdateBox','AiBox','VrBox','LmuBox','NormalPick','NormalScreen','NormalScale','NormalNow','NormalSides','VrKeyButton','VrKeyNote','OptionsDoneButton',
         'QuietPage','QuietNotify','QuietScroll','QuietList','QuietAddButton','QuietBackButton','QuietDoneButton',
         'ProfilePage','ProfileTitle','ProfileList','ProfileDoneButton',
         'FindPage','SearchPanel','SearchHint','SearchBox','FindScroll','FindList','BackButton','OtherButton',
@@ -9911,6 +9942,18 @@ function Get-ModeHz([string]$Id) {
     return [int][double]($Screens[$Id].Screen.Split(',')[2])
 }
 
+# What "Back to normal screen" does, with what it goes back to. Shown when you point at it.
+function Get-NormalText {
+    $id = Get-NormalMode
+    $to = ''
+    if ($script:Configured -and (Test-NormalScreenSaved)) {
+        $want = $Screens[$id]
+        $parts = @($(if ($want.Screen) { Format-Screen $want.Screen }), $(if ($want.Scale) { "scaling $($want.Scale)%" }) | Where-Object { $_ })
+        if ($parts.Count) { $to = ":`n$($parts -join ', ')$(if ($id -ne $OwnScreen) { ", as in $($want.Name)" })" }
+    }
+    return "Closes your apps, then goes back to your main monitor$to`nAlready on it? Then it only closes your apps.`nSet your main monitor in Setup, under Options."
+}
+
 # The buttons down the side are made again only when there are other modes, names or pictures.
 $script:ModeListNow = $null
 function Build-ModeList {
@@ -9979,6 +10022,7 @@ function Update-Cards {
     $script:Ui.QuietState.Text = $(if ($quiet) { 'On' } else { 'Off' })
     $script:Ui.QuietNote.Text = $(if ($quiet) { Get-QuietNote } else { '' })
     $script:Ui.QuietNote.Visibility = $(if ($quiet) { 'Visible' } else { 'Collapsed' })
+    $script:Ui.SwitchCard.ToolTip = Get-NormalText
     Set-HomeLook $shown
     try { Build-StatusList } catch { Write-Log "Could not show which apps are running: $($_.Exception.Message)" }
 }
@@ -10239,7 +10283,9 @@ $script:Drafts = @{}            # by mode ID
 $script:DraftOrder = @()
 $script:SetupMode = ''          # the mode that shows
 $script:VrKeyDraft = ''         # the keys for Race Mode in VR, as picked under Options
-$script:NormalDraft = ''        # the mode whose screen is the usual one, as picked under Options
+$script:NormalDraft = ''        # whose screen is your main monitor's, as picked under Options: a mode, $OwnScreen or ''
+$script:NormalOwn = $null       # the main monitor's own settings, once it has any
+$script:NormalShown = $null     # what the boxes under "Your main monitor" show
 $script:ScreenList = @()        # connected screens while Setup is open
 $script:MultiScreen = $false
 $script:Loading = $false        # $true while the boxes are being filled in
@@ -10299,12 +10345,18 @@ function Get-ScreenSetting {
         $result.Off[$id] = @($draft.Off | Where-Object { $_ })
         if (@($draft.Chips.Keys | Where-Object { $draft.Chips[$_] -ne $draft.ChipStart[$_] }).Count) { $result.Control = $true }
     }
+    # Side screens off on your main monitor only: then every mode has to say which are on. Three screens are all on.
+    $rows = @()
+    if ($script:MultiScreen -and -not $result.Control -and $script:NormalDraft -eq $OwnScreen -and $script:NormalOwn -and @($script:NormalOwn.Off | Where-Object { $_ }).Count) {
+        $result.Control = $true
+        $rows = @($script:DraftOrder | Where-Object { $script:Drafts[$_].Triples -and -not $script:Drafts[$_].Headset })
+    }
     if (-not $script:MultiScreen -or -not $result.Control) { return $result }
     foreach ($id in $script:DraftOrder) {
         $chips = $script:Drafts[$id].Chips
         $order = @($script:ScreenList | ForEach-Object { $_.Id } | Where-Object { $chips.ContainsKey($_) })
         # Choices for screens that are unplugged just now are kept.
-        $result.Off[$id] = @(@($result.Off[$id] | Where-Object { -not $chips.ContainsKey($_) }) + @($order | Where-Object { -not $chips[$_] }))
+        $result.Off[$id] = @(@($result.Off[$id] | Where-Object { -not $chips.ContainsKey($_) }) + @($order | Where-Object { -not $chips[$_] -and $rows -notcontains $id }))
     }
     return $result
 }
@@ -10770,11 +10822,63 @@ function Set-VrKeyPress([string]$Key, [bool]$Ctrl, [bool]$Alt, [bool]$Shift) {
 
 function Open-OptionsPage {
     Save-ModeDraft
-    $values = @('') + @($script:DraftOrder)
-    $labels = @('Choose for me') + @($script:DraftOrder | ForEach-Object { Get-FreeName $script:Drafts[$_].Name @() })
+    $values = @('') + @($script:DraftOrder) + $OwnScreen
+    $labels = @('Choose for me') + @($script:DraftOrder | ForEach-Object { "Same as $(Get-FreeName $script:Drafts[$_].Name @())" }) + 'My own settings'
     if ($values -notcontains $script:NormalDraft) { $script:NormalDraft = '' }
-    Set-Choices $script:Ui.NormalPick $labels $values $script:NormalDraft ''
+    $script:Loading = $true
+    try { Set-Choices $script:Ui.NormalPick $labels $values $script:NormalDraft '' } finally { $script:Loading = $false }
+    Show-NormalDraft
     Show-SetupPart 'OptionsPage'
+}
+
+# The mode "Choose for me" comes down to, among the modes as they are in Setup now: as in Get-UsualMode.
+function Get-DraftUsual {
+    if ($script:DraftOrder -contains 'Monitor' -and -not $script:Drafts['Monitor'].Headset) { return 'Monitor' }
+    $flat = @($script:DraftOrder | Where-Object { -not $script:Drafts[$_].Headset })
+    $set = @($flat | Where-Object { $script:Drafts[$_].Screen -or $script:Drafts[$_].Scale })
+    return "$(@($set + $flat + '')[0])"
+}
+
+# Fills the boxes under "Your main monitor": its own settings, or those of the mode picked.
+function Show-NormalDraft {
+    $pick = Get-Choice $script:Ui.NormalPick
+    $script:NormalDraft = $pick
+    if ($pick -eq $OwnScreen) {
+        # Picked for the first time: it starts as what was there.
+        if (-not $script:NormalOwn) { $script:NormalOwn = $(if ($script:NormalShown) { $script:NormalShown } else { New-OwnScreen '' '' @() }) }
+        $show = $script:NormalOwn
+    } else {
+        $id = $(if ($pick) { $pick } else { Get-DraftUsual })
+        $show = New-OwnScreen '' '' @()
+        if ($id) { $show = New-OwnScreen $script:Drafts[$id].Screen $script:Drafts[$id].Scale (Get-ScreenSetting).Off[$id] }
+    }
+    $script:NormalShown = $show
+    $script:Loading = $true
+    try {
+        Select-Choice $script:Ui.NormalScreen $show.Screen $(if ($show.Screen) { Format-Screen $show.Screen } else { 'Leave as it is' })
+        Select-Choice $script:Ui.NormalScale $show.Scale "$($show.Scale)%"
+        $sides = @(Get-SideIds)
+        $script:Ui.NormalSides.Visibility = $(if ($script:MultiScreen) { 'Visible' } else { 'Collapsed' })
+        $script:Ui.NormalSides.IsChecked = [bool]($sides.Count -and -not @($sides | Where-Object { $show.Off -notcontains $_ }).Count)
+    } finally { $script:Loading = $false }
+}
+
+# The screens next to the main one that Race Mode can switch.
+function Get-SideIds { return @($script:ScreenList | Select-Object -First 4 | Where-Object { -not $_.Main } | ForEach-Object { $_.Id }) }
+
+# You changed one of the boxes, so from now on your main monitor has settings of its own.
+function Set-NormalOwn([string]$Screen, [string]$Scale, $Off) {
+    $script:NormalOwn = New-OwnScreen $Screen $Scale $Off
+    $script:Loading = $true
+    try { Select-Choice $script:Ui.NormalPick $OwnScreen 'My own settings' } finally { $script:Loading = $false }
+    Show-NormalDraft
+}
+
+# "Use my screen as it is now", for your main monitor: also which side screens are on.
+function Set-NormalAsNow {
+    $off = @()
+    if ($script:MultiScreen) { $off = @(Get-ScreenList | Select-Object -First 4 | Where-Object { -not $_.Main -and -not $_.Active } | ForEach-Object { $_.Id }) }
+    Set-NormalOwn (Get-CurrentScreen) (Get-CurrentScale) $off
 }
 
 function Close-OptionsPage {
@@ -11445,7 +11549,7 @@ function Add-TriplesMode {
     $same = @(foreach ($sim in $sims) { $flat | Where-Object { $script:Drafts[$_].Sim -eq $sim } })
     # Only for other sims: the one you have on the monitor, else any sim you start.
     if (-not $sims.Count) { $same = @($flat | Where-Object { Test-StretchSim "$($script:Drafts[$_].Sim)" }) }
-    $from = @($same + @($flat | Where-Object { $_ -eq (Get-NormalMode) }) + $flat | Where-Object { $_ })[0]
+    $from = @($same + @($flat | Where-Object { $_ -eq (Get-UsualMode) }) + $flat | Where-Object { $_ })[0]
     $sim = $(if ($same.Count) { $script:Drafts[$same[0]].Sim } elseif ($sims.Count) { $sims[0] } else { '' })
     Add-ModeDraft "$from"
     $id = $script:SetupMode
@@ -13518,6 +13622,11 @@ function Open-Setup {
     $scaleLabels = @('Leave as it is') + @($scaleValues | Where-Object { $_ } | ForEach-Object { "$_%" })
     Set-Choices $script:Ui.ModeScreen $labels $values '' ''
     Set-Choices $script:Ui.ModeScale $scaleLabels $scaleValues '' ''
+    $script:Loading = $true
+    try {
+        Set-Choices $script:Ui.NormalScreen $labels $values '' ''
+        Set-Choices $script:Ui.NormalScale $scaleLabels $scaleValues '' ''
+    } finally { $script:Loading = $false }
     Set-Choices $script:Ui.ModeSim (@('Leave as it is') + @($Sims.Keys | ForEach-Object { $Sims[$_].Name })) (@('') + @($Sims.Keys)) '' ''
 
     $script:SoundList = @(Get-SoundList)
@@ -13525,6 +13634,9 @@ function Open-Setup {
     $script:DraftOrder = @($ModeNames)
     foreach ($id in $ModeNames) { $script:Drafts[$id] = Copy-Mode $Screens[$id] }
     $script:NormalDraft = $script:NormalMode
+    $script:NormalShown = $null
+    $script:NormalOwn = $null
+    if ($Screens.ContainsKey($OwnScreen)) { $own = $Screens[$OwnScreen]; $script:NormalOwn = New-OwnScreen $own.Screen $own.Scale $own.Off }
     $script:VrKeyDraft = $script:VrKey
     $script:TriplesSaved = Copy-Triples $script:Triples
     # Without the permission no mode has three screens.
@@ -13761,7 +13873,8 @@ function Save-Setup {
     $look = [ordered]@{ light = [bool]$script:Ui.LightBox.IsChecked; matchWindows = [bool]$script:Ui.MatchBox.IsChecked }
     $listed = @($script:ScreenList | ForEach-Object { $_.Id })
     Save-Settings ([ordered]@{
-        version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@($order | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
+        version = 4; modeOrder = $order; modes = $modes; normalMode = "$(@(@($order) + $OwnScreen | Where-Object { $_ -eq $script:NormalDraft }) -join '')"
+        normalScreen = $(if ($script:NormalOwn) { [ordered]@{ screen = $script:NormalOwn.Screen; scale = $script:NormalOwn.Scale; screensOff = @($script:NormalOwn.Off) } } else { $null })
         apps = @($rows); look = $look
         checkUpdates = [bool]$script:Ui.UpdateBox.IsChecked; closeVr = [bool]$script:Ui.VrBox.IsChecked; lmuSwap = [bool]$script:Ui.LmuBox.IsChecked
         gfxAc = [bool]$script:Ui.GfxAc.IsChecked; gfxAcc = [bool]$script:Ui.GfxAcc.IsChecked; gfxR3e = [bool]$script:Ui.GfxR3e.IsChecked; vrKey = $script:VrKeyDraft
@@ -14009,7 +14122,11 @@ $Tips = @{
     SaveButton      = "Keeps everything you changed, in every mode"
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
-    NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" closes your apps and puts it back.`n`"Choose for me`" takes your monitor mode."
+    NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" closes your apps, then puts it back.`n`"Choose for me`" takes your monitor mode. `"Same as`" follows a mode you pick. `"My own settings`" is what you set below."
+    NormalScreen    = "The resolution and refresh rate your main monitor goes back to. Changing it makes it your own setting."
+    NormalScale     = "How large Windows draws text and windows on your main monitor. Changing it makes it your own setting."
+    NormalNow       = "Set your screen the way you like it in Windows, then press this.`nIt fills in the resolution, refresh rate, scaling and which side screens are on."
+    NormalSides     = "For triples, or any screens next to your main one: only the main monitor stays on when you go back to normal."
     QuietPanel      = "Quiet PC closes background programs you pick, such as OneDrive or game launchers, and stops pop-ups while you race.`nIt frees up memory and processor time for your sim. Your racing apps are never closed.`nClose All Apps opens everything again."
     QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
     QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."
@@ -14091,6 +14208,10 @@ $script:Ui.CopyModeButton.Add_Click({ Invoke-Safely { Add-ModeDraft $script:Setu
 $script:Ui.DeleteModeButton.Add_Click({ Invoke-Safely { Remove-ModeDraft } })
 $script:Ui.MoveUpButton.Add_Click({ Invoke-Safely { Move-ModeDraft -1 } })
 $script:Ui.MoveDownButton.Add_Click({ Invoke-Safely { Move-ModeDraft 1 } })
+$script:Ui.NormalPick.Add_SelectionChanged({ Invoke-Safely { if (-not $script:Loading -and $script:Ui.NormalPick.SelectedIndex -ge 0) { Show-NormalDraft } } })
+foreach ($name in 'NormalScreen', 'NormalScale') { $script:Ui[$name].Add_SelectionChanged({ Invoke-Safely { if (-not $script:Loading -and $script:NormalShown) { Set-NormalOwn (Get-Choice $script:Ui.NormalScreen) (Get-Choice $script:Ui.NormalScale) $script:NormalShown.Off } } }) }
+$script:Ui.NormalNow.Add_Click({ Invoke-Safely { Set-NormalAsNow } })
+$script:Ui.NormalSides.Add_Click({ Invoke-Safely { Set-NormalOwn (Get-Choice $script:Ui.NormalScreen) (Get-Choice $script:Ui.NormalScale) $(if ($script:Ui.NormalSides.IsChecked) { Get-SideIds } else { @() }) } })
 $script:Ui.UseNowButton.Add_Click({ Invoke-Safely { Set-ScreenAsNow } })
 $script:Ui.OptionsButton.Add_Click({ Invoke-Safely { Open-OptionsPage } })
 $script:Ui.OptionsDoneButton.Add_Click({ Invoke-Safely { Close-OptionsPage } })

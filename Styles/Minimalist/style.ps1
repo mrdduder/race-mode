@@ -579,7 +579,7 @@ $MainXaml = @'
             </Grid>
           </Button>
           <Button x:Name="SwitchCard" DockPanel.Dock="Bottom" Style="{StaticResource SwitchMode}" Margin="0,8,0,0"
-                  ToolTip="Puts your normal screen back. Your racing apps stay as they are.">
+                  ToolTip="Closes your apps, then goes back to your main monitor">
             <Grid Margin="18,0,12,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Viewbox Width="30" Height="26" VerticalAlignment="Center"><Canvas Width="40" Height="34"><Path Data="M7 11H31M25 5L31 11L25 17M33 24H9M15 18L9 24L15 30" Stroke="{DynamicResource Lime}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
@@ -802,9 +802,16 @@ $MainXaml = @'
                 <CheckBox x:Name="LightBox" Style="{StaticResource Tick}" Content="Light mode" Margin="0,0,26,0"/>
                 <CheckBox x:Name="MatchBox" Style="{StaticResource Tick}" Content="Match Windows" ToolTip="Switch between light and dark automatically, following the Windows app color setting"/>
               </WrapPanel>
-              <TextBlock Text="Your normal screen" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
+              <TextBlock Text="Your main monitor" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}"/>
               <ComboBox x:Name="NormalPick" Margin="0,7,0,0"/>
-              <TextBlock Text="Used by Back to normal screen. Your Windows default sound comes back with it." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,20"/>
+              <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/></Grid.ColumnDefinitions>
+                <ComboBox x:Name="NormalScreen"/>
+                <ComboBox x:Name="NormalScale" Grid.Column="1" Margin="6,0,0,0"/>
+              </Grid>
+              <Button x:Name="NormalNow" Style="{StaticResource Pill}" Background="{DynamicResource Field}" Content="Use my screen as it is now" HorizontalAlignment="Left" Height="32" FontSize="13" Padding="14,0" Margin="0,8,0,0"/>
+              <CheckBox x:Name="NormalSides" Style="{StaticResource Tick}" Content="Turn the side screens off" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+              <TextBlock Text="Back to normal screen closes your apps, then puts this screen back, with your Windows default sound." Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,20"/>
               <TextBlock Text="Race Mode in VR" FontSize="18" FontWeight="Medium" Foreground="{DynamicResource Lime}" Margin="0,0,0,7"/>
               <Button x:Name="VrKeyButton" Style="{StaticResource Pill}" Background="{DynamicResource Field}" MinWidth="190" HorizontalAlignment="Left" Height="34" Padding="10,0" VerticalAlignment="Center" ToolTip="Click, then press the keys you want"/>
               <TextBlock x:Name="VrKeyNote" ToolTip="Your button box, wheel, dash or Stream Deck:&#x0a;1. Pick keys here. F13 to F24 are on no keyboard, so nothing else uses them.&#x0a;2. In its own software, or with SimHub's keyboard emulator, let a button send the same keys.&#x0a;3. On a Stream Deck you can also open the Race Mode in VR desktop icon instead.&#x0a;4. Press Done, then Save. SteamVR has to be running when you press the button." ToolTipService.ShowDuration="60000" Background="Transparent" Foreground="{DynamicResource Soft}" FontSize="12.5" TextWrapping="Wrap" Margin="2,6,0,0"/>
