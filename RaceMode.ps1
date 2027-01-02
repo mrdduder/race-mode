@@ -10854,10 +10854,12 @@ function Show-MainTick {
     $headset = [bool]$script:Drafts[$id].Headset
     $script:Ui.MainTick.IsChecked = ($main -eq $id)
     $script:Ui.MainTick.IsEnabled = ($main -eq $id -or -not $headset)
-    $now = ''
-    if ($main -eq $OwnScreen) { $now = ' Main monitor now: your own settings, under Options.' }
-    elseif ($main -and $main -ne $id) { $now = " Main monitor now: $(Get-TabText $script:Drafts[$main].Name)." }
-    $script:Ui.MainNote.Text = $(if ($headset -and $main -ne $id) { "A VR mode cannot be your main monitor.$now" } else { "Back to normal screen closes all your apps and brings you back to these screen settings.$now" })
+    $now = 'None yet'
+    if ($main -eq $OwnScreen) { $now = 'your own settings, under Options' }
+    elseif ($main) { $now = Get-TabText $script:Drafts[$main].Name }
+    # One line, so that the list of apps keeps its room on a small screen. The rest is in the tip.
+    $script:Ui.MainNote.Text = $(if ($headset -and $main -ne $id) { "Not for a VR mode. Main monitor now: $now" } else { 'Back to normal screen closes all apps and brings this screen back.' })
+    foreach ($name in 'MainTick', 'MainNote') { $script:Ui[$name].ToolTip = "$($Tips.MainTick)`n`nMain monitor now: $now" }
 }
 
 # One mode at a time has the tick. Taken off, Race Mode chooses, and that can be the same mode.
@@ -10866,7 +10868,7 @@ function Set-MainTick {
     $on = [bool]$script:Ui.MainTick.IsChecked
     $script:NormalDraft = $(if ($on) { $id } else { '' })
     Show-MainTick
-    if (-not $on -and $script:Ui.MainTick.IsChecked) { $script:Ui.MainNote.Text = 'There is always one main monitor. To change it, tick this on another mode, or set your own under Options.' }
+    if (-not $on -and $script:Ui.MainTick.IsChecked) { $script:Ui.MainNote.Text = 'One mode always has it. To change it, tick it on another mode.' }
 }
 
 # "Uses a VR headset" was changed.
@@ -11093,12 +11095,12 @@ function Add-MainTick {
     $tick.Style = $script:Ui.SimStart.Style
     $tick.Content = 'Set as my main monitor'
     $tick.HorizontalAlignment = 'Left'
-    $tick.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $tick.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
     $note = New-Object System.Windows.Controls.TextBlock
     $note.Name = 'MainNote'
     $note.FontSize = $script:Ui.ScreenNoteText.FontSize
     $note.TextWrapping = 'Wrap'
-    $note.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
+    $note.Margin = New-Object System.Windows.Thickness(0, 1, 0, 0)
     $note.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'Soft')
     foreach ($part in $tick, $note) {
         $line = New-Object System.Windows.Controls.RowDefinition

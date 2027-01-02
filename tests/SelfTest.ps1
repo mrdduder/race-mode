@@ -1604,17 +1604,17 @@ public static class RaceTestSize {
                 Assert-That (-not $script:Ui.MainTick.IsEnabled) 'With a headset it can be ticked'
                 # Off without another one to take its place: it stays, and says why.
                 Set-Tick 'Monitor' $false
-                Assert-That ($script:Ui.MainTick.IsChecked -and $script:Ui.MainNote.Text -match 'always one') "Taken off: $($script:Ui.MainNote.Text)"
+                Assert-That ($script:Ui.MainTick.IsChecked -and $script:Ui.MainNote.Text -match 'always has it') "Taken off: $($script:Ui.MainNote.Text)"
                 Set-Tick 'm1' $true
                 Assert-That ((Get-Ticks) -eq 'm1') "Ticked another: $(Get-Ticks)"
-                Assert-That ($script:Ui.MainNote.Text -match 'closes all your apps') "It explains: $($script:Ui.MainNote.Text)"
+                Assert-That ($script:Ui.MainNote.Text -match 'closes all apps') "It explains: $($script:Ui.MainNote.Text)"
                 # Options says the same, and the other way round.
                 Invoke-Click $script:Ui.OptionsButton
                 Assert-That ((Get-Choice $script:Ui.NormalPick) -eq 'm1' -and (Get-Choice $script:Ui.NormalScreen) -eq '2560,1440,120') 'Options shows another main monitor'
                 $script:Ui.NormalScale.SelectedIndex = 1
                 Invoke-Click $script:Ui.OptionsDoneButton
                 Assert-That ((Get-Ticks) -eq '') "With its own settings: $(Get-Ticks)"
-                Assert-That ($script:Ui.MainNote.Text -match 'own settings') "It says: $($script:Ui.MainNote.Text)"
+                Assert-That ($script:Ui.MainTick.ToolTip -match 'now: your own settings') "It says: $($script:Ui.MainTick.ToolTip)"
                 Set-Tick 'm1' $true
                 Invoke-Click $script:Ui.SaveButton
                 Assert-That ((Get-NormalMode) -eq 'm1') "Saved: $(Get-NormalMode)"
