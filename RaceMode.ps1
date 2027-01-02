@@ -8476,7 +8476,7 @@ function Invoke-SwitchScreen([switch]$ByItself) {
         Restore-Taskbar
         Stop-Quiet
         if ($ByItself) { Set-ScreenOnly; Write-Log 'Your screen was left as it is.' }
-        else { Write-Problem 'No settings are saved for your main monitor, so only your apps were closed. Set them in Setup, under Options.' }
+        else { Write-Problem 'No settings are saved for your main monitor, so only your apps were closed. Pick one in Setup with Set as my main monitor.' }
         return
     }
     $want = $Screens[$id]
@@ -9951,7 +9951,7 @@ function Get-NormalText {
         $parts = @($(if ($want.Screen) { Format-Screen $want.Screen }), $(if ($want.Scale) { "scaling $($want.Scale)%" }) | Where-Object { $_ })
         if ($parts.Count) { $to = ":`n$($parts -join ', ')$(if ($id -ne $OwnScreen) { ", as in $($want.Name)" })" }
     }
-    return "Closes your apps, then goes back to your main monitor$to`nAlready on it? Then it only closes your apps.`nSet your main monitor in Setup, under Options."
+    return "Closes your apps, then goes back to your main monitor$to`nAlready on it? Then it only closes your apps.`nTo change it: Setup, Set as my main monitor."
 }
 
 # The buttons down the side are made again only when there are other modes, names or pictures.
@@ -10420,7 +10420,7 @@ function Select-ModeIcon([string]$Icon) {
     foreach ($button in $script:Ui.IconList.Children) { $button.Tag = $(if ($button.Uid -eq $Icon) { 'On' } else { '' }) }
     $script:Drafts[$script:SetupMode].Icon = $Icon
     # Picking the headset means a VR mode. Another picture does not say it is not one.
-    if ($Icon -eq 'headset') { $script:Ui.HeadsetBox.IsChecked = $true }
+    if ($Icon -eq 'headset') { $script:Ui.HeadsetBox.IsChecked = $true; Update-HeadsetDraft }
 }
 
 # The modes along the top of Setup, with "+ New" at the end.
@@ -10719,6 +10719,7 @@ function Update-SetupHints {
     $script:Ui.SimStart.IsEnabled = [bool]$sim
     if (-not $sim) { $script:Ui.SimStart.IsChecked = $false }
     $script:Ui.ProfilesButton.Visibility = $(if (@(Get-ListedFields).Count) { 'Visible' } else { 'Collapsed' })
+    Show-MainTick
 }
 
 function Show-SoundPicks($Draft) {
@@ -10839,6 +10840,42 @@ function Get-DraftUsual {
     return "$(@($set + $flat + '')[0])"
 }
 
+# Whose screen is the main monitor's in Setup now: a mode, $OwnScreen or ''.
+function Get-DraftMain {
+    if ($script:NormalDraft -eq $OwnScreen -or ($script:NormalDraft -and $script:DraftOrder -contains $script:NormalDraft)) { return $script:NormalDraft }
+    return (Get-DraftUsual)
+}
+
+# "Set as my main monitor", for the mode that shows.
+function Show-MainTick {
+    $id = $script:SetupMode
+    if (-not $script:Drafts[$id]) { return }
+    $main = Get-DraftMain
+    $headset = [bool]$script:Drafts[$id].Headset
+    $script:Ui.MainTick.IsChecked = ($main -eq $id)
+    $script:Ui.MainTick.IsEnabled = ($main -eq $id -or -not $headset)
+    $now = ''
+    if ($main -eq $OwnScreen) { $now = ' Now it has its own settings, under Options.' }
+    elseif ($main -and $main -ne $id) { $now = " Now it is $(Get-TabText $script:Drafts[$main].Name)." }
+    $script:Ui.MainNote.Text = $(if ($headset -and $main -ne $id) { "A VR mode is not for your monitor.$now" } else { "Back to normal screen closes all your apps and brings you back to these screen settings.$now" })
+}
+
+# One mode at a time has the tick. Taken off, Race Mode chooses, and that can be the same mode.
+function Set-MainTick {
+    $id = $script:SetupMode
+    $on = [bool]$script:Ui.MainTick.IsChecked
+    $script:NormalDraft = $(if ($on) { $id } else { '' })
+    Show-MainTick
+    if (-not $on -and $script:Ui.MainTick.IsChecked) { $script:Ui.MainNote.Text = 'There is always one main monitor. To change it, tick this on another mode, or set your own under Options.' }
+}
+
+# "Uses a VR headset" was changed.
+function Update-HeadsetDraft {
+    if ($script:Loading -or -not $script:Drafts[$script:SetupMode]) { return }
+    $script:Drafts[$script:SetupMode].Headset = [bool]$script:Ui.HeadsetBox.IsChecked
+    Show-MainTick
+}
+
 # Fills the boxes under "Your main monitor": its own settings, or those of the mode picked.
 function Show-NormalDraft {
     $pick = Get-Choice $script:Ui.NormalPick
@@ -10884,6 +10921,7 @@ function Set-NormalAsNow {
 function Close-OptionsPage {
     Show-VrKeys
     $script:NormalDraft = Get-Choice $script:Ui.NormalPick
+    Show-MainTick
     Show-SetupPart 'SetupPage'
 }
 
@@ -11047,6 +11085,32 @@ function Add-ModeTicks {
     }
 }
 
+# The tick that makes a mode's screen your main monitor, with what that means right under it. Last in the screen settings.
+function Add-MainTick {
+    $grid = $script:Ui.ScreenNoteText.Parent
+    $tick = New-Object System.Windows.Controls.CheckBox
+    $tick.Name = 'MainTick'
+    $tick.Style = $script:Ui.SimStart.Style
+    $tick.Content = 'Set as my main monitor'
+    $tick.HorizontalAlignment = 'Left'
+    $tick.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $note = New-Object System.Windows.Controls.TextBlock
+    $note.Name = 'MainNote'
+    $note.FontSize = $script:Ui.ScreenNoteText.FontSize
+    $note.TextWrapping = 'Wrap'
+    $note.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
+    $note.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'Soft')
+    foreach ($part in $tick, $note) {
+        $line = New-Object System.Windows.Controls.RowDefinition
+        $line.Height = [System.Windows.GridLength]::Auto
+        $grid.RowDefinitions.Add($line)
+        [System.Windows.Controls.Grid]::SetRow($part, $grid.RowDefinitions.Count - 1)
+        [System.Windows.Controls.Grid]::SetColumnSpan($part, 2)
+        [void]$grid.Children.Add($part)
+        $script:Ui[$part.Name] = $part
+    }
+}
+
 # "Field of view" in Options, under Backup and share, in the letters of that screen.
 function Add-FovPart {
     $text = [System.Windows.Controls.TextBlock]
@@ -11091,6 +11155,7 @@ function Add-TriplesPage {
     [void]$script:Ui.OptionsPage.Children.Add($ask)
     $script:Ui['OptionsAsk'] = $ask
     Add-ModeTicks
+    Add-MainTick
     Add-FovPart
 
     $text = [System.Windows.Controls.TextBlock]
@@ -14122,6 +14187,7 @@ $Tips = @{
     SaveButton      = "Keeps everything you changed, in every mode"
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
+    MainTick        = "Back to normal screen closes all your apps, then sets the resolution, refresh rate, scaling and screens of this mode.`nAlready in this mode? Then it only closes your apps, like Close All Apps.`nOne mode at a time. You can also set it by hand in Options."
     NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" closes your apps, then puts it back.`n`"Choose for me`" takes your monitor mode. `"Same as`" follows a mode you pick. `"My own settings`" is what you set below."
     NormalScreen    = "The resolution and refresh rate your main monitor goes back to. Changing it makes it your own setting."
     NormalScale     = "How large Windows draws text and windows on your main monitor. Changing it makes it your own setting."
@@ -14210,6 +14276,8 @@ $script:Ui.MoveUpButton.Add_Click({ Invoke-Safely { Move-ModeDraft -1 } })
 $script:Ui.MoveDownButton.Add_Click({ Invoke-Safely { Move-ModeDraft 1 } })
 $script:Ui.NormalPick.Add_SelectionChanged({ Invoke-Safely { if (-not $script:Loading -and $script:Ui.NormalPick.SelectedIndex -ge 0) { Show-NormalDraft } } })
 foreach ($name in 'NormalScreen', 'NormalScale') { $script:Ui[$name].Add_SelectionChanged({ Invoke-Safely { if (-not $script:Loading -and $script:NormalShown) { Set-NormalOwn (Get-Choice $script:Ui.NormalScreen) (Get-Choice $script:Ui.NormalScale) $script:NormalShown.Off } } }) }
+$script:Ui.MainTick.Add_Click({ Invoke-Safely { Set-MainTick } })
+$script:Ui.HeadsetBox.Add_Click({ Invoke-Safely { Update-HeadsetDraft } })
 $script:Ui.NormalNow.Add_Click({ Invoke-Safely { Set-NormalAsNow } })
 $script:Ui.NormalSides.Add_Click({ Invoke-Safely { Set-NormalOwn (Get-Choice $script:Ui.NormalScreen) (Get-Choice $script:Ui.NormalScale) $(if ($script:Ui.NormalSides.IsChecked) { Get-SideIds } else { @() }) } })
 $script:Ui.UseNowButton.Add_Click({ Invoke-Safely { Set-ScreenAsNow } })

@@ -384,8 +384,8 @@ Back to normal screen
    Closes everything ticked "Close All", then puts your normal screen settings back
    (resolution, refresh rate, scaling, side screens) and sets your sims back from triples.
    Already on your normal screen? Then it just closes your apps.
-   Set your main monitor in Setup > Options > Your main monitor: the same as one of your
-   modes, or its own resolution, refresh rate, scaling and side screens. Set up already in
+   Set your main monitor in Setup: open a mode and tick "Set as my main monitor" under its
+   screen settings. Or set it by hand in Setup > Options: the same as a mode, or its own resolution, refresh rate, scaling and side screens. Set up already in
    Windows? Press "Use my screen as it is now". Left alone, it is that of your monitor mode.
 Close All Apps
    Closes everything ticked "Close All". Away from your normal screen, it first

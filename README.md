@@ -38,7 +38,7 @@ Rather have no installer? **RaceMode-5.5.1.zip** is there too. Extract it, put t
 - **Having trouble? Ask Claude**: copies a text with the manual and your setup, to paste into Claude for step by step help
 - **Backup and share**: all your settings in one file, or one mode in a file for a friend, without your name and folders
 - **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V or keys you pick, also from a button box or Stream Deck, and quits when you are done
-- **Back to normal screen**: closes your apps, then puts your normal screen settings back. Already on it? Then it just closes your apps. Set your main monitor in Setup, under Options: the same as a mode, or its own resolution, refresh rate, scaling and side screens
+- **Back to normal screen**: closes your apps, then puts your normal screen settings back. Already on it? Then it just closes your apps. Tick **Set as my main monitor** on a mode in Setup, or set it by hand under Options with its own resolution, refresh rate, scaling and side screens
 - **Close All Apps** for the end of a session; in VR it asks whether to put your monitor screen settings back too
 - **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed when you switch to a mode without a headset and on Close All Apps or Back to normal screen, even when they hide in the tray (a tick box in Setup, under Options)
 - **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps or Back to normal screen (a tick box in Setup, under Options)

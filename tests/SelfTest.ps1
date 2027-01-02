@@ -1585,6 +1585,64 @@ public static class RaceTestSize {
             }
         }
 
+        Invoke-Case 'Set as my main monitor: a tick for each mode, one at a time, the same as in Options' {
+            try {
+                Set-Content -LiteralPath $SettingsFile -Encoding UTF8 -Value '{ "version": 4, "modeOrder": ["VR", "Monitor", "m1"], "modes": { "VR": { "name": "VR Gaming", "headset": true, "screen": "800,600,60" }, "Monitor": { "name": "Monitor Gaming", "screen": "1920,1080,120", "scale": "150" }, "m1": { "name": "League", "screen": "2560,1440,120", "scale": "200" } }, "apps": [] }'
+                Import-Settings
+                Set-LastMode ''
+                function Get-Ticks { return (@(foreach ($id in $script:DraftOrder) { Select-ModeTab $id; if ($script:Ui.MainTick.IsChecked) { $id } }) -join ',') }
+                function Set-Tick([string]$Id, [bool]$On) { Select-ModeTab $Id; $script:Ui.MainTick.IsChecked = $On; Invoke-Click $script:Ui.MainTick }
+                Open-Setup
+                Assert-That ((Get-Ticks) -eq 'Monitor') "At first: $(Get-Ticks)"
+                Select-ModeTab 'VR'
+                Assert-That (-not $script:Ui.MainTick.IsEnabled -and $script:Ui.MainNote.Text -match 'VR mode.*Now it is Monitor Gaming') "A VR mode: $($script:Ui.MainNote.Text)"
+                $script:Ui.HeadsetBox.IsChecked = $false
+                Invoke-Click $script:Ui.HeadsetBox
+                Assert-That $script:Ui.MainTick.IsEnabled 'Without a headset it cannot be ticked'
+                $script:Ui.HeadsetBox.IsChecked = $true
+                Invoke-Click $script:Ui.HeadsetBox
+                Assert-That (-not $script:Ui.MainTick.IsEnabled) 'With a headset it can be ticked'
+                # Off without another one to take its place: it stays, and says why.
+                Set-Tick 'Monitor' $false
+                Assert-That ($script:Ui.MainTick.IsChecked -and $script:Ui.MainNote.Text -match 'always one') "Taken off: $($script:Ui.MainNote.Text)"
+                Set-Tick 'm1' $true
+                Assert-That ((Get-Ticks) -eq 'm1') "Ticked another: $(Get-Ticks)"
+                Assert-That ($script:Ui.MainNote.Text -match 'closes all your apps') "It explains: $($script:Ui.MainNote.Text)"
+                # Options says the same, and the other way round.
+                Invoke-Click $script:Ui.OptionsButton
+                Assert-That ((Get-Choice $script:Ui.NormalPick) -eq 'm1' -and (Get-Choice $script:Ui.NormalScreen) -eq '2560,1440,120') 'Options shows another main monitor'
+                $script:Ui.NormalScale.SelectedIndex = 1
+                Invoke-Click $script:Ui.OptionsDoneButton
+                Assert-That ((Get-Ticks) -eq '') "With its own settings: $(Get-Ticks)"
+                Assert-That ($script:Ui.MainNote.Text -match 'own settings') "It says: $($script:Ui.MainNote.Text)"
+                Set-Tick 'm1' $true
+                Invoke-Click $script:Ui.SaveButton
+                Assert-That ((Get-NormalMode) -eq 'm1') "Saved: $(Get-NormalMode)"
+                & {
+                    $got = New-Object System.Collections.Generic.List[string]
+                    function Set-RigDisplay($Want) { $got.Add("$($Want.Screen)/$($Want.Scale)"); return $true }
+                    Set-LastMode 'VR'
+                    if (-not (Get-RunningGame)) {
+                        Invoke-Click $script:Ui.SwitchCard
+                        Assert-That (($got -join ' ') -eq '2560,1440,120/200') "It went to: $($got -join ' ')"
+                    }
+                }
+                # The mode with the tick is deleted: back to the usual one.
+                Open-Setup
+                Assert-That ((Get-Ticks) -eq 'm1') "Opened again: $(Get-Ticks)"
+                Select-ModeTab 'm1'
+                Invoke-Click $script:Ui.DeleteModeButton
+                Assert-That ((Get-Ticks) -eq 'Monitor') "After deleting: $(Get-Ticks)"
+                Invoke-Click $script:Ui.CancelButton
+                Assert-That ((Get-NormalMode) -eq 'm1') 'Cancel changed the main monitor'
+            } finally {
+                $script:Problems = 0
+                Remove-Item -LiteralPath $SettingsFile, $StateFile, (Get-ScreenOnlyFile) -Force -ErrorAction SilentlyContinue
+                Reset-Screens
+                Update-Cards
+            }
+        }
+
         Invoke-Case 'The Close All question: each button gives its answer, in this style' {
             foreach ($pair in @(@('BothButton', 'Switch'), @('OnlyButton', 'Close'), @('NoButton', ''))) {
                 $ask = New-CloseBox
@@ -6525,7 +6583,7 @@ public static class RaceLinkId
                 '3440x1440@175', '3840x2160@100', '3840x2160@150', '3840x2160@250', '3840x2160@300', '3840x2160@350',
                 '5120x1440@100', '7680x2160@200', '1080x1920@150')
             $homeParts = 'MinButton', 'CloseButton', 'UpdateButton', 'StylePick', 'ModeList', 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard', 'StatusDetail', 'AppsTab', 'LogTab', 'StatusScroll', 'SetupButton', 'CheckButton', 'ShortcutButton'
-            $setupParts = 'QuietAuto', 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
+            $setupParts = 'QuietAuto', 'QuietButton', 'OptionsButton', 'ModeTabs', 'ModeNameBox', 'HeadsetBox', 'IconList', 'ModeSim', 'ModeScreen', 'ModeScale', 'ModeScreens', 'NumbersButton', 'UseNowButton', 'ScreenNoteText', 'MainTick', 'HelpButton', 'FindButton', 'AddButton', 'AppScroll', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'CancelButton', 'SaveButton'
             function Assert-Inside($Names, $Where) {
                 foreach ($name in $Names) {
                     $part = $script:Ui[$name]
