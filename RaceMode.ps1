@@ -10855,9 +10855,9 @@ function Show-MainTick {
     $script:Ui.MainTick.IsChecked = ($main -eq $id)
     $script:Ui.MainTick.IsEnabled = ($main -eq $id -or -not $headset)
     $now = ''
-    if ($main -eq $OwnScreen) { $now = ' Now it has its own settings, under Options.' }
-    elseif ($main -and $main -ne $id) { $now = " Now it is $(Get-TabText $script:Drafts[$main].Name)." }
-    $script:Ui.MainNote.Text = $(if ($headset -and $main -ne $id) { "A VR mode is not for your monitor.$now" } else { "Back to normal screen closes all your apps and brings you back to these screen settings.$now" })
+    if ($main -eq $OwnScreen) { $now = ' Main monitor now: your own settings, under Options.' }
+    elseif ($main -and $main -ne $id) { $now = " Main monitor now: $(Get-TabText $script:Drafts[$main].Name)." }
+    $script:Ui.MainNote.Text = $(if ($headset -and $main -ne $id) { "A VR mode cannot be your main monitor.$now" } else { "Back to normal screen closes all your apps and brings you back to these screen settings.$now" })
 }
 
 # One mode at a time has the tick. Taken off, Race Mode chooses, and that can be the same mode.

@@ -1595,7 +1595,7 @@ public static class RaceTestSize {
                 Open-Setup
                 Assert-That ((Get-Ticks) -eq 'Monitor') "At first: $(Get-Ticks)"
                 Select-ModeTab 'VR'
-                Assert-That (-not $script:Ui.MainTick.IsEnabled -and $script:Ui.MainNote.Text -match 'VR mode.*Now it is Monitor Gaming') "A VR mode: $($script:Ui.MainNote.Text)"
+                Assert-That (-not $script:Ui.MainTick.IsEnabled -and $script:Ui.MainNote.Text -match 'VR mode.*now: Monitor Gaming') "A VR mode: $($script:Ui.MainNote.Text)"
                 $script:Ui.HeadsetBox.IsChecked = $false
                 Invoke-Click $script:Ui.HeadsetBox
                 Assert-That $script:Ui.MainTick.IsEnabled 'Without a headset it cannot be ticked'
