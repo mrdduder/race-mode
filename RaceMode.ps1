@@ -1,4 +1,4 @@
-# Race Mode 5.5 - one click switches between VR and monitor sim racing.
+# Race Mode 5.5.1 - one click switches between VR and monitor sim racing.
 # It closes your racing apps, sets your screen, and opens everything again.
 #
 # Nothing in this file needs editing. Use the Setup button in the app.
@@ -16,7 +16,7 @@ param([string]$Run = '', [switch]$NoShow, [string]$StyleName = '', [switch]$Rest
 $ErrorActionPreference = 'Stop'
 
 # Compared with the newest release on GitHub. Releases are tagged like v4.0 or v4.1.
-$AppVersion = '5.5'
+$AppVersion = '5.5.1'
 $AppRepo = 'mrdduder/race-mode'
 
 # The program the installer puts here, which runs this script. The zip version does not have it.
@@ -2052,7 +2052,7 @@ function Set-LastMode([string]$Name) {
     } catch { Write-Log "Could not save the current mode: $($_.Exception.Message)" }
 }
 
-# "Back to normal screen" changes the screen and leaves the apps as they are. This note says so,
+# The normal screen is on, and not that of the mode used last. When the sim closed by itself the apps were left open,
 # so going back to the mode those apps belong to does not close and reopen them.
 function Get-ScreenOnlyFile { return [System.IO.Path]::Combine($SettingsDir, 'screenonly.txt') }
 function Test-ScreenOnly { return (Test-Path -LiteralPath (Get-ScreenOnlyFile)) }
@@ -3218,7 +3218,7 @@ function Repair-ModeSound {
 # ===================== VR HEADSET APPS =====================
 
 # VR headset software, closed on Close All Apps and when you switch to Monitor Gaming, whether or
-# not it is on your list. Never by a mode with a headset or by "Back to normal screen". Switch this off with
+# not it is on your list. Never by a mode with a headset. Switch this off with
 # "Close VR apps" in Setup. Many of these only hide in the tray when their window is closed, so
 # they are ended. Windows services are left alone: they need an administrator and start again.
 # Key = the same app in the list of known apps. Names = program names (wildcards allowed).
@@ -8427,12 +8427,17 @@ function Write-StartCheck([string]$Id) {
     } catch { }
 }
 
-# The screen settings of your normal mode and nothing else: no app is opened or closed.
-# ByItself = the sim was closed, and nobody pressed anything.
+# The button and its icon: closes your apps like Close All Apps, and when they are closed it puts the screen of your
+# normal mode back. Already on that screen? Then it stays as it is.
+# ByItself = the sim was closed, and nobody pressed anything: only the screen, and your apps stay open.
 function Invoke-SwitchScreen([switch]$ByItself) {
     if (-not (Test-Ready)) { return }
     Write-Log '--- Back to normal screen ---'
     $script:DoneText = 'Your normal screen is back'
+    if (-not $ByItself) {
+        $script:DoneText = 'All closed, normal screen is on'
+        Close-EveryApp
+    }
     $id = Get-NormalMode
     if (-not (Test-NormalScreenSaved)) {
         # The rest of the mode ends all the same.
@@ -8440,14 +8445,14 @@ function Invoke-SwitchScreen([switch]$ByItself) {
         Restore-Taskbar
         Stop-Quiet
         if ($ByItself) { Set-ScreenOnly; Write-Log 'Your screen was left as it is.' }
-        else { Write-Problem 'No screen settings are saved for a mode without a headset, so your screen was left as it is. Choose them in Setup.' }
+        else { Write-Problem 'No screen settings are saved for a mode without a headset, so only your apps were closed. Choose them in Setup.' }
         return
     }
     $want = $Screens[$id]
     Set-ScreenOnly
     Switch-LmuGraphics $id
     $sidesOk = Set-RigScreens $id
-    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on. Your racing apps were left alone." }
+    if ((Set-RigDisplay $want) -and $sidesOk) { Write-Log "Your $($want.Name) screen settings are on.$(if ($ByItself) { ' Your racing apps were left alone.' })" }
     Switch-Triples $id
     Switch-SimGraphics $id
     Restore-ModeSound
@@ -8455,16 +8460,21 @@ function Invoke-SwitchScreen([switch]$ByItself) {
     Stop-Quiet
 }
 
-# End of session: close the apps and leave them closed. Screen and PC are left alone.
-function Invoke-CloseAll {
-    if (-not (Test-Ready)) { return }
-    Write-Log '--- Close all apps ---'
-    $script:DoneText = 'All closed'
+# Every app ticked for Close All Apps, the VR apps and the AI apps. No mode is on after it.
+function Close-EveryApp {
     $script:MinWatch.Clear()
     Set-LastMode ''
     Stop-Apps 'CloseAll'
     Stop-VrApps 'CloseAll'
     Stop-AiApps
+}
+
+# End of session: close the apps and leave them closed. Screen and PC are left alone.
+function Invoke-CloseAll {
+    if (-not (Test-Ready)) { return }
+    Write-Log '--- Close all apps ---'
+    $script:DoneText = 'All closed'
+    Close-EveryApp
     Restore-ModeSound
     Restore-Taskbar
     Stop-Quiet
@@ -8553,7 +8563,7 @@ function Start-CloseAll {
     if ((Test-AwayFromNormal) -and (Test-NormalScreenSaved) -and -not (Get-RunningGame)) { $choice = Read-CloseChoice }
     if (-not $choice) { return $false }
     $alsoScreen = ($choice -eq 'Switch')
-    Invoke-VrJob { [void](Invoke-Locked { Invoke-CloseAll; if ($alsoScreen) { Invoke-SwitchScreen } } 'Closing apps...') }
+    Invoke-VrJob { [void](Invoke-Locked { if ($alsoScreen) { Invoke-SwitchScreen } else { Invoke-CloseAll } } 'Closing apps...') }
     return $true
 }
 
@@ -13957,7 +13967,7 @@ $Tips = @{
     LogTab          = "What Race Mode did, step by step. Look here when something did not work."
     ModeNameBox     = "Shows on the main screen, and is the name of this mode's desktop icon"
     ModeSim         = "Starts CrewChief and SimHub ready for this sim.`n`"Leave as it is`" changes nothing in them."
-    ReturnTick      = "Close the sim, and your normal screen comes back by itself a minute later: the same as the button Back to normal screen.`niRacing and Assetto Corsa close after every race, so there it waits until you also close`niRacing's own window, or the launcher or Content Manager. Your apps stay open."
+    ReturnTick      = "Close the sim, and your normal screen comes back by itself a minute later.`niRacing and Assetto Corsa close after every race, so there it waits until you also close`niRacing's own window, or the launcher or Content Manager. Your apps stay open."
     BarTick         = "While this mode is on, the taskbar only shows when you move the mouse to the edge of the screen.`nKeeps it off a sim that runs in a window, and spares an OLED screen."
     FovButton       = "The right field of view for your screen and where you sit, with the number for each sim"
     SimStart        = "Opens the sim last, once your apps are up. Off unless you tick it."
@@ -13999,7 +14009,7 @@ $Tips = @{
     SaveButton      = "Keeps everything you changed, in every mode"
     CancelButton    = "Leaves everything as it was"
     LightBox        = "Light colors instead of dark"
-    NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" puts it back.`n`"Choose for me`" takes your monitor mode."
+    NormalPick      = "The screen you use when you are not racing. `"Back to normal screen`" closes your apps and puts it back.`n`"Choose for me`" takes your monitor mode."
     QuietPanel      = "Quiet PC closes background programs you pick, such as OneDrive or game launchers, and stops pop-ups while you race.`nIt frees up memory and processor time for your sim. Your racing apps are never closed.`nClose All Apps opens everything again."
     QuietNotify     = "Windows shows no pop-ups while Quiet PC is on.`nIf you had Do Not Disturb on already, it stays as it is."
     QuietAddButton  = "Any other program you want closed while you race.`nSave your work in it before you race."
@@ -14035,7 +14045,7 @@ $script:Ui.TitleBar.Add_MouseLeftButtonDown({ try { if (-not $script:VrOn) { $sc
 $script:Ui.MinButton.Add_Click({ if ($script:VrOn) { $script:Window.Close() } else { $script:Window.WindowState = 'Minimized' } })
 $script:Ui.CloseButton.Add_Click({ $script:Window.Close() })
 $script:Ui.NewCard.Add_Click({ Invoke-Safely { Open-Setup; if ($script:Configured) { Add-ModeDraft } } })
-$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-VrJob { Invoke-Locked { Invoke-SwitchScreen } 'Putting your screen back...' } } else { Open-Setup } } })
+$script:Ui.SwitchCard.Add_Click({ Invoke-Safely { if ($script:Configured) { Invoke-VrJob { Invoke-Locked { Invoke-SwitchScreen } 'Closing apps, then your normal screen...' } } else { Open-Setup } } })
 $script:Ui.CloseCard.Add_Click({ Invoke-Safely { if ($script:Configured) { [void](Start-CloseAll) } else { Open-Setup } } })
 $script:Ui.CheckButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { Invoke-Check } 'Checking...' } })
 $script:Ui.ShortcutButton.Add_Click({ Invoke-Safely { Set-HomeView 'Log'; Invoke-Locked { New-DesktopShortcut } 'Creating shortcuts...' } })
@@ -14187,7 +14197,7 @@ $script:Window.Add_ContentRendered({
             if (-not $script:QuietChosen -and -not (Test-QuietOn)) { Open-QuietPage; return }
             Switch-Quiet
         } elseif ($Run -eq 'Screen') {
-            Invoke-Locked { Invoke-SwitchScreen } 'Switching the screen...'
+            Invoke-Locked { Invoke-SwitchScreen } 'Closing apps, then your normal screen...'
         } elseif ($Run -eq 'Close') {
             if (-not (Start-CloseAll)) { $script:Window.Close(); return }
         } else {

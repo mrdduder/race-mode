@@ -1465,7 +1465,7 @@ public static class RaceTestSize {
                     Test-Close 0 'close' 'No Monitor screen settings saved'
                     $Screens['VR'].Screen = '800,600,60'
                     $Screens['Monitor'].Screen = '640,480,60'
-                    Test-Close 1 'close,screen' 'In VR, both chosen'
+                    Test-Close 1 'screen' 'In VR, both chosen'
                     $script:stChoice = 'Close'
                     Test-Close 1 'close' 'In VR, just close chosen'
                     $script:stChoice = ''
@@ -1478,7 +1478,7 @@ public static class RaceTestSize {
                     Test-Close 0 'close' 'Already switched to the Monitor screen'
                     $script:stOnly = $false
                     $script:stMode = ''
-                    Test-Close 1 'close,screen' 'No mode remembered, screen still set for VR'
+                    Test-Close 1 'screen' 'No mode remembered, screen still set for VR'
                     $script:stNow = '640,480,60'
                     Test-Close 0 'close' 'No mode remembered, screen set for the monitor'
                 }
@@ -6236,24 +6236,32 @@ public static class RaceLinkId
                 Invoke-Click (Get-ModeCard 'VR')
                 Assert-That ((Get-DummyId) -eq $first) 'Pressing the same mode restarted it'
 
-                # Back to normal screen changes the screen and nothing else. The screen calls are
-                # stand-ins: the real screen is never switched here.
+                # Back to normal screen closes the apps first and then changes the screen. When the sim closed by
+                # itself it is only the screen. The screen calls are stand-ins: the real screen is never switched here.
                 $script:stVrCalls.Clear()
                 $stWanted = New-Object System.Collections.Generic.List[string]
                 try {
                     & {
-                        function Set-RigDisplay($Want) { $stWanted.Add([string]$Want.Screen); return $true }
+                        function Set-RigDisplay($Want) { $script:stOpenThen = [bool](Get-Process -Name 'RaceModeDummy' -ErrorAction SilentlyContinue); $stWanted.Add([string]$Want.Screen); return $true }
                         function Set-RigScreens([string]$ModeName) { return $true }
+                        Invoke-SwitchScreen -ByItself
+                        Assert-That ($script:Problems -eq 0 -and (Get-DummyId) -eq $first) 'By itself, with nothing saved, it did more than leave things alone'
+                        Set-LastMode 'VR'
                         Invoke-SwitchScreen
+                        Assert-That (-not (Get-DummyId)) 'With nothing saved it should still close the apps'
                         Assert-That ($script:Problems -eq 1) 'With no Monitor screen settings it should say so'
                         Assert-That ($stWanted.Count -eq 0) 'The screen was changed with nothing saved'
                         $script:Problems = 0
                         $Screens['VR'].Screen = '800,600,60'
                         $Screens['Monitor'].Screen = '640,480,60'
-                        Invoke-SwitchScreen
-                        Assert-That ($script:Problems -eq 0) 'Back to normal screen reported a problem'
+                        Invoke-RigMode 'VR'
+                        $first = Get-DummyId
+                        Assert-That $first 'VR Gaming did not open it again'
+                        $script:stVrCalls.Clear()
+                        Invoke-SwitchScreen -ByItself
+                        Assert-That ($script:Problems -eq 0) 'The normal screen by itself reported a problem'
                         Assert-That ($stWanted[$stWanted.Count - 1] -eq '640,480,60') 'The Monitor screen settings were not used'
-                        Assert-That ((Get-DummyId) -eq $first) 'Back to normal screen opened or closed an app'
+                        Assert-That ((Get-DummyId) -eq $first) 'The normal screen by itself opened or closed an app'
                         Assert-That ((Get-LastMode) -eq 'VR') 'The apps should still count as VR apps'
                         Assert-That (Test-ScreenOnly) 'The screen-only switch was not remembered'
                         Invoke-RigMode 'VR'
@@ -6261,8 +6269,46 @@ public static class RaceLinkId
                         Assert-That ((Get-DummyId) -eq $first) 'Going back to VR restarted the app'
                         Assert-That (-not (Test-ScreenOnly)) 'The screen-only switch was not forgotten'
                         Assert-That ($script:stVrCalls.Count -eq 0) 'VR apps were closed by a screen switch or by VR Gaming'
+
+                        # The button, in VR: everything closes, and only then the screen changes.
+                        $stWanted.Clear()
+                        Invoke-Click $script:Ui.SwitchCard
+                        Assert-That ($script:Problems -eq 0) 'Back to normal screen reported a problem'
+                        Assert-That (-not (Get-DummyId)) 'Back to normal screen did not close the app'
+                        Assert-That ($script:stVrCalls -contains 'CloseAll') 'Back to normal screen did not close VR apps'
+                        Assert-That ($stWanted.Count -eq 1 -and $stWanted[0] -eq '640,480,60') "The screen was set to: $($stWanted -join ' / ')"
+                        Assert-That (-not $script:stOpenThen) 'The screen changed before the apps were closed'
+                        Assert-That ((Get-LastMode) -eq '' -and (Test-ScreenOnly) -and -not (Test-AwayFromNormal)) 'It does not count as back to normal'
+                        Assert-That ((Get-ModeCard 'VR').Tag -ne 'On' -and (Get-ModeCard 'Monitor').Tag -ne 'On') 'A card is still lit after Back to normal screen'
+                        Assert-That ($script:Ui.StatusText.Text -eq 'All closed, normal screen is on') "It says: $($script:Ui.StatusText.Text)"
+
+                        # In the normal mode: the same, and the screen stays that of the normal mode.
+                        Invoke-Click (Get-ModeCard 'Monitor')
+                        Assert-That (Get-DummyId) 'Monitor Gaming did not open it after Back to normal screen'
+                        $stWanted.Clear()
+                        Invoke-Click $script:Ui.SwitchCard
+                        Assert-That (-not (Get-DummyId)) 'In Monitor mode it did not close the app'
+                        Assert-That (-not @($stWanted | Where-Object { $_ -ne '640,480,60' }).Count) 'In Monitor mode it chose another screen'
+
+                        # Another normal mode picked in Setup: that one's screen.
+                        $script:NormalMode = 'VR'
+                        $stWanted.Clear()
+                        Invoke-Click $script:Ui.SwitchCard
+                        Assert-That ($stWanted[$stWanted.Count - 1] -eq '800,600,60') 'The normal mode picked in Setup was not used'
+                        $script:NormalMode = ''
+
+                        # While a game runs nothing is touched.
+                        Invoke-RigMode 'VR'
+                        $kept = Get-DummyId
+                        $stWanted.Clear()
+                        & {
+                            function Get-RunningGame { return @{ ProcessName = 'acs' } }
+                            Invoke-SwitchScreen
+                        }
+                        Assert-That ($kept -and (Get-DummyId) -eq $kept -and $stWanted.Count -eq 0) 'It did something while a game was running'
+                        $script:Problems = 0
                     }
-                } finally { Reset-Screens }
+                } finally { $script:NormalMode = ''; Reset-Screens }
 
                 Invoke-Click (Get-ModeCard 'Monitor')
                 $second = Get-DummyId
@@ -6559,7 +6605,7 @@ public static class RaceLinkId
             # What would open, close or switch something for real only counts here.
             $fake = @{
                 'Invoke-RigMode'      = { param($ModeName) Set-LastMode $ModeName; Write-Log "test: $ModeName" }
-                'Invoke-SwitchScreen' = { Set-ScreenOnly }
+                'Invoke-SwitchScreen' = { Set-LastMode ''; Set-ScreenOnly }
                 'Invoke-CloseAll'     = { Set-LastMode '' }
                 'Invoke-SingleApp'    = { param($Key, $What) if ($What -eq 'Close') { Add-AdminBlocked $Key } }
                 'Invoke-Check'        = { Write-Log 'test: check' }

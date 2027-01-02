@@ -5,7 +5,7 @@ It closes your racing apps, sets your screen, and opens everything again.
 
 ## Download
 
-Get **RaceMode-Setup-5.5.exe** from the [latest release](../../releases/latest) and open it.
+Get **RaceMode-Setup-5.5.1.exe** from the [latest release](../../releases/latest) and open it.
 Windows 10 or 11. It installs to **Documents > RaceMode** and does not ask for an administrator.
 
 Windows may say "Windows protected your PC", because the installer is not signed.
@@ -14,7 +14,7 @@ Choose **More info**, then **Run anyway**.
 **Updating from an older version?** Run the installer. It replaces the old files in
 **Documents > RaceMode** and keeps your settings (if yours is in another folder, choose that one). From 5.0 on you do not need it: press the update button at the top of Race Mode.
 
-Rather have no installer? **RaceMode-5.5.zip** is there too. Extract it, put the **RaceMode** folder in
+Rather have no installer? **RaceMode-5.5.1.zip** is there too. Extract it, put the **RaceMode** folder in
 **Documents** and open **Race Mode.bat**.
 
 ## Features
@@ -25,7 +25,7 @@ Rather have no installer? **RaceMode-5.5.zip** is there too. Extract it, put the
   Turn it on yourself or with a mode. Everything comes back with Close All Apps
 - **Sound per mode**: its own speakers and microphone, or the Windows default. Close All Apps puts back what you had
 - **Start the sim too**: opens the mode's sim last, once your apps are up (off until you tick it)
-- **Back to normal when the sim closes**: a tick for each mode. Close the sim and your normal screen comes back by itself
+- **Back to normal when the sim closes**: a tick for each mode. Close the sim and your normal screen comes back by itself, with your apps left open
 - **FOV calculator**: the right field of view for your screen and where you sit, with the number for each sim
 - **A look at every start**: tells you when your screen runs slower than it can, or when something about your triples is not right
 - **Hide the Windows taskbar** in the modes you pick
@@ -38,10 +38,10 @@ Rather have no installer? **RaceMode-5.5.zip** is there too. Extract it, put the
 - **Having trouble? Ask Claude**: copies a text with the manual and your setup, to paste into Claude for step by step help
 - **Backup and share**: all your settings in one file, or one mode in a file for a friend, without your name and folders
 - **Race Mode in VR**: opens the window inside SteamVR with Ctrl + Alt + V or keys you pick, also from a button box or Stream Deck, and quits when you are done
-- **Back to normal screen**: puts your normal screen settings back without opening or closing any apps
+- **Back to normal screen**: closes your apps, then puts your normal screen settings back. Already on your normal screen? Then it just closes your apps
 - **Close All Apps** for the end of a session; in VR it asks whether to put your monitor screen settings back too
-- **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed when you switch to a mode without a headset and on Close All Apps, even when they hide in the tray (a tick box in Setup, under Options)
-- **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps (a tick box in Setup, under Options)
+- **Close VR apps**: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link and other headset software are closed when you switch to a mode without a headset and on Close All Apps or Back to normal screen, even when they hide in the tray (a tick box in Setup, under Options)
+- **Close AI apps**: Claude, ChatGPT, Gemini, Copilot, Perplexity, Ollama and LM Studio are closed too when you switch mode or press Close All Apps or Back to normal screen (a tick box in Setup, under Options)
 - The mode you last used is lit up
 - **Running status** tile for each app, with start, restart and close buttons
 - **Start minimized** per app and per mode: to the taskbar or to the tray, where the app allows it

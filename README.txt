@@ -1,10 +1,10 @@
-RACE MODE 5.5
+RACE MODE 5.5.1
 One click switches your PC between your sim racing setups: VR, monitor,
 or any mode you make. For Windows 10 and 11.
 
 
 GET STARTED
-1. Open RaceMode-Setup-5.5.exe. It installs to Documents > RaceMode and does not
+1. Open RaceMode-Setup-5.5.1.exe. It installs to Documents > RaceMode and does not
    ask for an administrator. Windows may say "Windows protected your PC", because
    the installer is not signed: choose "More info", then "Run anyway".
    Is your old Race Mode in another folder? Choose that folder in the installer.
@@ -193,9 +193,9 @@ In Setup, pick the speakers and the microphone for each mode.
 
 BACK TO NORMAL WHEN THE SIM CLOSES (optional)
 Tick "Back to normal when the sim closes" under Sim in Setup. Each mode has its own tick.
-  - Close the sim, and about a minute later your normal screen comes back by itself, the same
-    as with the button "Back to normal screen": your sound comes back, Quiet PC ends and your
-    sims go back from triples too. Your apps stay open.
+  - Close the sim, and about a minute later your normal screen comes back by itself: your
+    sound comes back, Quiet PC ends and your sims go back from triples too. Your apps stay
+    open. To close those too, press "Back to normal screen".
   - Did the sim crash? Start it again within that minute and nothing changes.
   - It is there for one screen, triples and VR.
   - iRacing and Assetto Corsa close their sim after every race. There it waits until you close
@@ -283,12 +283,13 @@ through it, then attach it in Discord.
 VR HEADSET APPS
 Headset software often stays running, or hides in the tray, after you stop
 racing in VR. By default Race Mode closes it whenever you press a mode
-without a headset or Close All Apps, whether or not it is on your list.
+without a headset, Close All Apps or "Back to normal screen", whether or not it
+is on your list.
   - Closed: Bigscreen Beyond, SteamVR, Pimax Play, Meta Quest Link, Virtual
     Desktop, PICO Connect, VIVE, Varjo Base, ALVR and Mixed Reality Portal.
   - SteamVR is asked to close the normal way first, so it can turn your
     controllers off (your SteamVR settings decide that).
-  - Not closed by a mode with a headset or by "Back to normal screen".
+  - Not closed by a mode with a headset.
   - Background Windows services from these makers are left running.
   - An app on your list is left open if it is not ticked for that kind of close,
     or if the mode you switch to opens it.
@@ -299,8 +300,8 @@ without a headset or Close All Apps, whether or not it is on your list.
 AI APPS (Claude, ChatGPT, Gemini and more)
 AI assistants and local AI programs use memory and processor time, and local ones
 such as Ollama and LM Studio also fill the graphics card. By default Race Mode
-closes them along with your racing apps whenever you press a mode
-or Close All Apps, even right after the PC has started.
+closes them along with your racing apps whenever you press a mode,
+Close All Apps or "Back to normal screen", even right after the PC has started.
   - Closed: the desktop apps for Claude, ChatGPT, Gemini, Copilot and Perplexity,
     and the local AI programs Ollama, LM Studio and Jan.
   - Not closed: Claude Code, Codex and other tools you run from a terminal, and a
@@ -380,10 +381,10 @@ A mode (VR Gaming, Monitor Gaming or your own)
    with Windows, for example) stay open. Closing only happens when you change mode.
    Pressing the mode you are already in only opens apps that are not running.
 Back to normal screen
-   Puts your normal screen settings back (resolution, refresh rate, scaling, side screens),
-   and sets your sims back from triples.
-   No app is opened or closed. Your normal screen is that of a mode without a headset:
-   pick which one in Setup > Options.
+   Closes everything ticked "Close All", then puts your normal screen settings back
+   (resolution, refresh rate, scaling, side screens) and sets your sims back from triples.
+   Already on your normal screen? Then it just closes your apps.
+   Your normal screen is that of a mode without a headset: pick which one in Setup > Options.
 Close All Apps
    Closes everything ticked "Close All". Away from your normal screen, it first
    asks: close the apps and put your normal screen back, just close the apps (your screen is

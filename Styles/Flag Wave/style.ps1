@@ -1,7 +1,7 @@
 # Race Mode style "Flag Wave": a waving checkered flag behind the title and cards.
 # A style is only how Race Mode looks. What every button does is in RaceMode.ps1.
 
-$IconTag = 'Flag Wave 5.5'    # ends the names of this style's desktop icons
+$IconTag = 'Flag Wave 5.5.1'    # ends the names of this style's desktop icons
 $ModeCaps = $false              # mode names in capitals
 
 $ThemeXaml = @{
@@ -665,7 +665,7 @@ $MainXaml = @'
 
       <Grid x:Name="TitleBar" Background="Transparent" Height="72" Margin="0">
         <StackPanel x:Name="HomeTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0">
-          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="5.5" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
+          <Border Background="{DynamicResource Extra2}" Padding="14,3" VerticalAlignment="Center"><Border.RenderTransform><SkewTransform AngleX="-10"/></Border.RenderTransform><StackPanel Orientation="Horizontal"><TextBlock Text="RACE MODE" FontFamily="{DynamicResource HeadFont}" FontSize="27" Foreground="{DynamicResource Head}" VerticalAlignment="Center" FontStyle="Italic"/><TextBlock Text="5.5.1" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="10,5,0,0"/></StackPanel></Border>
         </StackPanel>
         <StackPanel x:Name="SetupTitle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0" Visibility="Collapsed">
           <TextBlock Text="SETUP" FontFamily="{DynamicResource HeadFont}" FontSize="27" FontStyle="Italic" Foreground="{DynamicResource Head}" VerticalAlignment="Center"/>
