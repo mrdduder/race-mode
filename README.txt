@@ -62,8 +62,9 @@ Shows the Race Mode window in front of you inside the headset.
 TWO OR MORE SCREENS (optional)
 These choices appear in Setup when Windows sees two or more screens.
   - Screens: under each mode, click a screen to turn it on or off for that
-    mode. The main screen always stays on (with triples, your center screen). Up to four screens can be switched.
-    Nothing is switched until you turn one off and press Save.
+    mode. The main screen always stays on (with triples, your center screen). Up to
+    four screens can be switched. Nothing is switched until you turn one off and press
+    Save.
   - Show screen numbers: puts a big number on every screen that is on.
   - Opens on: pick the screen an app's window moves to when Race Mode opens it.
     If that screen is off, the main screen is used. Apps that are already open
