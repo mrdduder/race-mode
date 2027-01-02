@@ -1098,7 +1098,7 @@ function Initialize-StyleWindow {
     } catch { }
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'ReportButton', 'SaveButton', 'CancelButton', 'AddButton',
             'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsButton', 'OptionsDoneButton', 'TriplesButton', 'BackupButton',
-            'RestoreButton', 'ShareButton', 'VrKeyButton', 'QuietButton', 'QuietAddButton', 'QuietBackButton', 'QuietDoneButton',
+            'RestoreButton', 'ShareButton', 'VrKeyButton', 'NormalNow', 'QuietButton', 'QuietAddButton', 'QuietBackButton', 'QuietDoneButton',
             'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'NumbersButton', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StylePick', 'StyleBackButton',
             'UpdateButton', 'AppsTab', 'LogTab') { Enable-Round $script:Ui[$name] }

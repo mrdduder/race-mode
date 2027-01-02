@@ -1131,7 +1131,7 @@ function Initialize-StyleWindow {
     foreach ($name in 'NewCard', 'QuietCard', 'SwitchCard', 'CloseCard') { Enable-Angle $script:Ui[$name] 14 }
     foreach ($name in 'SetupButton', 'ShortcutButton', 'CheckButton', 'ReportButton', 'SaveButton', 'CancelButton', 'AddButton',
             'FindButton', 'HelpButton', 'ProfilesButton', 'ProfileDoneButton', 'OptionsDoneButton', 'QuietAddButton', 'QuietBackButton',
-            'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'AdminLeaveButton',
+            'QuietDoneButton', 'CopyModeButton', 'DeleteModeButton', 'MoveUpButton', 'MoveDownButton', 'UseNowButton', 'NormalNow', 'AdminLeaveButton',
             'AdminCloseButton', 'AdminFixButton', 'AdminShowButton', 'BackButton', 'OtherButton', 'StyleBackButton') { Enable-Angle $script:Ui[$name] 10 }
     foreach ($name in 'StylePick', 'UpdateButton', 'QuietButton', 'VrKeyButton', 'TriplesButton', 'BackupButton', 'RestoreButton', 'ShareButton', 'OptionsButton', 'NumbersButton', 'AppsTab', 'LogTab') { Enable-Angle $script:Ui[$name] 7 }
     foreach ($name in 'LogPanel', 'ModePanel', 'ScreenPanel', 'QuietPanel', 'OptionsPanel', 'TriplesTop', 'TriplesLeft', 'TriplesRight', 'TriplesStrip', 'SearchPanel', 'AdminPanel') { Set-AngleClip $script:Ui[$name] }
