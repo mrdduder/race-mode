@@ -129,6 +129,11 @@ try {
         Open-Setup
         Add-ModeDraft
         Save-Look '7 setup, four screens, a new mode'
+        Open-OptionsPage
+        $script:Ui.NormalSides.IsChecked = $true
+        Set-NormalOwn '7680,2160,240' '200' (Get-SideIds)
+        Save-Look '7 options, four screens, own main monitor'
+        Close-OptionsPage
         Close-Setup
     }
     & {
