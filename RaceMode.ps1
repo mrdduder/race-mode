@@ -11574,7 +11574,7 @@ function New-TriplesHelpBox($Sims = @(Get-TriplesSims)) {
         if (@($Sims) -notcontains $part[0]) { $box.FindName($part[1]).Visibility = 'Collapsed'; continue }
         foreach ($line in @(Get-TriplesHelp $part[0])) {
             $text = New-Object System.Windows.Controls.TextBlock
-            $text.Text = $line
+            $text.Text = $(if (@($Sims).Count -gt 2) { $line -replace '\n +', ' ' } else { $line })          # narrow: no lines of their own
             $text.FontSize = 14
             $text.TextWrapping = 'Wrap'
             $text.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
